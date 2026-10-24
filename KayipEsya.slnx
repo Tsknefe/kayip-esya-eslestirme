@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="src/KayipEsya.Api/KayipEsya.Api.csproj" />
+  <Project Path="tests/KayipEsya.Tests/KayipEsya.Tests.csproj" />
+</Solution>

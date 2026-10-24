@@ -1,0 +1,95 @@
+using System.Text;
+using System.Text.Json.Serialization;
+using Microsoft.Data.Sqlite;
+using KayipEsya.Api.Data;
+using KayipEsya.Api.Endpoints;
+using KayipEsya.Api.Models;
+using KayipEsya.Api.Services;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.IdentityModel.Tokens;
+using Microsoft.OpenApi;
+
+var builder = WebApplication.CreateBuilder(args);
+
+// Never commit a signing key. For local development use `dotnet user-secrets`.
+string secret = builder.Configuration["Jwt:Secret"] ?? "";
+if (Encoding.UTF8.GetByteCount(secret) < 32)
+    throw new InvalidOperationException("Jwt:Secret en az 32 bayt olmali. README kurulumuna bakin.");
+
+builder.Services.ConfigureHttpJsonOptions(options =>
+    options.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+
+var sqlite = new SqliteConnectionStringBuilder(
+    builder.Configuration.GetConnectionString("Default") ?? "Data Source=data/kayip_esya.db");
+if (!Path.IsPathRooted(sqlite.DataSource))
+    sqlite.DataSource = Path.GetFullPath(Path.Combine(builder.Environment.ContentRootPath, sqlite.DataSource));
+Directory.CreateDirectory(Path.GetDirectoryName(sqlite.DataSource)!);
+builder.Services.AddDbContext<AppDbContext>(options => options.UseSqlite(sqlite.ToString()));
+builder.Services.AddScoped<IPasswordHasher<AppUser>, PasswordHasher<AppUser>>();
+builder.Services.AddSingleton<JwtTokenService>();
+builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer(options =>
+    {
+        options.MapInboundClaims = false;
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            ValidIssuer = builder.Configuration["Jwt:Issuer"],
+            ValidateAudience = true,
+            ValidAudience = builder.Configuration["Jwt:Audience"],
+            ValidateIssuerSigningKey = true,
+            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(secret)),
+            ValidateLifetime = true,
+            ClockSkew = TimeSpan.FromMinutes(1)
+        };
+    });
+builder.Services.AddAuthorization();
+builder.Services.AddEndpointsApiExplorer();
+builder.Services.AddSwaggerGen(options =>
+{
+    options.SwaggerDoc("v1", new OpenApiInfo
+    {
+        Title = "Kayıp Eşya Eşleştirme API", Version = "v1"
+    });
+    options.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
+    {
+        Description = "JWT erişim anahtarı. Token'ı Bearer öneki olmadan girin.",
+        Name = "Authorization", In = ParameterLocation.Header,
+        Type = SecuritySchemeType.Http, Scheme = "bearer", BearerFormat = "JWT"
+    });
+    options.AddSecurityRequirement(document => new OpenApiSecurityRequirement
+    {
+        [new OpenApiSecuritySchemeReference("Bearer", document)] = []
+    });
+});
+
+var app = builder.Build();
+
+if (app.Environment.IsDevelopment())
+{
+    // Local prototype only. EF migrations will be introduced before any pilot.
+    using var scope = app.Services.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+    await db.Database.EnsureCreatedAsync();
+
+    app.UseSwagger();
+
+    app.UseSwaggerUI(options =>
+    {
+        options.RoutePrefix = "docs";
+        options.SwaggerEndpoint(
+            "/swagger/v1/swagger.json",
+            "KayipEsya.Api v1"
+        );
+    });
+}
+
+app.UseAuthentication();
+app.UseAuthorization();
+app.MapGet("/health", () => Results.Ok(new { status = "ok", service = "kayip-esya-api" }))
+    .WithTags("System");
+app.MapAuthEndpoints();
+app.MapReportEndpoints();
+app.Run();

@@ -1,0 +1,31 @@
+namespace KayipEsya.Api.Models;
+
+public enum ReportType { Lost, Found }
+public enum ReportStatus { Active, Resolved, Cancelled }
+
+public sealed class AppUser
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string Email { get; set; } = "";
+    public string DisplayName { get; set; } = "";
+    public string PasswordHash { get; set; } = "";
+    public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+    public ICollection<ItemReport> Reports { get; set; } = new List<ItemReport>();
+}
+
+public sealed class ItemReport
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid OwnerId { get; set; }
+    public AppUser Owner { get; set; } = null!;
+    public ReportType ReportType { get; set; }
+    public ReportStatus Status { get; set; } = ReportStatus.Active;
+    public string Category { get; set; } = "";
+    public string Title { get; set; } = "";
+    public string Description { get; set; } = "";
+    public string? Color { get; set; }
+    public string? Brand { get; set; }
+    public string LocationText { get; set; } = "";
+    public DateTime OccurredAtUtc { get; set; }
+    public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+}

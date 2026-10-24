@@ -1,0 +1,105 @@
+using System.Security.Claims;
+using KayipEsya.Api.Contracts;
+using KayipEsya.Api.Data;
+using KayipEsya.Api.Models;
+using KayipEsya.Api.Services;
+using Microsoft.EntityFrameworkCore;
+
+namespace KayipEsya.Api.Endpoints;
+
+public static class ReportEndpoints
+{
+    public static IEndpointRouteBuilder MapReportEndpoints(this IEndpointRouteBuilder app)
+    {
+        var reports = app.MapGroup("/api/v1/reports").WithTags("Reports")
+            .RequireAuthorization();
+        reports.MapPost("/", CreateAsync);
+        reports.MapGet("/mine", MineAsync);
+        reports.MapGet("/{id:guid}", GetAsync);
+        reports.MapPatch("/{id:guid}/status", ChangeStatusAsync);
+        reports.MapGet("/{id:guid}/matches", MatchesAsync).WithTags("Matches");
+        return app;
+    }
+
+    private static async Task<IResult> CreateAsync(
+        CreateReportRequest req, ClaimsPrincipal principal, AppDbContext db, CancellationToken ct)
+    {
+        if (!CurrentUser.TryGetId(principal, out Guid userId)) return Results.Unauthorized();
+        string category = (req.Category ?? "").Trim();
+        string title = (req.Title ?? "").Trim();
+        string description = (req.Description ?? "").Trim();
+        string location = (req.LocationText ?? "").Trim();
+        string? color = req.Color?.Trim();
+        string? brand = req.Brand?.Trim();
+        if (!Enum.IsDefined(req.ReportType) || category.Length is < 2 or > 60 ||
+            title.Length is < 3 or > 120 || description.Length > 2000 ||
+            location.Length is < 3 or > 140 || color?.Length > 40 || brand?.Length > 60 ||
+            req.OccurredAt == default || req.OccurredAt > DateTimeOffset.UtcNow.AddDays(1))
+            return Results.BadRequest(new { message = "Gecersiz esya kaydi. Alanlari kontrol edin." });
+
+        var report = new ItemReport
+        {
+            OwnerId = userId, ReportType = req.ReportType, Category = category,
+            Title = title, Description = description, Color = color, Brand = brand,
+            LocationText = location, OccurredAtUtc = req.OccurredAt.UtcDateTime
+        };
+        db.Reports.Add(report);
+        await db.SaveChangesAsync(ct);
+        return Results.Created($"/api/v1/reports/{report.Id}", ReportResponse.From(report));
+    }
+
+    private static async Task<IResult> MineAsync(
+        ClaimsPrincipal principal, AppDbContext db, CancellationToken ct)
+    {
+        if (!CurrentUser.TryGetId(principal, out Guid userId)) return Results.Unauthorized();
+        var reports = await db.Reports.AsNoTracking().Where(r => r.OwnerId == userId)
+            .OrderByDescending(r => r.CreatedAtUtc).Take(100).ToListAsync(ct);
+        return Results.Ok(reports.Select(ReportResponse.From));
+    }
+
+    private static async Task<IResult> GetAsync(
+        Guid id, ClaimsPrincipal principal, AppDbContext db, CancellationToken ct)
+    {
+        if (!CurrentUser.TryGetId(principal, out Guid userId)) return Results.Unauthorized();
+        var report = await db.Reports.AsNoTracking()
+            .FirstOrDefaultAsync(r => r.Id == id && r.OwnerId == userId, ct);
+        return report is null ? Results.NotFound() : Results.Ok(ReportResponse.From(report));
+    }
+
+    private static async Task<IResult> ChangeStatusAsync(
+        Guid id, UpdateReportStatusRequest request, ClaimsPrincipal principal,
+        AppDbContext db, CancellationToken ct)
+    {
+        if (!CurrentUser.TryGetId(principal, out Guid userId)) return Results.Unauthorized();
+        if (!Enum.IsDefined(request.Status)) return Results.BadRequest();
+        var report = await db.Reports.FirstOrDefaultAsync(r => r.Id == id && r.OwnerId == userId, ct);
+        if (report is null) return Results.NotFound();
+        report.Status = request.Status;
+        await db.SaveChangesAsync(ct);
+        return Results.Ok(ReportResponse.From(report));
+    }
+
+    private static async Task<IResult> MatchesAsync(
+        Guid id, ClaimsPrincipal principal, AppDbContext db, CancellationToken ct,
+        double minScore = 0.45, int limit = 10)
+    {
+        if (!CurrentUser.TryGetId(principal, out Guid userId)) return Results.Unauthorized();
+        if (minScore is < 0.45 or > 1 || limit is < 1 or > 50)
+            return Results.BadRequest(new { message = "minScore 0.45-1, limit 1-50 olmali." });
+        var source = await db.Reports.AsNoTracking()
+            .FirstOrDefaultAsync(r => r.Id == id && r.OwnerId == userId, ct);
+        if (source is null) return Results.NotFound();
+        if (source.Status != ReportStatus.Active) return Results.Ok(Array.Empty<MatchResponse>());
+        var opposite = source.ReportType == ReportType.Lost ? ReportType.Found : ReportType.Lost;
+        var candidates = await db.Reports.AsNoTracking()
+            .Where(r => r.ReportType == opposite && r.Status == ReportStatus.Active &&
+                r.OwnerId != userId)
+            .OrderByDescending(r => r.CreatedAtUtc).Take(500).ToListAsync(ct);
+        var matches = candidates
+            .Where(c => MatchingService.Normalize(c.Category) == MatchingService.Normalize(source.Category))
+            .Select(c => new MatchResponse(MatchingService.Similarity(source, c), MatchPreview.From(c)))
+            .Where(m => m.Score >= minScore)
+            .OrderByDescending(m => m.Score).Take(limit).ToList();
+        return Results.Ok(matches);
+    }
+}
