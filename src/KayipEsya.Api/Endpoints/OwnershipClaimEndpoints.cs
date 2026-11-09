@@ -161,7 +161,8 @@ public static class OwnershipClaimEndpoints
     }
 
     private static async Task<IResult> DeliverAsync(
-        Guid id, ClaimsPrincipal principal, AppDbContext db, CancellationToken ct)
+        Guid id, ClaimsPrincipal principal, AppDbContext db,
+        RabbitMqReportPublisher events, CancellationToken ct)
     {
         if (!CurrentUser.TryGetId(principal, out var reviewerId)) return Results.Unauthorized();
         await using var tx = await db.Database.BeginTransactionAsync(ct);
@@ -178,6 +179,8 @@ public static class OwnershipClaimEndpoints
         claim.FoundReport.Status = ReportStatus.Resolved;
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
+        await events.PublishChangedAsync(claim.LostReportId, ct);
+        await events.PublishChangedAsync(claim.FoundReportId, ct);
         return Results.Ok(OwnershipClaimResponse.From(claim));
     }
 }
