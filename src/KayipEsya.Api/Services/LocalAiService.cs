@@ -13,6 +13,7 @@ namespace KayipEsya.Api.Services;
 public sealed class LocalAiService(HttpClient http, IConfiguration configuration)
 {
     private const int MaxModelResponseChars = 2000;
+    private const int MaxEnvelopeChars = 128 * 1024;
 
     private static readonly string[] AllowedCategories =
     [
@@ -90,7 +91,7 @@ public sealed class LocalAiService(HttpClient http, IConfiguration configuration
 
         await using var stream = await response.Content.ReadAsStreamAsync(ct);
         using var reader = new StreamReader(stream);
-        char[] buffer = new char[MaxModelResponseChars + 1];
+        char[] buffer = new char[MaxEnvelopeChars + 1];
         int used = 0;
         while (used < buffer.Length)
         {
@@ -98,8 +99,7 @@ public sealed class LocalAiService(HttpClient http, IConfiguration configuration
             if (n == 0) break;
             used += n;
         }
-        // Ollama's envelope normally exceeds 2000 chars for some models,
-        // so apply the limit to a 128KB JSON envelope instead.
+        // Restrict both the outer response envelope and model-generated content.
         if (used == buffer.Length)
             throw new InvalidDataException("Local AI response exceeded allowed size.");
         using var envelope = JsonDocument.Parse(new string(buffer, 0, used));
