@@ -20,7 +20,7 @@ public static class PhotoEndpoints
         photos.MapGet("/", GetAsync);
         photos.MapGet("/thumbnail", ThumbnailAsync);
         photos.MapGet("/analyze", AnalyzeAsync);
-        photos.MapPost("/recognize", RecognizeAsync);
+        photos.MapPost("/recognize", RecognizeAsync).RequireRateLimiting("local-ai");
         photos.MapGet("/similar", SimilarAsync);
         photos.MapDelete("/", DeleteAsync);
         return app;
