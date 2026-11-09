@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using System.Globalization;
 using KayipEsya.Api.Contracts;
 using KayipEsya.Api.Data;
 using KayipEsya.Api.Models;
@@ -80,8 +81,8 @@ public static class ReportEndpoints
     }
 
     private static async Task<IResult> MatchesAsync(
-        Guid id, ClaimsPrincipal principal, AppDbContext db, CancellationToken ct,
-        double minScore = 0.45, int limit = 10)
+        Guid id, ClaimsPrincipal principal, AppDbContext db, MatchCache cache,
+        CancellationToken ct, double minScore = 0.45, int limit = 10)
     {
         if (!CurrentUser.TryGetId(principal, out Guid userId)) return Results.Unauthorized();
         if (minScore is < 0.45 or > 1 || limit is < 1 or > 50)
@@ -90,6 +91,13 @@ public static class ReportEndpoints
             .FirstOrDefaultAsync(r => r.Id == id && r.OwnerId == userId, ct);
         if (source is null) return Results.NotFound();
         if (source.Status != ReportStatus.Active) return Results.Ok(Array.Empty<MatchResponse>());
+
+        // Scoped by both authenticated owner and source report. TTL limits stale matches.
+        // The source ownership/status check above is always performed against the DB.
+        string key = $"matches:v1:{userId:N}:{id:N}:{minScore.ToString("R", CultureInfo.InvariantCulture)}:{limit}";
+        var cached = await cache.TryGetAsync<List<MatchResponse>>(key, ct);
+        if (cached is not null) return Results.Ok(cached);
+
         var opposite = source.ReportType == ReportType.Lost ? ReportType.Found : ReportType.Lost;
         var candidates = await db.Reports.AsNoTracking()
             .Where(r => r.ReportType == opposite && r.Status == ReportStatus.Active &&
@@ -100,6 +108,7 @@ public static class ReportEndpoints
             .Select(c => new MatchResponse(MatchingService.Similarity(source, c), MatchPreview.From(c)))
             .Where(m => m.Score >= minScore)
             .OrderByDescending(m => m.Score).Take(limit).ToList();
+        await cache.TrySetAsync(key, matches, ct);
         return Results.Ok(matches);
     }
 }
