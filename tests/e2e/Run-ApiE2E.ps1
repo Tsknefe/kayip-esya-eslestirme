@@ -188,6 +188,19 @@ try {
     Check 'Assistant has speech-ready text' ($guide.Data.spokenText -eq $guide.Data.reply)
     Check 'Assistant response includes report count' ($guide.Data.reply -match '1')
 
+    # Voice-to-draft: speech recognition occurs on the frontend; API parses text only.
+    $draftNoAuth = Send-Api 'POST' '/api/v1/assistant/draft' @{
+        text = 'Siyah Sony kulakligimi kutuphanede kaybettim'
+    }
+    Expect-Status 'Anonymous voice draft access is blocked' $draftNoAuth 401
+    $draft = Send-Api 'POST' '/api/v1/assistant/draft' @{
+        text = 'Siyah Sony kulaklığımı kütüphanede kaybettim'
+    } $a
+    Expect-Status 'Owner receives a speech-transcript draft' $draft 200
+    Check 'Voice draft suggests lost report' ($draft.Data.reportType -eq 'Lost')
+    Check 'Voice draft suggests headphone category' ($draft.Data.category -eq 'Kulaklık')
+    Check 'Voice draft leaves date for user confirmation' (@($draft.Data.missingFields) -contains 'OccurredAt')
+
     # Multipart photo upload to a disposable private folder, not real user data.
     $png = [Convert]::FromBase64String('iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAFUlEQVR42mMUT1zJgA0wMeAAg1MCAOX8ATGjF9+SAAAAAElFTkSuQmCC')
     $boundary = '----KayipEsyaTest-' + [Guid]::NewGuid().ToString('N')
@@ -231,6 +244,15 @@ try {
     $thumbnail = Invoke-WebRequest -Uri ($script:baseUrl + $photoBase + '/thumbnail') `
         -Headers $authA -UseBasicParsing -TimeoutSec 15
     Check 'Owner can download thumbnail' ($thumbnail.StatusCode -eq 200)
+
+    $analysisForbidden = Send-Api 'GET' ($photoBase + '/analyze') $null $c
+    Expect-Status 'Other user cannot analyze private photo' $analysisForbidden 404
+    $analysis = Send-Api 'GET' ($photoBase + '/analyze') $null $a
+    Expect-Status 'Owner analyzes private photo' $analysis 200
+    Check 'Color analysis returns a reviewable suggestion' (
+        -not [string]::IsNullOrWhiteSpace($analysis.Data.suggestedColor) -and
+        [double]$analysis.Data.sampleShare -gt 0)
+
     $deletedPhoto = Send-Api 'DELETE' $photoBase $null $a
     Expect-Status 'Owner deletes private photo' $deletedPhoto 204
 
