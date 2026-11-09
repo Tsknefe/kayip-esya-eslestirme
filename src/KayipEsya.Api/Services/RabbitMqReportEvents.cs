@@ -43,6 +43,10 @@ public sealed class RabbitMqReportPublisher(
     public async Task PublishChangedAsync(Guid reportId, CancellationToken ct)
     {
         if (!Enabled) return;
+        using var span = ApiTelemetry.Activities.StartActivity(
+            "rabbitmq.publish.report_changed", System.Diagnostics.ActivityKind.Producer);
+        span?.SetTag("messaging.system", "rabbitmq");
+        span?.SetTag("messaging.destination.name", "kayipesya.reports");
         try
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -111,6 +115,10 @@ public sealed class RabbitMqIndexWorker(
                 var consumer = new AsyncEventingBasicConsumer(channel);
                 consumer.ReceivedAsync += async (_, ea) =>
                 {
+                    using var span = ApiTelemetry.Activities.StartActivity(
+                        "rabbitmq.process.report_changed", System.Diagnostics.ActivityKind.Consumer);
+                    span?.SetTag("messaging.system", "rabbitmq");
+                    span?.SetTag("messaging.destination.name", "kayipesya.reports");
                     try
                     {
                         var copy = ea.Body.ToArray();
