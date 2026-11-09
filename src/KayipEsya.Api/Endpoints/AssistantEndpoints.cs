@@ -16,7 +16,26 @@ public static class AssistantEndpoints
             .RequireAuthorization();
         app.MapPost("/api/v1/assistant/draft", DraftAsync)
             .WithTags("Assistant").RequireAuthorization();
+        app.MapPost("/api/v1/assistant/ai-message", AiMessageAsync)
+            .WithTags("Assistant").RequireAuthorization();
         return app;
+    }
+
+    private static async Task<IResult> AiMessageAsync(
+        AssistantMessageRequest request, ClaimsPrincipal principal, AppDbContext db,
+        LocalAiService ai, CancellationToken ct)
+    {
+        if (!CurrentUser.TryGetId(principal, out Guid userId))
+            return Results.Unauthorized();
+        string text = request.Text?.Trim() ?? "";
+        if (text.Length is < 2 or > 500)
+            return Results.BadRequest(new { message = "Mesaj 2-500 karakter olmali." });
+
+        int ownCount = await db.Reports.AsNoTracking()
+            .CountAsync(r => r.OwnerId == userId, ct);
+        // AI receives only the message and the authenticated user's report count.
+        // Existing deterministic guidance remains the safe fallback.
+        return Results.Ok(await ai.ReplyAsync(text, ownCount, ct));
     }
 
     private static IResult DraftAsync(
