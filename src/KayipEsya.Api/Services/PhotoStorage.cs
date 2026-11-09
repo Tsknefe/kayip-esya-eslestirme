@@ -48,7 +48,8 @@ public sealed class PhotoStorage(IConfiguration configuration)
         using (var canvas = new SKCanvas(bitmap))
         {
             canvas.Clear(SKColors.White);
-            canvas.DrawBitmap(original, new SKRect(0, 0, width, height));
+            canvas.DrawBitmap(original, new SKRect(0, 0, width, height),
+                new SKSamplingOptions(SKFilterMode.Linear));
             canvas.Flush();
         }
         using var image = SKImage.FromBitmap(bitmap);
