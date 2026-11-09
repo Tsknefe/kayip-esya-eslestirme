@@ -14,7 +14,20 @@ public static class AssistantEndpoints
         app.MapPost("/api/v1/assistant/message", MessageAsync)
             .WithTags("Assistant")
             .RequireAuthorization();
+        app.MapPost("/api/v1/assistant/draft", DraftAsync)
+            .WithTags("Assistant").RequireAuthorization();
         return app;
+    }
+
+    private static IResult DraftAsync(
+        AssistantMessageRequest request, ClaimsPrincipal principal)
+    {
+        if (!CurrentUser.TryGetId(principal, out _))
+            return Results.Unauthorized();
+        string transcript = request.Text?.Trim() ?? "";
+        if (transcript.Length is < 2 or > 500)
+            return Results.BadRequest(new { message = "Metin 2-500 karakter olmali." });
+        return Results.Ok(SpokenReportParser.Parse(transcript));
     }
 
     private static async Task<IResult> MessageAsync(
