@@ -18,6 +18,7 @@ public static class PhotoEndpoints
         photos.MapPost("/", UploadAsync);
         photos.MapGet("/", GetAsync);
         photos.MapGet("/thumbnail", ThumbnailAsync);
+        photos.MapGet("/analyze", AnalyzeAsync);
         photos.MapDelete("/", DeleteAsync);
         return app;
     }
@@ -94,6 +95,16 @@ public static class PhotoEndpoints
         if (!await IsOwnerAsync(id, principal, db, ct)) return Results.NotFound();
         string path = storage.FullPath(id, thumbnail: true);
         return File.Exists(path) ? Results.File(path, "image/jpeg") : Results.NotFound();
+    }
+
+    private static async Task<IResult> AnalyzeAsync(
+        Guid id, ClaimsPrincipal principal, AppDbContext db,
+        PhotoStorage storage, CancellationToken ct)
+    {
+        if (!await IsOwnerAsync(id, principal, db, ct)) return Results.NotFound();
+        string path = storage.FullPath(id);
+        if (!File.Exists(path)) return Results.NotFound();
+        return Results.Ok(PhotoColorAnalyzer.Analyze(path));
     }
 
     private static async Task<IResult> DeleteAsync(
