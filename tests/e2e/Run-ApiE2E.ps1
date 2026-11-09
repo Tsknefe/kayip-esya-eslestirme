@@ -189,7 +189,7 @@ try {
     Check 'Assistant response includes report count' ($guide.Data.reply -match '1')
 
     # Multipart photo upload to a disposable private folder, not real user data.
-    $png = [Convert]::FromBase64String('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+Xur8AAAAASUVORK5CYII=')
+    $png = [Convert]::FromBase64String('iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAFUlEQVR42mMUT1zJgA0wMeAAg1MCAOX8ATGjF9+SAAAAAElFTkSuQmCC')
     $boundary = '----KayipEsyaTest-' + [Guid]::NewGuid().ToString('N')
     $head = [Text.Encoding]::ASCII.GetBytes("--$boundary`r`nContent-Disposition: form-data; name=`"file`"; filename=`"test.png`"`r`nContent-Type: image/png`r`n`r`n")
     $tail = [Text.Encoding]::ASCII.GetBytes("`r`n--$boundary--`r`n")
@@ -199,9 +199,27 @@ try {
     [Array]::Copy($tail, 0, $photoBody, $head.Length + $png.Length, $tail.Length)
     $authA = @{ Authorization = 'Bearer ' + $a }
     $photoBase = "/api/v1/reports/$lostId/photo"
-    $uploadResponse = Invoke-WebRequest -Uri ($script:baseUrl + $photoBase + '/') -Method Post `
-        -Headers $authA -ContentType "multipart/form-data; boundary=$boundary" `
-        -Body $photoBody -UseBasicParsing -TimeoutSec 15
+    try {
+        $uploadResponse = Invoke-WebRequest -Uri ($script:baseUrl + $photoBase + '/') -Method Post `
+            -Headers $authA -ContentType "multipart/form-data; boundary=$boundary" `
+            -Body $photoBody -UseBasicParsing -TimeoutSec 15
+    }
+    catch {
+        # Surface the API's diagnostic response when Windows PowerShell treats
+        # an expected HTTP 4xx/5xx result as an exception.
+        $serverMessage = ''
+        $response = $_.Exception.Response
+        if ($null -ne $response) {
+            $stream = $response.GetResponseStream()
+            if ($null -ne $stream) {
+                $reader = New-Object System.IO.StreamReader($stream)
+                try { $serverMessage = $reader.ReadToEnd() }
+                finally { $reader.Dispose() }
+            }
+        }
+        throw ("Photo upload failed: " + $_.Exception.Message +
+            $(if ($serverMessage) { " | API response: $serverMessage" } else { '' }))
+    }
     Check 'Owner uploads a photo (HTTP 201)' ($uploadResponse.StatusCode -eq 201)
 
     $outsiderPhoto = Send-Api 'GET' $photoBase $null $c
