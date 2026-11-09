@@ -23,7 +23,8 @@ public static class ReportEndpoints
     }
 
     private static async Task<IResult> CreateAsync(
-        CreateReportRequest req, ClaimsPrincipal principal, AppDbContext db, CancellationToken ct)
+        CreateReportRequest req, ClaimsPrincipal principal, AppDbContext db,
+        RabbitMqReportPublisher events, CancellationToken ct)
     {
         if (!CurrentUser.TryGetId(principal, out Guid userId)) return Results.Unauthorized();
         string category = (req.Category ?? "").Trim();
@@ -46,6 +47,7 @@ public static class ReportEndpoints
         };
         db.Reports.Add(report);
         await db.SaveChangesAsync(ct);
+        await events.PublishChangedAsync(report.Id, ct);
         return Results.Created($"/api/v1/reports/{report.Id}", ReportResponse.From(report));
     }
 
@@ -69,7 +71,7 @@ public static class ReportEndpoints
 
     private static async Task<IResult> ChangeStatusAsync(
         Guid id, UpdateReportStatusRequest request, ClaimsPrincipal principal,
-        AppDbContext db, CancellationToken ct)
+        AppDbContext db, RabbitMqReportPublisher events, CancellationToken ct)
     {
         if (!CurrentUser.TryGetId(principal, out Guid userId)) return Results.Unauthorized();
         if (!Enum.IsDefined(request.Status)) return Results.BadRequest();
@@ -77,6 +79,7 @@ public static class ReportEndpoints
         if (report is null) return Results.NotFound();
         report.Status = request.Status;
         await db.SaveChangesAsync(ct);
+        await events.PublishChangedAsync(report.Id, ct);
         return Results.Ok(ReportResponse.From(report));
     }
 
