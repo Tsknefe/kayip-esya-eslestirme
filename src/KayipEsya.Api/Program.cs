@@ -21,12 +21,36 @@ if (Encoding.UTF8.GetByteCount(secret) < 32)
 builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 
-var sqlite = new SqliteConnectionStringBuilder(
-    builder.Configuration.GetConnectionString("Default") ?? "Data Source=data/kayip_esya.db");
-if (!Path.IsPathRooted(sqlite.DataSource))
-    sqlite.DataSource = Path.GetFullPath(Path.Combine(builder.Environment.ContentRootPath, sqlite.DataSource));
-Directory.CreateDirectory(Path.GetDirectoryName(sqlite.DataSource)!);
-builder.Services.AddDbContext<AppDbContext>(options => options.UseSqlite(sqlite.ToString()));
+// The existing SQLite database remains the default until PostgreSQL is explicitly enabled.
+// PostgreSQL uses its own context/migration history, not the SQLite migrations.
+string dbProvider = builder.Configuration["Database:Provider"] ?? "Sqlite";
+if (dbProvider.Equals("Postgres", StringComparison.OrdinalIgnoreCase))
+{
+    string postgresConnection = builder.Configuration.GetConnectionString("Postgres") ?? "";
+    if (string.IsNullOrWhiteSpace(postgresConnection))
+        throw new InvalidOperationException(
+            "PostgreSQL requires ConnectionStrings:Postgres (user-secrets or environment).");
+
+    builder.Services.AddDbContext<PostgresAppDbContext>(
+        options => options.UseNpgsql(postgresConnection));
+    builder.Services.AddScoped<AppDbContext>(
+        sp => sp.GetRequiredService<PostgresAppDbContext>());
+}
+else if (dbProvider.Equals("Sqlite", StringComparison.OrdinalIgnoreCase))
+{
+    var sqlite = new SqliteConnectionStringBuilder(
+        builder.Configuration.GetConnectionString("Default") ?? "Data Source=data/kayip_esya.db");
+    if (!Path.IsPathRooted(sqlite.DataSource))
+        sqlite.DataSource = Path.GetFullPath(
+            Path.Combine(builder.Environment.ContentRootPath, sqlite.DataSource));
+    Directory.CreateDirectory(Path.GetDirectoryName(sqlite.DataSource)!);
+    builder.Services.AddDbContext<AppDbContext>(
+        options => options.UseSqlite(sqlite.ToString()));
+}
+else
+{
+    throw new InvalidOperationException("Unknown Database:Provider. Use Sqlite or Postgres.");
+}
 builder.Services.AddScoped<IPasswordHasher<AppUser>, PasswordHasher<AppUser>>();
 builder.Services.AddSingleton<JwtTokenService>();
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
@@ -71,8 +95,19 @@ if (app.Environment.IsDevelopment())
 {
     // Yerel gelistirme ortaminda EF Core Migrations kullan.
     using var scope = app.Services.CreateScope();
-    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-    await db.Database.MigrateAsync();
+    if (dbProvider.Equals("Postgres", StringComparison.OrdinalIgnoreCase))
+    {
+        var pg = scope.ServiceProvider.GetRequiredService<PostgresAppDbContext>();
+        if (!pg.Database.GetMigrations().Any())
+            throw new InvalidOperationException(
+                "PostgreSQL migrations are missing. Create the initial PostgreSQL migration first.");
+        await pg.Database.MigrateAsync();
+    }
+    else
+    {
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await db.Database.MigrateAsync();
+    }
 
     app.UseSwagger();
 
