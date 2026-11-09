@@ -71,6 +71,14 @@ else
 builder.Services.AddScoped<MatchCache>();
 // Private filesystem storage is intentionally outside wwwroot.
 builder.Services.AddSingleton<PhotoStorage>();
+builder.Services.AddHttpClient<LocalAiService>(client =>
+{
+    client.Timeout = TimeSpan.FromMinutes(3);
+}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+{
+    // Never follow a redirect from the explicitly loopback-only model server.
+    AllowAutoRedirect = false
+});
 builder.Services.AddHttpClient(nameof(ElasticsearchReportIndex));
 builder.Services.AddScoped<ElasticsearchReportIndex>();
 builder.Services.AddSingleton<RabbitMqReportPublisher>();
