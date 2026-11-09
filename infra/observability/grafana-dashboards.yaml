@@ -1,0 +1,10 @@
+apiVersion: 1
+providers:
+  - name: KayipEsya
+    orgId: 1
+    folder: "Kayip Esya Backend"
+    type: file
+    disableDeletion: false
+    updateIntervalSeconds: 30
+    options:
+      path: /etc/grafana/dashboards
