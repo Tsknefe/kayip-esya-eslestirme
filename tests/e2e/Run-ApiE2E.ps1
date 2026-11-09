@@ -40,8 +40,11 @@ function Send-Api([string]$Method, [string]$Path, [object]$Payload = $null, [str
         ErrorAction = 'Stop'
     }
     if ($null -ne $Payload) {
-        $request['ContentType'] = 'application/json'
-        $request['Body'] = ConvertTo-Json -InputObject $Payload -Depth 8 -Compress
+        # Windows PowerShell 5.1 may encode a string request body as ANSI.
+        # Always send JSON bytes as UTF-8 (including Turkish letters).
+        $request['ContentType'] = 'application/json; charset=utf-8'
+        $json = ConvertTo-Json -InputObject $Payload -Depth 8 -Compress
+        $request['Body'] = [System.Text.UTF8Encoding]::new($false).GetBytes($json)
     }
     try {
         $response = Invoke-WebRequest @request
@@ -53,12 +56,29 @@ function Send-Api([string]$Method, [string]$Path, [object]$Payload = $null, [str
         # Windows PowerShell 5.1 represents 4xx/5xx as WebException.
         $webResponse = $_.Exception.Response
         if ($null -eq $webResponse) { throw }
-        return [pscustomobject]@{ Status = [int]$webResponse.StatusCode; Data = $null }
+        $errorBody = ''
+        try {
+            $stream = $webResponse.GetResponseStream()
+            if ($null -ne $stream) {
+                $reader = New-Object System.IO.StreamReader($stream)
+                try { $errorBody = $reader.ReadToEnd() }
+                finally { $reader.Dispose() }
+            }
+        } catch { }
+        return [pscustomobject]@{
+            Status = [int]$webResponse.StatusCode
+            Data = $null
+            ErrorBody = $errorBody
+        }
     }
 }
 
 function Expect-Status([string]$Label, [object]$Response, [int]$Expected) {
-    Check "$Label (HTTP $Expected)" ($Response.Status -eq $Expected)
+    if ($Response.Status -ne $Expected) {
+        throw ("TEST FAILED: $Label (expected HTTP $Expected, got HTTP $($Response.Status)). " +
+            $(if ($Response.ErrorBody) { "API response: $($Response.ErrorBody)" } else { '' }))
+    }
+    Check "$Label (HTTP $Expected)" $true
 }
 
 function Register-And-Login([string]$Email, [string]$DisplayName) {
