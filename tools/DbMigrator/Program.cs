@@ -74,7 +74,7 @@ var reports = await source.Reports.AsNoTracking().ToListAsync();
 var claims = await source.OwnershipClaims.AsNoTracking().ToListAsync();
 
 static DateTime Utc(DateTime input) => DateTime.SpecifyKind(input, DateTimeKind.Utc);
-static DateTime? Utc(DateTime? input) =>
+static DateTime? UtcOptional(DateTime? input) =>
     input.HasValue ? DateTime.SpecifyKind(input.Value, DateTimeKind.Utc) : null;
 
 var importedUsers = users.Select(u => new AppUser
@@ -111,8 +111,8 @@ var importedClaims = claims.Select(c => new OwnershipClaim
     ReviewerId = c.ReviewerId,
     Status = c.Status,
     CreatedAtUtc = Utc(c.CreatedAtUtc),
-    ReviewedAtUtc = Utc(c.ReviewedAtUtc),
-    DeliveredAtUtc = Utc(c.DeliveredAtUtc)
+    ReviewedAtUtc = UtcOptional(c.ReviewedAtUtc),
+    DeliveredAtUtc = UtcOptional(c.DeliveredAtUtc)
 }).ToList();
 
 Console.WriteLine(
