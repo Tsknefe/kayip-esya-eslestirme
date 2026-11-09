@@ -17,7 +17,8 @@ public static class AssistantEndpoints
         app.MapPost("/api/v1/assistant/draft", DraftAsync)
             .WithTags("Assistant").RequireAuthorization();
         app.MapPost("/api/v1/assistant/ai-message", AiMessageAsync)
-            .WithTags("Assistant").RequireAuthorization();
+            .WithTags("Assistant").RequireAuthorization()
+            .RequireRateLimiting("local-ai");
         return app;
     }
 
