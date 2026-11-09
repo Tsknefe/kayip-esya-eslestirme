@@ -59,7 +59,9 @@ public sealed class LocalAiService(HttpClient http, IConfiguration configuration
     private static string ValidateModelName(string? model)
     {
         model = (model ?? "").Trim();
-        if (model.Length is < 2 or > 80 ||
+        // Ollama cloud-backed model tags must never receive private photos.
+        if (model.Contains("cloud", StringComparison.OrdinalIgnoreCase) ||
+            model.Length is < 2 or > 80 ||
             model.Any(ch => !(char.IsAsciiLetterOrDigit(ch) ||
                 ch is '-' or '_' or '.' or ':' or '/')))
             throw new InvalidOperationException("Invalid local AI model configuration.");
