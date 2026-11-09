@@ -48,7 +48,7 @@ public static class ApiTelemetry
                 .AddHttpClientInstrumentation()
                 .AddOtlpExporter(options =>
                 {
-                    options.Endpoint = collectorUri;
+                    options.Endpoint = new Uri(collectorUri.ToString().TrimEnd('/') + "/v1/traces");
                     options.Protocol = OtlpExportProtocol.HttpProtobuf;
                 }))
             .WithMetrics(metrics => metrics
@@ -58,7 +58,7 @@ public static class ApiTelemetry
                 .AddHttpClientInstrumentation()
                 .AddOtlpExporter(options =>
                 {
-                    options.Endpoint = collectorUri;
+                    options.Endpoint = new Uri(collectorUri.ToString().TrimEnd('/') + "/v1/metrics");
                     options.Protocol = OtlpExportProtocol.HttpProtobuf;
                 }));
     }
