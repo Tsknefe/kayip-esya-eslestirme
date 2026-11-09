@@ -1,0 +1,35 @@
+using System.Security.Claims;
+using KayipEsya.Api.Data;
+using KayipEsya.Api.Services;
+using Microsoft.EntityFrameworkCore;
+
+namespace KayipEsya.Api.Endpoints;
+
+public sealed record AssistantMessageRequest(string? Text);
+
+public static class AssistantEndpoints
+{
+    public static IEndpointRouteBuilder MapAssistantEndpoints(this IEndpointRouteBuilder app)
+    {
+        app.MapPost("/api/v1/assistant/message", MessageAsync)
+            .WithTags("Assistant")
+            .RequireAuthorization();
+        return app;
+    }
+
+    private static async Task<IResult> MessageAsync(
+        AssistantMessageRequest request, ClaimsPrincipal principal,
+        AppDbContext db, CancellationToken ct)
+    {
+        if (!CurrentUser.TryGetId(principal, out Guid userId))
+            return Results.Unauthorized();
+
+        string message = request.Text?.Trim() ?? "";
+        if (message.Length is < 2 or > 500)
+            return Results.BadRequest(new { message = "Mesaj 2-500 karakter olmali." });
+
+        int ownReports = await db.Reports.AsNoTracking()
+            .CountAsync(r => r.OwnerId == userId, ct);
+        return Results.Ok(AssistantGuide.Respond(message, ownReports));
+    }
+}
