@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using KayipEsya.Api.Data;
+using KayipEsya.Api.Models;
 using KayipEsya.Api.Services;
 using Microsoft.EntityFrameworkCore;
 
@@ -19,6 +20,7 @@ public static class PhotoEndpoints
         photos.MapGet("/", GetAsync);
         photos.MapGet("/thumbnail", ThumbnailAsync);
         photos.MapGet("/analyze", AnalyzeAsync);
+        photos.MapGet("/similar", SimilarAsync);
         photos.MapDelete("/", DeleteAsync);
         return app;
     }
@@ -105,6 +107,76 @@ public static class PhotoEndpoints
         string path = storage.FullPath(id);
         if (!File.Exists(path)) return Results.NotFound();
         return Results.Ok(PhotoColorAnalyzer.Analyze(path));
+    }
+
+    // Visual similarity is a candidate signal only, never a probability of ownership.
+    // No candidate photo bytes or filenames are returned to the requester.
+    private sealed record PhotoMatchCandidate(Guid ReportId, double Similarity);
+
+    private static async Task<IResult> SimilarAsync(
+        Guid id, ClaimsPrincipal principal, AppDbContext db,
+        PhotoStorage storage, CancellationToken ct,
+        double minSimilarity = 0.75, int limit = 10)
+    {
+        if (double.IsNaN(minSimilarity) || double.IsInfinity(minSimilarity) ||
+            minSimilarity < 0.65 || minSimilarity > 1 || limit < 1 || limit > 20)
+            return Results.BadRequest(new
+            { message = "minSimilarity 0.65-1, limit 1-20 olmali." });
+
+        if (!CurrentUser.TryGetId(principal, out var userId))
+            return Results.Unauthorized();
+
+        var source = await db.Reports.AsNoTracking().FirstOrDefaultAsync(
+            r => r.Id == id && r.OwnerId == userId, ct);
+        if (source is null) return Results.NotFound();
+        if (source.Status != ReportStatus.Active)
+            return Results.Ok(new { matches = Array.Empty<PhotoMatchCandidate>(),
+                note = "Yalnizca aktif bildirimler karsilastirilabilir." });
+
+        var sourcePath = storage.FullPath(id);
+        var sourceHash = PhotoSimilarity.TryFingerprint(sourcePath);
+        if (sourceHash is null) return Results.NotFound();
+        if (!PhotoSimilarity.HasUsableTexture(sourceHash))
+            return Results.Ok(new
+            {
+                matches = Array.Empty<PhotoMatchCandidate>(),
+                note = "Fotograf goruntu karsilastirmasi icin yeterli ayrinti icermiyor."
+            });
+
+        var opposite = source.ReportType == ReportType.Lost
+            ? ReportType.Found : ReportType.Lost;
+        // Pilot-scale bounded scan; use persisted precomputed hashes for scale.
+        var candidates = await db.Reports.AsNoTracking()
+            .Where(r => r.Status == ReportStatus.Active &&
+                r.ReportType == opposite && r.OwnerId != userId)
+            .OrderByDescending(r => r.CreatedAtUtc)
+            .Take(200).Select(r => new { r.Id, r.Category }).ToListAsync(ct);
+
+        string category = MatchingService.Normalize(source.Category);
+        var matches = new List<PhotoMatchCandidate>();
+        foreach (var candidate in candidates)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (MatchingService.Normalize(candidate.Category) != category)
+                continue;
+
+            var candidateHash = PhotoSimilarity.TryFingerprint(storage.FullPath(candidate.Id));
+            if (candidateHash is null || !PhotoSimilarity.HasUsableTexture(candidateHash))
+                continue;
+
+            double score = PhotoSimilarity.Score(sourceHash, candidateHash);
+            if (score >= minSimilarity)
+                matches.Add(new PhotoMatchCandidate(candidate.Id, score));
+        }
+
+        var ranked = matches.OrderByDescending(x => x.Similarity)
+            .Take(limit).ToArray();
+        return Results.Ok(new
+        {
+            matches = ranked,
+            method = "difference_hash_rgb_v1",
+            note = "Benzerlik puani sahiplik kaniti veya esyanin ayni oldugu garantisi degildir."
+        });
     }
 
     private static async Task<IResult> DeleteAsync(
