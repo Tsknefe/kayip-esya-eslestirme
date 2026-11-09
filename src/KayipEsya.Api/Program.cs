@@ -69,10 +69,10 @@ var app = builder.Build();
 
 if (app.Environment.IsDevelopment())
 {
-    // Local prototype only. EF migrations will be introduced before any pilot.
+    // Yerel gelistirme ortaminda EF Core Migrations kullan.
     using var scope = app.Services.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-    await db.Database.EnsureCreatedAsync();
+    await db.Database.MigrateAsync();
 
     app.UseSwagger();
 
