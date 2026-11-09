@@ -27,3 +27,9 @@ public sealed record MatchPreview(
         new DateTimeOffset(DateTime.SpecifyKind(report.OccurredAtUtc, DateTimeKind.Utc)));
 }
 public sealed record MatchResponse(double Score, MatchPreview Candidate);
+public sealed record HybridMatchResponse(
+    double Score,
+    double TextScore,
+    double? ImageScore,
+    bool PhotoUsed,
+    MatchPreview Candidate);
