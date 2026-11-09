@@ -1,0 +1,127 @@
+using KayipEsya.Api.Models;
+using KayipEsya.Api.Services;
+using Xunit;
+
+namespace KayipEsya.Tests;
+
+public class OwnershipClaimRulesTests
+{
+    private readonly Guid _lostOwner = Guid.NewGuid();
+    private readonly Guid _foundOwner = Guid.NewGuid();
+
+    private (ItemReport lost, ItemReport found) Pair()
+    {
+        var date = new DateTime(2026, 11, 9, 9, 0, 0, DateTimeKind.Utc);
+        var lost = new ItemReport
+        {
+            OwnerId = _lostOwner, ReportType = ReportType.Lost,
+            Category = "Kulaklık", Color = "Siyah", Brand = "Sony",
+            LocationText = "Kutuphane", Title = "Kablosuz kulaklik",
+            OccurredAtUtc = date
+        };
+        var found = new ItemReport
+        {
+            OwnerId = _foundOwner, ReportType = ReportType.Found,
+            Category = "Kulaklık", Color = "Siyah", Brand = "Sony",
+            LocationText = "Kutuphane", Title = "Kablosuz kulaklik",
+            OccurredAtUtc = date
+        };
+        return (lost, found);
+    }
+
+    [Fact]
+    public void ValidMatchAllowsClaim()
+    {
+        var (lost, found) = Pair();
+        Assert.True(OwnershipClaimRules.CanCreate(lost, found, _lostOwner));
+    }
+
+    [Fact]
+    public void StrangerCannotClaim()
+    {
+        var (lost, found) = Pair();
+        Assert.False(OwnershipClaimRules.CanCreate(lost, found, Guid.NewGuid()));
+    }
+
+    [Fact]
+    public void SameOwnerCannotClaim()
+    {
+        var (lost, found) = Pair();
+        found.OwnerId = lost.OwnerId;
+        Assert.False(OwnershipClaimRules.CanCreate(lost, found, _lostOwner));
+    }
+
+    [Fact]
+    public void ResolvedReportCannotBeClaimed()
+    {
+        var (lost, found) = Pair();
+        found.Status = ReportStatus.Resolved;
+        Assert.False(OwnershipClaimRules.CanCreate(lost, found, _lostOwner));
+    }
+
+    [Fact]
+    public void WrongCategoryCannotBeClaimed()
+    {
+        var (lost, found) = Pair();
+        found.Category = "Telefon";
+        Assert.False(OwnershipClaimRules.CanCreate(lost, found, _lostOwner));
+    }
+
+    [Fact]
+    public void LowScoreCannotBeClaimed()
+    {
+        var (lost, found) = Pair();
+        found.Color = "Kirmizi";
+        found.Brand = "Diger";
+        found.LocationText = "Spor salonu";
+        found.Title = "Farkli model";
+        found.OccurredAtUtc = found.OccurredAtUtc.AddDays(10);
+        Assert.False(OwnershipClaimRules.CanCreate(lost, found, _lostOwner));
+    }
+
+    [Fact]
+    public void OnlyFoundOwnerCanReviewPendingClaim()
+    {
+        var (lost, found) = Pair();
+        var claim = new OwnershipClaim
+        {
+            RequesterId = _lostOwner, LostReport = lost, FoundReport = found
+        };
+        Assert.True(OwnershipClaimRules.CanReview(claim, _foundOwner));
+        Assert.False(OwnershipClaimRules.CanReview(claim, _lostOwner));
+    }
+
+    [Fact]
+    public void CannotReviewAlreadyApprovedClaim()
+    {
+        var (lost, found) = Pair();
+        var claim = new OwnershipClaim
+        {
+            RequesterId = _lostOwner, LostReport = lost, FoundReport = found,
+            Status = OwnershipClaimStatus.Approved
+        };
+        Assert.False(OwnershipClaimRules.CanReview(claim, _foundOwner));
+    }
+
+    [Fact]
+    public void OnlyRequesterCanCancelPendingClaim()
+    {
+        var claim = new OwnershipClaim { RequesterId = _lostOwner };
+        Assert.True(OwnershipClaimRules.CanCancel(claim, _lostOwner));
+        Assert.False(OwnershipClaimRules.CanCancel(claim, _foundOwner));
+    }
+
+    [Fact]
+    public void OnlyApprovingReviewerCanDeliver()
+    {
+        var (lost, found) = Pair();
+        var claim = new OwnershipClaim
+        {
+            RequesterId = _lostOwner, ReviewerId = _foundOwner,
+            LostReport = lost, FoundReport = found,
+            Status = OwnershipClaimStatus.Approved
+        };
+        Assert.True(OwnershipClaimRules.CanDeliver(claim, _foundOwner));
+        Assert.False(OwnershipClaimRules.CanDeliver(claim, _lostOwner));
+    }
+}

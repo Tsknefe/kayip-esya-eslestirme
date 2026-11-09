@@ -107,6 +107,50 @@ namespace KayipEsya.Api.Data.Migrations
                     b.ToTable("Reports");
                 });
 
+            modelBuilder.Entity("KayipEsya.Api.Models.OwnershipClaim", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("DeliveredAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("FoundReportId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("LostReportId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("RequesterId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("ReviewedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("ReviewerId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FoundReportId");
+
+                    b.HasIndex("ReviewerId");
+
+                    b.HasIndex("LostReportId", "FoundReportId")
+                        .IsUnique();
+
+                    b.HasIndex("RequesterId", "Status");
+
+                    b.ToTable("OwnershipClaims");
+                });
+
             modelBuilder.Entity("KayipEsya.Api.Models.ItemReport", b =>
                 {
                     b.HasOne("KayipEsya.Api.Models.AppUser", "Owner")
@@ -116,6 +160,40 @@ namespace KayipEsya.Api.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("Owner");
+                });
+
+            modelBuilder.Entity("KayipEsya.Api.Models.OwnershipClaim", b =>
+                {
+                    b.HasOne("KayipEsya.Api.Models.ItemReport", "FoundReport")
+                        .WithMany()
+                        .HasForeignKey("FoundReportId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("KayipEsya.Api.Models.ItemReport", "LostReport")
+                        .WithMany()
+                        .HasForeignKey("LostReportId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("KayipEsya.Api.Models.AppUser", "Requester")
+                        .WithMany()
+                        .HasForeignKey("RequesterId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("KayipEsya.Api.Models.AppUser", "Reviewer")
+                        .WithMany()
+                        .HasForeignKey("ReviewerId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("FoundReport");
+
+                    b.Navigation("LostReport");
+
+                    b.Navigation("Requester");
+
+                    b.Navigation("Reviewer");
                 });
 
             modelBuilder.Entity("KayipEsya.Api.Models.AppUser", b =>

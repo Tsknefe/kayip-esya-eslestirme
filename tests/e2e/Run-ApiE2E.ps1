@@ -1,0 +1,293 @@
+﻿# Kayip Esya - automated API end-to-end smoke tests.
+# Windows PowerShell 5.1 / PowerShell 7; .NET 10. No extra NuGet packages.
+# Uses a disposable SQLite database. Does not alter the project's real database.
+param(
+    [string]$RepoRoot = (Join-Path $env:USERPROFILE 'Desktop\kayip-esya-eslestirme')
+)
+
+$ErrorActionPreference = 'Stop'
+$script:checks = 0
+$script:appProcess = $null
+$script:testSucceeded = $false
+$script:tempDirectory = Join-Path ([IO.Path]::GetTempPath()) ('KayipEsya-E2E-' + [Guid]::NewGuid().ToString('N'))
+$oldConnection = [Environment]::GetEnvironmentVariable('ConnectionStrings__Default', 'Process')
+$oldAspEnv = [Environment]::GetEnvironmentVariable('ASPNETCORE_ENVIRONMENT', 'Process')
+$oldDotnetEnv = [Environment]::GetEnvironmentVariable('DOTNET_ENVIRONMENT', 'Process')
+$oldJwtSecret = [Environment]::GetEnvironmentVariable('Jwt__Secret', 'Process')
+
+function Check([string]$Label, [bool]$Condition) {
+    if (-not $Condition) { throw "TEST FAILED: $Label" }
+    $script:checks++
+    Write-Host ('  [OK] ' + $Label) -ForegroundColor Green
+}
+
+function Send-Api([string]$Method, [string]$Path, [object]$Payload = $null, [string]$Token = '') {
+    $headers = @{}
+    if ($Token) { $headers['Authorization'] = 'Bearer ' + $Token }
+    $request = @{
+        Uri = $script:baseUrl + $Path
+        Method = $Method
+        Headers = $headers
+        UseBasicParsing = $true
+        TimeoutSec = 15
+        ErrorAction = 'Stop'
+    }
+    if ($null -ne $Payload) {
+        $request['ContentType'] = 'application/json'
+        $request['Body'] = ConvertTo-Json -InputObject $Payload -Depth 8 -Compress
+    }
+    try {
+        $response = Invoke-WebRequest @request
+        $data = $null
+        if ($response.Content) { $data = ConvertFrom-Json -InputObject $response.Content }
+        return [pscustomobject]@{ Status = [int]$response.StatusCode; Data = $data }
+    }
+    catch {
+        # Windows PowerShell 5.1 represents 4xx/5xx as WebException.
+        $webResponse = $_.Exception.Response
+        if ($null -eq $webResponse) { throw }
+        return [pscustomobject]@{ Status = [int]$webResponse.StatusCode; Data = $null }
+    }
+}
+
+function Expect-Status([string]$Label, [object]$Response, [int]$Expected) {
+    Check "$Label (HTTP $Expected)" ($Response.Status -eq $Expected)
+}
+
+function Register-And-Login([string]$Email, [string]$DisplayName) {
+    $register = Send-Api 'POST' '/api/v1/auth/register' @{
+        email = $Email; displayName = $DisplayName; password = 'Demo123456!'
+    }
+    Expect-Status "Register $DisplayName" $register 201
+    $login = Send-Api 'POST' '/api/v1/auth/token' @{
+        email = $Email; password = 'Demo123456!'
+    }
+    Expect-Status "Login $DisplayName" $login 200
+    Check "JWT $DisplayName" (-not [string]::IsNullOrWhiteSpace($login.Data.accessToken))
+    return [string]$login.Data.accessToken
+}
+
+function Make-Report([string]$Kind, [string]$Token, [string]$Title) {
+    $now = [DateTimeOffset]::UtcNow.AddMinutes(-20).ToString('o')
+    $result = Send-Api 'POST' '/api/v1/reports/' @{
+        reportType = $Kind
+        category = 'Kulaklik'
+        title = $Title
+        description = 'Test kaydi, gercek esya degil'
+        color = 'Siyah'
+        brand = 'Sony'
+        locationText = 'Kutuphane A Blok'
+        occurredAt = $now
+    } $Token
+    Expect-Status "Create $Kind report" $result 201
+    Check "Report ID $Kind" (-not [string]::IsNullOrWhiteSpace($result.Data.id))
+    return [string]$result.Data.id
+}
+
+try {
+    $RepoRoot = [IO.Path]::GetFullPath($RepoRoot)
+    $projectDir = Join-Path $RepoRoot 'src\KayipEsya.Api'
+    $slnx = Join-Path $RepoRoot 'KayipEsya.slnx'
+    $apiDll = Join-Path $projectDir 'bin\Debug\net10.0\KayipEsya.Api.dll'
+    if (-not (Test-Path $slnx)) { throw "Solution file not found: $slnx" }
+
+    New-Item -ItemType Directory -Path $script:tempDirectory -Force | Out-Null
+    $databaseFile = Join-Path $script:tempDirectory 'e2e.db'
+    $stdout = Join-Path $script:tempDirectory 'api.stdout.log'
+    $stderr = Join-Path $script:tempDirectory 'api.stderr.log'
+
+    Write-Host '1) Building the solution...' -ForegroundColor Cyan
+    & dotnet build $slnx --configuration Debug --nologo -v:q
+    if ($LASTEXITCODE -ne 0) { throw 'Build failed. Tests did not start.' }
+    if (-not (Test-Path $apiDll)) { throw "API assembly not found: $apiDll" }
+    Write-Host '1b) Running the existing .NET unit tests...' -ForegroundColor Cyan
+    & dotnet test --solution $slnx --no-build
+    if ($LASTEXITCODE -ne 0) { throw 'Existing unit tests failed.' }
+
+    # Select a free loopback port; keep existing running APIs untouched.
+    $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
+    $listener.Start()
+    $port = $listener.LocalEndpoint.Port
+    $listener.Stop()
+    $script:baseUrl = "http://127.0.0.1:$port"
+
+    # Only the launched child process inherits the temporary database settings.
+    $env:ConnectionStrings__Default = 'Data Source=' + $databaseFile
+    $env:ASPNETCORE_ENVIRONMENT = 'Development'
+    $env:DOTNET_ENVIRONMENT = 'Development'
+    # Create an ephemeral JWT signing secret only for the E2E child process.
+    $randomKey = New-Object byte[] 48
+    $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    try { $rng.GetBytes($randomKey) } finally { $rng.Dispose() }
+    $env:Jwt__Secret = [Convert]::ToBase64String($randomKey)
+
+    Write-Host '2) Starting a separate API with a temporary SQLite database...' -ForegroundColor Cyan
+    $dotnetExe = (Get-Command dotnet -ErrorAction Stop).Source
+    $arguments = '"' + $apiDll + '" --urls ' + $script:baseUrl
+    $script:appProcess = Start-Process -FilePath $dotnetExe -ArgumentList $arguments `
+        -WorkingDirectory $projectDir -PassThru -WindowStyle Hidden `
+        -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+
+    # Do not leave modified environment variables in Visual Studio's terminal.
+    [Environment]::SetEnvironmentVariable('ConnectionStrings__Default', $oldConnection, 'Process')
+    [Environment]::SetEnvironmentVariable('ASPNETCORE_ENVIRONMENT', $oldAspEnv, 'Process')
+    [Environment]::SetEnvironmentVariable('DOTNET_ENVIRONMENT', $oldDotnetEnv, 'Process')
+    [Environment]::SetEnvironmentVariable('Jwt__Secret', $oldJwtSecret, 'Process')
+
+    $ready = $false
+    for ($attempt = 0; $attempt -lt 50; $attempt++) {
+        if ($script:appProcess.HasExited) { break }
+        try {
+            $health = Invoke-WebRequest -Uri ($script:baseUrl + '/health') -UseBasicParsing -TimeoutSec 2 -ErrorAction Stop
+            if ($health.StatusCode -eq 200 -and $health.Content -match 'kayip-esya-api') {
+                $ready = $true
+                break
+            }
+        } catch { }
+        Start-Sleep -Milliseconds 300
+    }
+    if (-not $ready) { throw ('API did not start. See logs in ' + $script:tempDirectory) }
+    Check 'Temporary API /health' $ready
+    Check 'Temporary SQLite database was created' (Test-Path $databaseFile)
+
+    Write-Host '3) Running real HTTP end-to-end scenarios...' -ForegroundColor Cyan
+    $unauthorized = Send-Api 'GET' '/api/v1/claims/mine'
+    Expect-Status 'Anonymous claims access is blocked' $unauthorized 401
+
+    $suffix = [Guid]::NewGuid().ToString('N').Substring(0, 12)
+    $a = Register-And-Login "lost-$suffix@example.com" 'LostOwner'
+    $b = Register-And-Login "found-$suffix@example.com" 'FoundOwner'
+    $c = Register-And-Login "stranger-$suffix@example.com" 'Stranger'
+
+    $lostId = Make-Report 'Lost' $a 'Siyah Sony kablosuz kulaklik'
+    $foundId = Make-Report 'Found' $b 'Siyah Sony kablosuz kulaklik'
+
+    $matches = Send-Api 'GET' ("/api/v1/reports/$lostId/matches?minScore=0.45&limit=10") $null $a
+    Expect-Status 'Matching endpoint' $matches 200
+    $matchFound = @($matches.Data) | Where-Object { $_.candidate.id -eq $foundId }
+    Check 'Found item appears among matches' (@($matchFound).Count -ge 1)
+
+    $claimPayload = @{ lostReportId = $lostId; foundReportId = $foundId }
+    $forbiddenClaim = Send-Api 'POST' '/api/v1/claims/' $claimPayload $c
+    Expect-Status 'Stranger cannot claim another user lost report' $forbiddenClaim 404
+
+    $newClaim = Send-Api 'POST' '/api/v1/claims/' $claimPayload $a
+    Expect-Status 'Create valid claim' $newClaim 201
+    $claimId = [string]$newClaim.Data.id
+    Check 'Created claim has Pending status' ($newClaim.Data.status -eq 'Pending')
+
+    $duplicate = Send-Api 'POST' '/api/v1/claims/' $claimPayload $a
+    Expect-Status 'Duplicate claim is blocked' $duplicate 409
+
+    $invisible = Send-Api 'GET' ("/api/v1/claims/$claimId") $null $c
+    Expect-Status 'Stranger cannot read claim' $invisible 404
+
+    $mine = Send-Api 'GET' '/api/v1/claims/mine' $null $a
+    Expect-Status 'Claimant sees own claims' $mine 200
+    Check 'Own claim appears' (@(@($mine.Data) | Where-Object { $_.id -eq $claimId }).Count -ge 1)
+
+    $received = Send-Api 'GET' '/api/v1/claims/received' $null $b
+    Expect-Status 'Finder sees received claims' $received 200
+    Check 'Received claim appears' (@(@($received.Data) | Where-Object { $_.id -eq $claimId }).Count -ge 1)
+
+    $premature = Send-Api 'POST' ("/api/v1/claims/$claimId/deliver") $null $b
+    Expect-Status 'Delivery before approval is blocked' $premature 409
+
+    $wrongReviewer = Send-Api 'POST' ("/api/v1/claims/$claimId/review") @{
+        decision = 'Approve'; ownershipVerified = $true
+    } $a
+    Expect-Status 'Claimant cannot approve own claim' $wrongReviewer 404
+
+    $notVerified = Send-Api 'POST' ("/api/v1/claims/$claimId/review") @{
+        decision = 'Approve'; ownershipVerified = $false
+    } $b
+    Expect-Status 'Approval without verification is blocked' $notVerified 400
+
+    $approved = Send-Api 'POST' ("/api/v1/claims/$claimId/review") @{
+        decision = 'Approve'; ownershipVerified = $true
+    } $b
+    Expect-Status 'Finder approves verified claim' $approved 200
+    Check 'Claim becomes Approved' ($approved.Data.status -eq 'Approved')
+
+    $reviewAgain = Send-Api 'POST' ("/api/v1/claims/$claimId/review") @{
+        decision = 'Reject'; ownershipVerified = $false
+    } $b
+    Expect-Status 'Second review is blocked' $reviewAgain 409
+
+    $cancelAfterApprove = Send-Api 'POST' ("/api/v1/claims/$claimId/cancel") $null $a
+    Expect-Status 'Cannot cancel approved claim' $cancelAfterApprove 409
+
+    $delivered = Send-Api 'POST' ("/api/v1/claims/$claimId/deliver") $null $b
+    Expect-Status 'Deliver approved item' $delivered 200
+    Check 'Claim becomes Delivered' ($delivered.Data.status -eq 'Delivered')
+
+    $lostAfter = Send-Api 'GET' ("/api/v1/reports/$lostId") $null $a
+    $foundAfter = Send-Api 'GET' ("/api/v1/reports/$foundId") $null $b
+    Check 'Lost report becomes Resolved' ($lostAfter.Data.status -eq 'Resolved')
+    Check 'Found report becomes Resolved' ($foundAfter.Data.status -eq 'Resolved')
+
+    $deliverTwice = Send-Api 'POST' ("/api/v1/claims/$claimId/deliver") $null $b
+    Expect-Status 'Double delivery is blocked' $deliverTwice 409
+
+    $claimAfterResolution = Send-Api 'POST' '/api/v1/claims/' $claimPayload $a
+    Expect-Status 'Claim on resolved report is blocked' $claimAfterResolution 400
+
+    # Test a separate cancellation path.
+    $lostCancel = Make-Report 'Lost' $a 'Sony ikinci kulaklik'
+    $foundCancel = Make-Report 'Found' $b 'Sony ikinci kulaklik'
+    $claimCancel = Send-Api 'POST' '/api/v1/claims/' @{
+        lostReportId = $lostCancel; foundReportId = $foundCancel
+    } $a
+    Expect-Status 'Create claim for cancellation' $claimCancel 201
+    $cancelId = [string]$claimCancel.Data.id
+    $cancelled = Send-Api 'POST' ("/api/v1/claims/$cancelId/cancel") $null $a
+    Expect-Status 'Claimant cancels pending claim' $cancelled 200
+    Check 'Claim becomes Cancelled' ($cancelled.Data.status -eq 'Cancelled')
+    $reviewCancelled = Send-Api 'POST' ("/api/v1/claims/$cancelId/review") @{
+        decision = 'Approve'; ownershipVerified = $true
+    } $b
+    Expect-Status 'Cancelled claim cannot be reviewed' $reviewCancelled 409
+
+    # Test rejection on a third, independent report pair.
+    $lostReject = Make-Report 'Lost' $a 'Sony ucuncu kulaklik'
+    $foundReject = Make-Report 'Found' $b 'Sony ucuncu kulaklik'
+    $claimReject = Send-Api 'POST' '/api/v1/claims/' @{
+        lostReportId = $lostReject; foundReportId = $foundReject
+    } $a
+    Expect-Status 'Create claim for rejection' $claimReject 201
+    $rejectId = [string]$claimReject.Data.id
+    $rejected = Send-Api 'POST' ("/api/v1/claims/$rejectId/review") @{
+        decision = 'Reject'; ownershipVerified = $false
+    } $b
+    Expect-Status 'Finder rejects claim' $rejected 200
+    Check 'Claim becomes Rejected' ($rejected.Data.status -eq 'Rejected')
+
+    Write-Host ''
+    Write-Host "SUCCESS: $script:checks automated HTTP/database checks passed." -ForegroundColor Green
+    Write-Host 'The production/development SQLite database was not touched.' -ForegroundColor Green
+    $script:testSucceeded = $true
+}
+catch {
+    Write-Host ''
+    Write-Host ('AUTOMATED TEST FAILED: ' + $_.Exception.Message) -ForegroundColor Red
+    Write-Host ('Diagnostic logs: ' + $script:tempDirectory) -ForegroundColor Yellow
+    throw
+}
+finally {
+    if ($null -ne $script:appProcess) {
+        try {
+            if (-not $script:appProcess.HasExited) {
+                Stop-Process -Id $script:appProcess.Id -Force -ErrorAction SilentlyContinue
+                $null = $script:appProcess.WaitForExit(3000)
+            }
+        } catch { }
+        $script:appProcess.Dispose()
+    }
+    [Environment]::SetEnvironmentVariable('ConnectionStrings__Default', $oldConnection, 'Process')
+    [Environment]::SetEnvironmentVariable('ASPNETCORE_ENVIRONMENT', $oldAspEnv, 'Process')
+    [Environment]::SetEnvironmentVariable('DOTNET_ENVIRONMENT', $oldDotnetEnv, 'Process')
+    [Environment]::SetEnvironmentVariable('Jwt__Secret', $oldJwtSecret, 'Process')
+    if ($script:testSucceeded) {
+        Remove-Item -Path $script:tempDirectory -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}

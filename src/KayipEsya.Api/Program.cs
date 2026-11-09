@@ -92,4 +92,5 @@ app.MapGet("/health", () => Results.Ok(new { status = "ok", service = "kayip-esy
     .WithTags("System");
 app.MapAuthEndpoints();
 app.MapReportEndpoints();
+app.MapOwnershipClaimEndpoints();
 app.Run();

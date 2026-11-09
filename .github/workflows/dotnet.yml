@@ -1,7 +1,7 @@
 name: .NET backend CI
 on:
   push:
-    branches: [main]
+    branches: [main, 'feature/**']
   pull_request:
 jobs:
   build-test:
@@ -13,4 +13,15 @@ jobs:
           dotnet-version: '10.0.x'
       - run: dotnet restore KayipEsya.slnx
       - run: dotnet build KayipEsya.slnx --no-restore --configuration Release
-      - run: dotnet test KayipEsya.slnx --no-build --configuration Release
+      - run: dotnet test --solution KayipEsya.slnx --no-build --configuration Release
+
+  api-e2e:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Run automated API integration tests (isolated SQLite)
+        shell: pwsh
+        run: .\tests\e2e\Run-ApiE2E.ps1 -RepoRoot "$env:GITHUB_WORKSPACE"

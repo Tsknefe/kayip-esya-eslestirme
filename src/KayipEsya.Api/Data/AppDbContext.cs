@@ -7,6 +7,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 {
     public DbSet<AppUser> Users => Set<AppUser>();
     public DbSet<ItemReport> Reports => Set<ItemReport>();
+    public DbSet<OwnershipClaim> OwnershipClaims
+    => Set<OwnershipClaim>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -34,5 +36,46 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
                 .HasForeignKey(x => x.OwnerId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
+
+        modelBuilder.Entity<OwnershipClaim>(e =>
+        {
+            e.HasKey(x => x.Id);
+
+            e.HasIndex(x => new
+            {
+                x.LostReportId,
+                x.FoundReportId
+            }).IsUnique();
+
+            e.HasIndex(x => new
+            {
+                x.RequesterId,
+                x.Status
+            });
+
+            e.Property(x => x.Status)
+                .HasConversion<int>();
+
+            e.HasOne(x => x.LostReport)
+                .WithMany()
+                .HasForeignKey(x => x.LostReportId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            e.HasOne(x => x.FoundReport)
+                .WithMany()
+                .HasForeignKey(x => x.FoundReportId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            e.HasOne(x => x.Requester)
+                .WithMany()
+                .HasForeignKey(x => x.RequesterId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            e.HasOne(x => x.Reviewer)
+                .WithMany()
+                .HasForeignKey(x => x.ReviewerId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
     }
 }
