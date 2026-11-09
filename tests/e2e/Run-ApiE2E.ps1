@@ -178,6 +178,44 @@ try {
     $lostId = Make-Report 'Lost' $a 'Siyah Sony kablosuz kulaklik'
     $foundId = Make-Report 'Found' $b 'Siyah Sony kablosuz kulaklik'
 
+    # Deterministic chatbot API: authenticated, no third-party AI provider.
+    $guideNoAuth = Send-Api 'POST' '/api/v1/assistant/message' @{ text = 'bildirimlerim' }
+    Expect-Status 'Anonymous assistant access is blocked' $guideNoAuth 401
+
+    $guide = Send-Api 'POST' '/api/v1/assistant/message' @{ text = 'bildirimlerim' } $a
+    Expect-Status 'Assistant replies with authorized report count' $guide 200
+    Check 'Assistant intent is my_reports' ($guide.Data.intent -eq 'my_reports')
+    Check 'Assistant has speech-ready text' ($guide.Data.spokenText -eq $guide.Data.reply)
+    Check 'Assistant response includes report count' ($guide.Data.reply -match '1')
+
+    # Multipart photo upload to a disposable private folder, not real user data.
+    $png = [Convert]::FromBase64String('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+Xur8AAAAASUVORK5CYII=')
+    $boundary = '----KayipEsyaTest-' + [Guid]::NewGuid().ToString('N')
+    $head = [Text.Encoding]::ASCII.GetBytes("--$boundary`r`nContent-Disposition: form-data; name=`"file`"; filename=`"test.png`"`r`nContent-Type: image/png`r`n`r`n")
+    $tail = [Text.Encoding]::ASCII.GetBytes("`r`n--$boundary--`r`n")
+    $photoBody = New-Object byte[] ($head.Length + $png.Length + $tail.Length)
+    [Array]::Copy($head, 0, $photoBody, 0, $head.Length)
+    [Array]::Copy($png, 0, $photoBody, $head.Length, $png.Length)
+    [Array]::Copy($tail, 0, $photoBody, $head.Length + $png.Length, $tail.Length)
+    $authA = @{ Authorization = 'Bearer ' + $a }
+    $photoBase = "/api/v1/reports/$lostId/photo"
+    $uploadResponse = Invoke-WebRequest -Uri ($script:baseUrl + $photoBase + '/') -Method Post `
+        -Headers $authA -ContentType "multipart/form-data; boundary=$boundary" `
+        -Body $photoBody -UseBasicParsing -TimeoutSec 15
+    Check 'Owner uploads a photo (HTTP 201)' ($uploadResponse.StatusCode -eq 201)
+
+    $outsiderPhoto = Send-Api 'GET' $photoBase $null $c
+    Expect-Status 'Other user cannot retrieve private photo' $outsiderPhoto 404
+
+    $ownerPhoto = Invoke-WebRequest -Uri ($script:baseUrl + $photoBase + '/') `
+        -Headers $authA -UseBasicParsing -TimeoutSec 15
+    Check 'Owner can download reencoded JPEG' ($ownerPhoto.StatusCode -eq 200)
+    $thumbnail = Invoke-WebRequest -Uri ($script:baseUrl + $photoBase + '/thumbnail') `
+        -Headers $authA -UseBasicParsing -TimeoutSec 15
+    Check 'Owner can download thumbnail' ($thumbnail.StatusCode -eq 200)
+    $deletedPhoto = Send-Api 'DELETE' $photoBase $null $a
+    Expect-Status 'Owner deletes private photo' $deletedPhoto 204
+
     $matches = Send-Api 'GET' ("/api/v1/reports/$lostId/matches?minScore=0.45&limit=10") $null $a
     Expect-Status 'Matching endpoint' $matches 200
     $matchFound = @($matches.Data) | Where-Object { $_.candidate.id -eq $foundId }
