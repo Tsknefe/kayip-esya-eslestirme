@@ -20,6 +20,7 @@ public static class PhotoEndpoints
         photos.MapGet("/", GetAsync);
         photos.MapGet("/thumbnail", ThumbnailAsync);
         photos.MapGet("/analyze", AnalyzeAsync);
+        photos.MapPost("/recognize", RecognizeAsync);
         photos.MapGet("/similar", SimilarAsync);
         photos.MapDelete("/", DeleteAsync);
         return app;
@@ -97,6 +98,41 @@ public static class PhotoEndpoints
         if (!await IsOwnerAsync(id, principal, db, ct)) return Results.NotFound();
         string path = storage.FullPath(id, thumbnail: true);
         return File.Exists(path) ? Results.File(path, "image/jpeg") : Results.NotFound();
+    }
+
+    // Uses the locally running learned vision model when enabled.
+    // No report state or metadata is changed by suggestions.
+    private static async Task<IResult> RecognizeAsync(
+        Guid id, ClaimsPrincipal principal, AppDbContext db,
+        PhotoStorage storage, LocalAiService ai, CancellationToken ct)
+    {
+        if (!CurrentUser.TryGetId(principal, out Guid userId))
+            return Results.Unauthorized();
+        if (!await IsOwnerAsync(id, principal, db, ct))
+            return Results.NotFound();
+        if (!ai.Enabled)
+            return Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable,
+                title: "Local AI is disabled.");
+
+        string path = storage.FullPath(id);
+        if (!File.Exists(path)) return Results.NotFound();
+        try
+        {
+            var bytes = await File.ReadAllBytesAsync(path, ct);
+            var suggestion = await ai.RecognizeAsync(bytes, ct);
+            return Results.Ok(suggestion);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            // Do not return model responses, image contents, private file paths
+            // or internal connection details to clients.
+            return Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable,
+                title: "Local vision model is unavailable.");
+        }
     }
 
     private static async Task<IResult> AnalyzeAsync(
