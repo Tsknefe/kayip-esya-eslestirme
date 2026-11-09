@@ -47,6 +47,7 @@ public static class ReportEndpoints
         };
         db.Reports.Add(report);
         await db.SaveChangesAsync(ct);
+        ApiTelemetry.ReportsCreated.Add(1);
         await events.PublishChangedAsync(report.Id, ct);
         return Results.Created($"/api/v1/reports/{report.Id}", ReportResponse.From(report));
     }
