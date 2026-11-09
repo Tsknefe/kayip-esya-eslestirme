@@ -69,6 +69,8 @@ else
     builder.Services.AddDistributedMemoryCache();
 }
 builder.Services.AddScoped<MatchCache>();
+// Private filesystem storage is intentionally outside wwwroot.
+builder.Services.AddSingleton<PhotoStorage>();
 builder.Services.AddHttpClient(nameof(ElasticsearchReportIndex));
 builder.Services.AddScoped<ElasticsearchReportIndex>();
 builder.Services.AddSingleton<RabbitMqReportPublisher>();
@@ -154,4 +156,6 @@ app.MapAuthEndpoints();
 app.MapReportEndpoints();
 app.MapOwnershipClaimEndpoints();
 app.MapSearchEndpoints();
+app.MapPhotoEndpoints();
+app.MapAssistantEndpoints();
 app.Run();
