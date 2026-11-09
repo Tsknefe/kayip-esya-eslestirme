@@ -81,7 +81,9 @@ public sealed class LocalAiServiceTests
             "Cüzdanımı kaybettim.", 0, CancellationToken.None);
         Assert.False(response.AiUsed);
         await Assert.ThrowsAsync<InvalidOperationException>(async () =>
-            await service.RecognizeAsync(new byte[100], CancellationToken.None));
+        {
+            _ = await service.RecognizeAsync(new byte[100], CancellationToken.None);
+        });
         Assert.Equal(0, handler.CallCount);
     }
 
