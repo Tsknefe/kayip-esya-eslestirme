@@ -8,7 +8,9 @@ namespace KayipEsya.Api.Data;
 /// The EF model is inherited; migrations are maintained independently per provider.
 /// </summary>
 public sealed class PostgresAppDbContext(DbContextOptions<PostgresAppDbContext> options)
-    : AppDbContext(options);
+    : AppDbContext(options)
+{
+}
 
 /// <summary>
 /// Creates the PostgreSQL context for "dotnet ef migrations add" without connecting
