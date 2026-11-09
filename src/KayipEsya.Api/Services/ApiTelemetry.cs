@@ -39,6 +39,7 @@ public static class ApiTelemetry
             .ConfigureResource(resource => resource.AddService(ServiceName))
             .WithTracing(traces => traces
                 .AddSource(InstrumentName)
+                .AddSource("Npgsql")
                 .AddAspNetCoreInstrumentation(options =>
                 {
                     options.Filter = context =>
@@ -52,6 +53,7 @@ public static class ApiTelemetry
                 }))
             .WithMetrics(metrics => metrics
                 .AddMeter(InstrumentName)
+                .AddMeter("Npgsql")
                 .AddAspNetCoreInstrumentation()
                 .AddHttpClientInstrumentation()
                 .AddOtlpExporter(options =>
