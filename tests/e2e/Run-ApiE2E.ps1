@@ -17,7 +17,8 @@ $oldJwtSecret = [Environment]::GetEnvironmentVariable('Jwt__Secret', 'Process')
 # Always isolate the child test API from a developer's live PostgreSQL / workers.
 $script:extraEnv = @{}
 foreach ($name in @('Database__Provider','Redis__Enabled','RabbitMq__Enabled',
-    'Elasticsearch__Enabled','Observability__Enabled','PhotoStorage__Root')) {
+    'Elasticsearch__Enabled','Observability__Enabled','PhotoStorage__Root',
+    'LocalAi__Enabled','LocalAi__BaseUrl')) {
     $script:extraEnv[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
 }
 
@@ -145,6 +146,7 @@ try {
     $env:RabbitMq__Enabled = 'false'
     $env:Elasticsearch__Enabled = 'false'
     $env:Observability__Enabled = 'false'
+    $env:LocalAi__Enabled = 'false'
     $env:PhotoStorage__Root = Join-Path $script:tempDirectory 'photos'
     $env:ASPNETCORE_ENVIRONMENT = 'Development'
     $env:DOTNET_ENVIRONMENT = 'Development'
@@ -207,6 +209,16 @@ try {
     Check 'Assistant intent is my_reports' ($guide.Data.intent -eq 'my_reports')
     Check 'Assistant has speech-ready text' ($guide.Data.spokenText -eq $guide.Data.reply)
     Check 'Assistant response includes report count' ($guide.Data.reply -match '1')
+
+    $noAiAccess = Send-Api 'POST' '/api/v1/assistant/ai-message' @{
+        text = 'Cuzdanimi kaybettim'
+    }
+    Expect-Status 'Anonymous AI assistant access is blocked' $noAiAccess 401
+    $aiFallback = Send-Api 'POST' '/api/v1/assistant/ai-message' @{
+        text = 'Kulakligimi kaybettim'
+    } $a
+    Expect-Status 'Optional AI assistant provides safe fallback' $aiFallback 200
+    Check 'AI disabled falls back to rules with aiUsed=false' ($aiFallback.Data.aiUsed -eq $false)
 
     # Voice-to-draft: speech recognition occurs on the frontend; API parses text only.
     $draftNoAuth = Send-Api 'POST' '/api/v1/assistant/draft' @{
@@ -272,6 +284,11 @@ try {
     Check 'Color analysis returns a reviewable suggestion' (
         -not [string]::IsNullOrWhiteSpace($analysis.Data.suggestedColor) -and
         [double]$analysis.Data.sampleShare -gt 0)
+
+    $privateRecognize = Send-Api 'POST' ($photoBase + '/recognize') $null $c
+    Expect-Status 'Unrelated user cannot invoke vision model on photo' $privateRecognize 404
+    $disabledRecognize = Send-Api 'POST' ($photoBase + '/recognize') $null $a
+    Expect-Status 'Disabled learned model returns 503 without touching photo' $disabledRecognize 503
 
     # Privacy-preserving visual comparison: use the SAME textured image
     # on an opposite-type report owned by the other test user.
