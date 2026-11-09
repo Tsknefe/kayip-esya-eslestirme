@@ -292,8 +292,28 @@ try {
     Check 'Identical photo visual score is high' (
         @($visualFound).Count -eq 1 -and [double]$visualFound[0].similarity -ge 0.95)
 
+    # Hybrid matching should expose both score components, not candidate photos.
+    $hybridNoAccess = Send-Api 'GET' ("/api/v1/reports/$lostId/hybrid-matches") $null $c
+    Expect-Status 'Stranger cannot query hybrid matches' $hybridNoAccess 404
+    $hybrid = Send-Api 'GET' ("/api/v1/reports/$lostId/hybrid-matches?minScore=0.45&limit=5") $null $a
+    Expect-Status 'Owner gets ranked hybrid matches' $hybrid 200
+    $hybridFound = @($hybrid.Data) | Where-Object { $_.candidate.id -eq $foundId }
+    Check 'Hybrid matching finds opposite-type report' (@($hybridFound).Count -eq 1)
+    Check 'Hybrid matching used image evidence' (
+        @($hybridFound).Count -eq 1 -and $hybridFound[0].photoUsed -eq $true -and
+        [double]$hybridFound[0].imageScore -ge 0.95)
+
     $deletedPhoto = Send-Api 'DELETE' $photoBase $null $a
     Expect-Status 'Owner deletes private photo' $deletedPhoto 204
+
+    # Deleting the source photo must immediately restore text-only scoring.
+    $withoutPhoto = Send-Api 'GET' ("/api/v1/reports/$lostId/hybrid-matches") $null $a
+    Expect-Status 'Hybrid matching still works without photo' $withoutPhoto 200
+    $textFallback = @($withoutPhoto.Data) | Where-Object { $_.candidate.id -eq $foundId }
+    Check 'Hybrid matching falls back to text-only score' (
+        @($textFallback).Count -eq 1 -and $textFallback[0].photoUsed -eq $false -and
+        $null -eq $textFallback[0].imageScore -and
+        [double]$textFallback[0].score -eq [double]$textFallback[0].textScore)
 
     $matches = Send-Api 'GET' ("/api/v1/reports/$lostId/matches?minScore=0.45&limit=10") $null $a
     Expect-Status 'Matching endpoint' $matches 200
