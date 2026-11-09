@@ -19,6 +19,7 @@ public static class ReportEndpoints
         reports.MapGet("/{id:guid}", GetAsync);
         reports.MapPatch("/{id:guid}/status", ChangeStatusAsync);
         reports.MapGet("/{id:guid}/matches", MatchesAsync).WithTags("Matches");
+        reports.MapGet("/{id:guid}/hybrid-matches", HybridMatchesAsync).WithTags("Matches");
         return app;
     }
 
@@ -82,6 +83,69 @@ public static class ReportEndpoints
         await db.SaveChangesAsync(ct);
         await events.PublishChangedAsync(report.Id, ct);
         return Results.Ok(ReportResponse.From(report));
+    }
+
+    /// <summary>
+    /// Explainable text + photo matching, independent from Redis so photo
+    /// uploads/deletions are never hidden behind a stale cached result.
+    /// Candidate images remain private; only score components are exposed.
+    /// </summary>
+    private static async Task<IResult> HybridMatchesAsync(
+        Guid id, ClaimsPrincipal principal, AppDbContext db, PhotoStorage storage,
+        CancellationToken ct, double minScore = 0.45, int limit = 10)
+    {
+        if (!CurrentUser.TryGetId(principal, out Guid userId))
+            return Results.Unauthorized();
+        if (!double.IsFinite(minScore) || minScore is < 0.45 or > 1 ||
+            limit is < 1 or > 20)
+            return Results.BadRequest(new
+            { message = "minScore 0.45-1, limit 1-20 olmali." });
+
+        var source = await db.Reports.AsNoTracking().FirstOrDefaultAsync(
+            r => r.Id == id && r.OwnerId == userId, ct);
+        if (source is null) return Results.NotFound();
+        if (source.Status != ReportStatus.Active)
+            return Results.Ok(Array.Empty<HybridMatchResponse>());
+
+        var sourceImage = PhotoSimilarity.TryFingerprint(storage.FullPath(source.Id));
+        if (sourceImage is not null && !PhotoSimilarity.HasUsableTexture(sourceImage))
+            sourceImage = null;
+
+        var opposite = source.ReportType == ReportType.Lost
+            ? ReportType.Found : ReportType.Lost;
+        // Pilot-scale bounded scan; later store image fingerprints in a search index.
+        var candidates = await db.Reports.AsNoTracking()
+            .Where(r => r.ReportType == opposite &&
+                r.Status == ReportStatus.Active && r.OwnerId != userId)
+            .OrderByDescending(r => r.CreatedAtUtc)
+            .Take(200).ToListAsync(ct);
+
+        string sourceCategory = MatchingService.Normalize(source.Category);
+        var results = new List<HybridMatchResponse>();
+        foreach (var candidate in candidates)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (MatchingService.Normalize(candidate.Category) != sourceCategory)
+                continue;
+
+            double textScore = MatchingService.Similarity(source, candidate);
+            double? imageScore = null;
+            if (sourceImage is not null)
+            {
+                var candidateImage = PhotoSimilarity.TryFingerprint(
+                    storage.FullPath(candidate.Id));
+                if (candidateImage is not null &&
+                    PhotoSimilarity.HasUsableTexture(candidateImage))
+                    imageScore = PhotoSimilarity.Score(sourceImage, candidateImage);
+            }
+            var score = HybridMatchingService.Combine(textScore, imageScore);
+            if (score.Score >= minScore)
+                results.Add(new HybridMatchResponse(score.Score, score.TextScore,
+                    score.ImageScore, score.PhotoUsed, MatchPreview.From(candidate)));
+        }
+        return Results.Ok(results
+            .OrderByDescending(x => x.Score).ThenBy(x => x.Candidate.Id)
+            .Take(limit).ToArray());
     }
 
     private static async Task<IResult> MatchesAsync(
