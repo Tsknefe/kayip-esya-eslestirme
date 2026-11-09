@@ -69,6 +69,10 @@ else
     builder.Services.AddDistributedMemoryCache();
 }
 builder.Services.AddScoped<MatchCache>();
+builder.Services.AddHttpClient(nameof(ElasticsearchReportIndex));
+builder.Services.AddScoped<ElasticsearchReportIndex>();
+builder.Services.AddSingleton<RabbitMqReportPublisher>();
+builder.Services.AddHostedService<RabbitMqIndexWorker>();
 
 builder.Services.AddScoped<IPasswordHasher<AppUser>, PasswordHasher<AppUser>>();
 builder.Services.AddSingleton<JwtTokenService>();
@@ -147,4 +151,5 @@ app.MapGet("/health", () => Results.Ok(new { status = "ok", service = "kayip-esy
 app.MapAuthEndpoints();
 app.MapReportEndpoints();
 app.MapOwnershipClaimEndpoints();
+app.MapSearchEndpoints();
 app.Run();
