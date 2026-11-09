@@ -25,7 +25,7 @@ public class PhotoColorAnalyzerTests
 
             var result = PhotoColorAnalyzer.Analyze(path);
             Assert.Equal(expected, result.SuggestedColor);
-            Assert.Equal(1, result.SampleShare);
+            Assert.Equal(1.0, result.SampleShare);
             Assert.Equal("central_pixel_palette_v1", result.Method);
         }
         finally
