@@ -14,6 +14,13 @@ $oldConnection = [Environment]::GetEnvironmentVariable('ConnectionStrings__Defau
 $oldAspEnv = [Environment]::GetEnvironmentVariable('ASPNETCORE_ENVIRONMENT', 'Process')
 $oldDotnetEnv = [Environment]::GetEnvironmentVariable('DOTNET_ENVIRONMENT', 'Process')
 $oldJwtSecret = [Environment]::GetEnvironmentVariable('Jwt__Secret', 'Process')
+# Always isolate the child test API from a developer's live PostgreSQL / workers.
+$script:extraEnv = @{}
+foreach ($name in @('Database__Provider','Redis__Enabled','RabbitMq__Enabled',
+    'Elasticsearch__Enabled','Observability__Enabled','PhotoStorage__Root')) {
+    $script:extraEnv[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
+}
+
 
 function Check([string]$Label, [bool]$Condition) {
     if (-not $Condition) { throw "TEST FAILED: $Label" }
@@ -113,6 +120,12 @@ try {
 
     # Only the launched child process inherits the temporary database settings.
     $env:ConnectionStrings__Default = 'Data Source=' + $databaseFile
+    $env:Database__Provider = 'Sqlite'
+    $env:Redis__Enabled = 'false'
+    $env:RabbitMq__Enabled = 'false'
+    $env:Elasticsearch__Enabled = 'false'
+    $env:Observability__Enabled = 'false'
+    $env:PhotoStorage__Root = Join-Path $script:tempDirectory 'photos'
     $env:ASPNETCORE_ENVIRONMENT = 'Development'
     $env:DOTNET_ENVIRONMENT = 'Development'
     # Create an ephemeral JWT signing secret only for the E2E child process.
@@ -133,6 +146,9 @@ try {
     [Environment]::SetEnvironmentVariable('ASPNETCORE_ENVIRONMENT', $oldAspEnv, 'Process')
     [Environment]::SetEnvironmentVariable('DOTNET_ENVIRONMENT', $oldDotnetEnv, 'Process')
     [Environment]::SetEnvironmentVariable('Jwt__Secret', $oldJwtSecret, 'Process')
+    foreach ($name in $script:extraEnv.Keys) {
+        [Environment]::SetEnvironmentVariable($name, $script:extraEnv[$name], 'Process')
+    }
 
     $ready = $false
     for ($attempt = 0; $attempt -lt 50; $attempt++) {
@@ -287,6 +303,9 @@ finally {
     [Environment]::SetEnvironmentVariable('ASPNETCORE_ENVIRONMENT', $oldAspEnv, 'Process')
     [Environment]::SetEnvironmentVariable('DOTNET_ENVIRONMENT', $oldDotnetEnv, 'Process')
     [Environment]::SetEnvironmentVariable('Jwt__Secret', $oldJwtSecret, 'Process')
+    foreach ($name in $script:extraEnv.Keys) {
+        [Environment]::SetEnvironmentVariable($name, $script:extraEnv[$name], 'Process')
+    }
     if ($script:testSucceeded) {
         Remove-Item -Path $script:tempDirectory -Recurse -Force -ErrorAction SilentlyContinue
     }
