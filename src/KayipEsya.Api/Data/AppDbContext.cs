@@ -3,8 +3,13 @@ using Microsoft.EntityFrameworkCore;
 
 namespace KayipEsya.Api.Data;
 
-public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options)
+public class AppDbContext : DbContext
 {
+    public AppDbContext(DbContextOptions<AppDbContext> options) : base(options) { }
+
+    // PostgreSQL context may inherit this shared model without changing SQLite migrations.
+    protected AppDbContext(DbContextOptions options) : base(options) { }
+
     public DbSet<AppUser> Users => Set<AppUser>();
     public DbSet<ItemReport> Reports => Set<ItemReport>();
     public DbSet<OwnershipClaim> OwnershipClaims
