@@ -51,6 +51,25 @@ else
 {
     throw new InvalidOperationException("Unknown Database:Provider. Use Sqlite or Postgres.");
 }
+// Redis is opt-in; local memory cache is the safe default for isolated tests.
+// MatchCache tolerates Redis outages and queries the database instead.
+if (builder.Configuration.GetValue<bool>("Redis:Enabled"))
+{
+    var redisConnection = builder.Configuration["Redis:ConnectionString"];
+    if (string.IsNullOrWhiteSpace(redisConnection))
+        throw new InvalidOperationException("Redis:ConnectionString must be set when Redis:Enabled=true.");
+    builder.Services.AddStackExchangeRedisCache(options =>
+    {
+        options.Configuration = redisConnection;
+        options.InstanceName = "kayipesya:dev:";
+    });
+}
+else
+{
+    builder.Services.AddDistributedMemoryCache();
+}
+builder.Services.AddScoped<MatchCache>();
+
 builder.Services.AddScoped<IPasswordHasher<AppUser>, PasswordHasher<AppUser>>();
 builder.Services.AddSingleton<JwtTokenService>();
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
