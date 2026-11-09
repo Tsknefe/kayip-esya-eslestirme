@@ -56,7 +56,7 @@ public sealed class RabbitMqReportPublisher(
             var bytes = JsonSerializer.SerializeToUtf8Bytes(new ReportChangedEvent(reportId));
             await channel.BasicPublishAsync(exchange: "", routingKey: "kayipesya.reports",
                 mandatory: true,
-                basicProperties: new BasicProperties { ContentType = "application/json", DeliveryMode = 2 },
+                basicProperties: new BasicProperties { ContentType = "application/json", DeliveryMode = DeliveryModes.Persistent },
                 body: bytes, cancellationToken: timeout.Token);
         }
         catch (Exception ex)
