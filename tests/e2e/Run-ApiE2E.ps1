@@ -222,7 +222,7 @@ try {
     Check 'Voice draft leaves date for user confirmation' (@($draft.Data.missingFields) -contains 'OccurredAt')
 
     # Multipart photo upload to a disposable private folder, not real user data.
-    $png = [Convert]::FromBase64String('iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAFUlEQVR42mMUT1zJgA0wMeAAg1MCAOX8ATGjF9+SAAAAAElFTkSuQmCC')
+    $png = [Convert]::FromBase64String('iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAKklEQVR4nGNkYPgvKvoaEzEwMLx+LYqJWJiZ/2JFDAwMWMVHNYxqGDoaAG4s+eCjPflPAAAAAElFTkSuQmCC')
     $boundary = '----KayipEsyaTest-' + [Guid]::NewGuid().ToString('N')
     $head = [Text.Encoding]::ASCII.GetBytes("--$boundary`r`nContent-Disposition: form-data; name=`"file`"; filename=`"test.png`"`r`nContent-Type: image/png`r`n`r`n")
     $tail = [Text.Encoding]::ASCII.GetBytes("`r`n--$boundary--`r`n")
@@ -272,6 +272,25 @@ try {
     Check 'Color analysis returns a reviewable suggestion' (
         -not [string]::IsNullOrWhiteSpace($analysis.Data.suggestedColor) -and
         [double]$analysis.Data.sampleShare -gt 0)
+
+    # Privacy-preserving visual comparison: use the SAME textured image
+    # on an opposite-type report owned by the other test user.
+    $foundPhotoBase = "/api/v1/reports/$foundId/photo"
+    $authB = @{ Authorization = 'Bearer ' + $b }
+    $uploadFound = Invoke-WebRequest -Uri ($script:baseUrl + $foundPhotoBase + '/') `
+        -Method Post -Headers $authB -ContentType "multipart/form-data; boundary=$boundary" `
+        -Body $photoBody -UseBasicParsing -TimeoutSec 15
+    Check 'Second user uploads same textured photo' ($uploadFound.StatusCode -eq 201)
+
+    $visualUnauthorized = Send-Api 'GET' ($photoBase + '/similar') $null $c
+    Expect-Status 'Other user cannot query private photo similarity' $visualUnauthorized 404
+
+    $visual = Send-Api 'GET' ($photoBase + '/similar?minSimilarity=0.8&limit=5') $null $a
+    Expect-Status 'Owner requests visual match candidates' $visual 200
+    $visualFound = @($visual.Data.matches) | Where-Object { $_.reportId -eq $foundId }
+    Check 'Identical photo from opposite-type report is suggested' (@($visualFound).Count -eq 1)
+    Check 'Identical photo visual score is high' (
+        @($visualFound).Count -eq 1 -and [double]$visualFound[0].similarity -ge 0.95)
 
     $deletedPhoto = Send-Api 'DELETE' $photoBase $null $a
     Expect-Status 'Owner deletes private photo' $deletedPhoto 204
