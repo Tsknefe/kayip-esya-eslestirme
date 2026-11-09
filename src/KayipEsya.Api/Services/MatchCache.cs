@@ -10,14 +10,17 @@ namespace KayipEsya.Api.Services;
 /// </summary>
 public sealed class MatchCache(
     IDistributedCache cache,
-    ILogger<MatchCache> logger)
+    ILogger<MatchCache> logger,
+    IConfiguration configuration)
 {
     private static readonly TimeSpan Lifetime = TimeSpan.FromSeconds(20);
+    private readonly bool _enabled = configuration.GetValue<bool>("Redis:Enabled");
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web);
 
     public async Task<T?> TryGetAsync<T>(string key, CancellationToken ct)
         where T : class
     {
+        if (!_enabled) return null;
         try
         {
             var bytes = await cache.GetAsync(key, ct);
@@ -36,6 +39,7 @@ public sealed class MatchCache(
 
     public async Task TrySetAsync<T>(string key, T value, CancellationToken ct)
     {
+        if (!_enabled) return;
         try
         {
             await cache.SetAsync(key, JsonSerializer.SerializeToUtf8Bytes(value, Options),
