@@ -43,7 +43,7 @@ public static class SearchEndpoints
         {
             if (ids.Count == 0) return Results.Ok(Array.Empty<MatchPreview>());
             var candidates = await db.Reports.AsNoTracking()
-                .Where(r => ids.Contains(r.Id) && r.Status == ReportStatus.Active &&
+                .Where(r => ids.Contains(r.Id) && r.Status == ReportStatus.Active && !r.IsHidden &&
                     r.OwnerId != currentUser)
                 .ToListAsync(ct);
             var byId = candidates.ToDictionary(r => r.Id);
@@ -53,7 +53,7 @@ public static class SearchEndpoints
         else
         {
             results = await db.Reports.AsNoTracking()
-                .Where(r => r.Status == ReportStatus.Active &&
+                .Where(r => r.Status == ReportStatus.Active && !r.IsHidden &&
                     r.OwnerId != currentUser &&
                     (r.Title.Contains(q) || r.LocationText.Contains(q)))
                 .OrderByDescending(r => r.CreatedAtUtc).Take(limit).ToListAsync(ct);
