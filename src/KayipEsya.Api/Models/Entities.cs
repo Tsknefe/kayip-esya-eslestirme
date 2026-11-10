@@ -9,6 +9,7 @@ public sealed class AppUser
     public string Email { get; set; } = "";
     public string DisplayName { get; set; } = "";
     public string PasswordHash { get; set; } = "";
+    public UserRole Role { get; set; } = UserRole.User;
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
     public ICollection<ItemReport> Reports { get; set; } = new List<ItemReport>();
 }
