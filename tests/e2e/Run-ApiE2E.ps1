@@ -197,6 +197,18 @@ try {
     $b = Register-And-Login "found-$suffix@example.com" 'FoundOwner'
     $c = Register-And-Login "stranger-$suffix@example.com" 'Stranger'
 
+    # Admin API: unauthenticated and regular accounts must never see global data.
+    $noAdminToken = Send-Api 'GET' '/api/v1/admin/summary'
+    Expect-Status 'Anonymous admin dashboard is blocked' $noAdminToken 401
+    $notAnAdmin = Send-Api 'GET' '/api/v1/admin/summary' $null $a
+    Expect-Status 'Regular user cannot view admin dashboard' $notAnAdmin 403
+    $privateUserList = Send-Api 'GET' '/api/v1/admin/users' $null $b
+    Expect-Status 'Regular user cannot enumerate admin user list' $privateUserList 403
+    $privateReportList = Send-Api 'GET' '/api/v1/admin/reports' $null $c
+    Expect-Status 'Regular user cannot enumerate all reports' $privateReportList 403
+    $privateClaimList = Send-Api 'GET' '/api/v1/admin/claims' $null $a
+    Expect-Status 'Regular user cannot enumerate all claims' $privateClaimList 403
+
     $lostId = Make-Report 'Lost' $a 'Siyah Sony kablosuz kulaklik'
     $foundId = Make-Report 'Found' $b 'Siyah Sony kablosuz kulaklik'
 
