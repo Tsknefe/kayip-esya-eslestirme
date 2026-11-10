@@ -21,6 +21,8 @@ public sealed class ItemReport
     public AppUser Owner { get; set; } = null!;
     public ReportType ReportType { get; set; }
     public ReportStatus Status { get; set; } = ReportStatus.Active;
+    // Administrative visibility is independent of the user's report lifecycle.
+    public bool IsHidden { get; set; } = false;
     public string Category { get; set; } = "";
     public string Title { get; set; } = "";
     public string Description { get; set; } = "";
