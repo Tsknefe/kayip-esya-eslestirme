@@ -10,8 +10,8 @@ public static class OwnershipClaimRules
     public static bool CanCreate(ItemReport lost, ItemReport found, Guid requesterId) =>
         lost.ReportType == ReportType.Lost &&
         found.ReportType == ReportType.Found &&
-        lost.Status == ReportStatus.Active &&
-        found.Status == ReportStatus.Active &&
+        lost.Status == ReportStatus.Active && !lost.IsHidden &&
+        found.Status == ReportStatus.Active && !found.IsHidden &&
         lost.Id != found.Id &&
         lost.OwnerId == requesterId &&
         found.OwnerId != requesterId &&
@@ -22,8 +22,8 @@ public static class OwnershipClaimRules
         claim.Status == OwnershipClaimStatus.Pending &&
         claim.FoundReport.OwnerId == reviewerId &&
         claim.RequesterId != reviewerId &&
-        claim.LostReport.Status == ReportStatus.Active &&
-        claim.FoundReport.Status == ReportStatus.Active;
+        claim.LostReport.Status == ReportStatus.Active && !claim.LostReport.IsHidden &&
+        claim.FoundReport.Status == ReportStatus.Active && !claim.FoundReport.IsHidden;
 
     public static bool CanCancel(OwnershipClaim claim, Guid requesterId) =>
         claim.Status == OwnershipClaimStatus.Pending &&
