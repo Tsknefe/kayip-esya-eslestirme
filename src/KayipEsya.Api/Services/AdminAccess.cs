@@ -10,6 +10,21 @@ namespace KayipEsya.Api.Services;
 /// No registration request, JWT claim or user input can grant admin access.
 /// Persistent delegated roles are stored in the database and checked per request.
 /// </summary>
+/// <summary>
+/// UI capabilities, calculated from the persisted role and a separately
+/// configured bootstrap allowlist. Never trust these flags for authorization.
+/// </summary>
+public sealed record AdminCapabilities(
+    bool CanViewDashboard,
+    bool CanViewReports,
+    bool CanViewClaims,
+    bool CanViewUsers,
+    bool CanReviewModeration,
+    bool CanHideReports,
+    bool CanRestoreReports,
+    bool CanViewAudit,
+    bool CanManageRoles);
+
 public static class AdminAccess
 {
     public static bool HasMinimumRole(
@@ -21,6 +36,31 @@ public static class AdminAccess
         // A separately controlled bootstrap allowlist can access all admin
         // read APIs even before its persistent role is first assigned.
         return IsConfiguredAdmin(userId, configuration) || storedRole >= minimumRole;
+    }
+
+    /// <summary>
+    /// Server-derived UI permissions. This is only a display hint: endpoint
+    /// authorization always rechecks the database and bootstrap configuration.
+    /// </summary>
+    public static AdminCapabilities DescribeCapabilities(UserRole storedRole, bool bootstrap)
+    {
+        bool staff = Enum.IsDefined(storedRole) &&
+            (bootstrap || storedRole >= UserRole.Staff);
+        bool moderator = staff && (bootstrap || storedRole >= UserRole.Moderator);
+        bool administrator = staff &&
+            (bootstrap || storedRole >= UserRole.Administrator);
+
+        return new AdminCapabilities(
+            CanViewDashboard: staff,
+            CanViewReports: staff,
+            CanViewClaims: staff,
+            CanViewUsers: moderator,
+            CanReviewModeration: moderator,
+            CanHideReports: moderator,
+            CanRestoreReports: administrator,
+            CanViewAudit: administrator,
+            CanManageRoles: bootstrap
+        );
     }
 
     public static bool IsConfiguredAdmin(ClaimsPrincipal principal, IConfiguration configuration)
