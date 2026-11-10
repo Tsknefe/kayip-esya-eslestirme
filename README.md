@@ -357,6 +357,24 @@ Tarayıcı testleri mevcut demo açıkken de çalıştırılabilir ve
 PostgreSQL'e dokunmaz. Testlerin yerel Windows/Chrome sonucu henüz
 doğrulanmadı. [Detaylı yönergeler](apps/admin-panel/README.md).
 
+## PostgreSQL migration güvenlik kapısı (Adım 28.8)
+
+PostgreSQL, artık geliştirme ortamı dâhil hiçbir ortamda API
+başlatılırken kendiliğinden migrate edilmez. Bekleyen migration varsa
+API hata verip durur. SQLite geliştirme davranışı değişmedi.
+
+Yeni **veritabanına bağlanmayan** SQL/migration preflight ve
+**ayrı tmpfs PostgreSQL konteyneri** üzerinde entegrasyon testleri:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\e2e\Run-PostgresMigrationPreflight.ps1 -RepoRoot (Get-Location).Path
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\e2e\Run-PostgresIsolatedSmoke.ps1 -RepoRoot (Get-Location).Path
+```
+
+Testler için eski admin demosunu önceden kapatmak DLL derleme çakışmasını
+önler. Betikler mevcut Docker Compose volume'larına ve gerçek
+PostgreSQL verilerine dokunmaz. [Ayrıntılı denetim planı](docs/postgres-migration-safety.md).
+
 ## Proje sınırları
 
 **Henüz pilot veya canlı kullanım için hazır değildir.**
