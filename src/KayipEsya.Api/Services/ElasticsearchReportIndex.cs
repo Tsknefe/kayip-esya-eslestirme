@@ -66,7 +66,7 @@ public sealed class ElasticsearchReportIndex(
             .FirstOrDefaultAsync(r => r.Id == reportId, ct);
         using var client = Client();
         var url = $"/{IndexName}/_doc/{reportId:N}?refresh=false";
-        if (report is null || report.Status != ReportStatus.Active)
+        if (report is null || report.Status != ReportStatus.Active || report.IsHidden)
         {
             using var deletion = await client.DeleteAsync(url, ct);
             if (!deletion.IsSuccessStatusCode && deletion.StatusCode != HttpStatusCode.NotFound)
