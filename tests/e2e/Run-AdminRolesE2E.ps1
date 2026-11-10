@@ -247,6 +247,15 @@ try {
     Verify-Status 'Matching still works while source item active' $hiddenMatches 200
     Assert-Check 'Hidden candidate absent from matches' (
         @($hiddenMatches.Data | Where-Object { $_.candidate.id -eq $rootReportId }).Count -eq 0)
+    $hiddenHybrid=Send-Http 'GET' ('/api/v1/reports/'+$memberReportId+'/hybrid-matches') $null $member
+    Verify-Status 'Hybrid matching still responds while candidate hidden' $hiddenHybrid 200
+    Assert-Check 'Hidden candidate absent from hybrid matches' (
+        @($hiddenHybrid.Data | Where-Object { $_.candidate.id -eq $rootReportId }).Count -eq 0)
+    Verify-Status 'A new user cannot flag a hidden report' (Send-Http 'POST' '/api/v1/moderation/flags' @{
+        targetType='Report'; targetId=$rootReportId; reason='Other'
+        note='Hidden report must not accept fresh flags'
+    } $reviewer) 404
+
     Verify-Status 'Cannot claim hidden report' (Send-Http 'POST' '/api/v1/claims/' @{
         lostReportId=$rootReportId; foundReportId=$memberReportId
     } $root) 400
@@ -270,6 +279,10 @@ try {
     Verify-Status 'Search works after restoration' $visibleSearch 200
     Assert-Check 'Restored report returns to search' (
         @($visibleSearch.Data | Where-Object { $_.id -eq $rootReportId }).Count -eq 1)
+    $restoredMatch=Send-Http 'GET' ('/api/v1/reports/'+$memberReportId+'/matches') $null $member
+    Verify-Status 'Matching works after report restore' $restoredMatch 200
+    Assert-Check 'Restored report becomes a candidate again' (
+        @($restoredMatch.Data | Where-Object { $_.candidate.id -eq $rootReportId }).Count -eq 1)
     $vAudit=Send-Http 'GET' '/api/v1/admin/visibility-audit' $null $reviewer
     Verify-Status 'Administrator reads visibility audit' $vAudit 200
     Assert-Check 'Both visibility transitions are audited' (
