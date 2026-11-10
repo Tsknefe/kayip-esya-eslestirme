@@ -47,7 +47,7 @@ public static class ModerationEndpoints
         {
             ModerationTargetType.Report => await db.Reports.AsNoTracking()
                 .AnyAsync(r => r.Id == input.TargetId &&
-                    r.Status == ReportStatus.Active && r.OwnerId != userId, ct),
+                    r.Status == ReportStatus.Active && !r.IsHidden && r.OwnerId != userId, ct),
             ModerationTargetType.OwnershipClaim => await db.OwnershipClaims.AsNoTracking()
                 .AnyAsync(c => c.Id == input.TargetId &&
                     (c.RequesterId == userId || c.FoundReport.OwnerId == userId), ct),
