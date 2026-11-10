@@ -11,6 +11,7 @@ public class AppDbContext : DbContext
     protected AppDbContext(DbContextOptions options) : base(options) { }
 
     public DbSet<AppUser> Users => Set<AppUser>();
+    public DbSet<AdminAuditLog> AdminAuditLogs => Set<AdminAuditLog>();
     public DbSet<ItemReport> Reports => Set<ItemReport>();
     public DbSet<OwnershipClaim> OwnershipClaims
     => Set<OwnershipClaim>();
@@ -24,6 +25,17 @@ public class AppDbContext : DbContext
             e.Property(x => x.Email).HasMaxLength(254).IsRequired();
             e.Property(x => x.DisplayName).HasMaxLength(80).IsRequired();
             e.Property(x => x.PasswordHash).HasMaxLength(500).IsRequired();
+            e.Property(x => x.Role).HasConversion<int>();
+        });
+
+        modelBuilder.Entity<AdminAuditLog>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Action).HasMaxLength(60).IsRequired();
+            e.Property(x => x.OldRole).HasConversion<int>();
+            e.Property(x => x.NewRole).HasConversion<int>();
+            e.HasIndex(x => new { x.TargetUserId, x.OccurredAtUtc });
+            e.HasIndex(x => new { x.ActorId, x.OccurredAtUtc });
         });
 
         modelBuilder.Entity<ItemReport>(e =>
