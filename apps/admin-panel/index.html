@@ -10,6 +10,7 @@
   <script src="./app.js" defer></script>
 </head>
 <body>
+  <a class="skip-link" href="#main-content">Ana içeriğe geç</a>
   <div id="sign-in" class="login-shell">
     <section class="login-card" aria-labelledby="login-title">
       <div class="identity-symbol" aria-hidden="true">KE</div>
@@ -38,7 +39,7 @@
       </div>
       <div class="side-label">YÖNETİM</div>
       <nav id="menu">
-        <button type="button" data-view="overview" class="nav-link active"><span aria-hidden="true">◫</span> Genel bakış</button>
+        <button type="button" data-view="overview" class="nav-link active" aria-current="page"><span aria-hidden="true">◫</span> Genel bakış</button>
         <button type="button" data-view="reports" class="nav-link"><span aria-hidden="true">▤</span> Eşya ilanları</button>
         <button type="button" data-view="claims" class="nav-link"><span aria-hidden="true">⇄</span> Sahiplik talepleri</button>
         <button type="button" data-view="moderation" data-cap="canReviewModeration" class="nav-link"><span aria-hidden="true">⚑</span> Moderasyon</button>
@@ -53,7 +54,7 @@
 
     <div class="main-column">
       <header class="topbar">
-        <button id="menu-toggle" type="button" class="icon-button mobile-only" aria-label="Menüyü aç">☰</button>
+        <button id="menu-toggle" type="button" class="icon-button mobile-only" aria-label="Menüyü aç" aria-expanded="false" aria-controls="menu">☰</button>
         <span class="topbar-label">KAMPÜS KAYIP EŞYA YÖNETİMİ</span>
         <div class="topbar-right">
           <span id="account-role" class="role-chip">—</span>
@@ -70,12 +71,12 @@
           <button id="refresh" type="button" class="button secondary">↻ Yenile</button>
         </div>
         <div id="toast" role="status" aria-live="polite"></div>
-        <section id="view-content" aria-live="polite"></section>
+        <section id="view-content" aria-live="polite" aria-busy="false"></section>
       </main>
     </div>
   </div>
 
-  <dialog id="action-dialog" aria-labelledby="dialog-title">
+  <dialog id="action-dialog" aria-labelledby="dialog-title" aria-describedby="dialog-description">
     <form id="action-form">
       <div class="modal-head"><div class="eyebrow">YETKİLİ İŞLEM</div><h2 id="dialog-title">İşlemi onayla</h2></div>
       <p id="dialog-description" class="muted"></p>
