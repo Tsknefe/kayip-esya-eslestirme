@@ -248,6 +248,59 @@ Yalnızca geçici SQLite ve sahte hesaplarla test:
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\e2e\Run-AdminRolesE2E.ps1 -RepoRoot (Get-Location).Path
 ```
 
+## İlan görünürlüğü ve güvenli geri alma (Adım 28.4)
+
+İlanın yaşam döngüsü (`Active`, `Resolved`, `Cancelled`) ile moderasyon
+görünürlüğü (`IsHidden`) **ayrı** tutulur. Gizleme ilanı silmez veya
+sahiplik/teslim durumunu değiştirmez. Başlangıçta bütün eski ilanların
+`IsHidden` alanı `false` olarak oluşturulur.
+
+| API | Yetki ve işlem |
+| --- | --- |
+| `PUT /api/v1/admin/reports/{id}/visibility` | Moderator veya üstü gizleme; Administrator veya üstü geri açma |
+| `GET /api/v1/admin/visibility-audit` | Administrator veya üstü; gerekçeli geçmiş |
+
+Bir ilanı gizlemek için bağlı, **Escalated** durumunda bir moderasyon dosyası
+zorunludur. Moderatör kendi ilanını veya kendi bildirdiği şikâyeti gizleyemez.
+Tekrar eden aynı görünürlük kararı `409 Conflict` sonucunu üretir. Geri açma
+yalnızca `Administrator` rolüyle yapılabilir; her iki işlemde de en az 10
+ve en fazla 500 karakterlik gerekçe yazılmalıdır.
+
+```json
+{ "hidden": true, "moderationCaseId": "00000000-0000-0000-0000-000000000000",
+  "reason": "Bağımsız moderasyon incelemesinin ardından geçici gizleme." }
+```
+
+Geri açma için aynı endpoint'e `hidden: false` ve yeni gerekçe gönderilir;
+`moderationCaseId` gerekli değildir. GUID örnektir; gerçek şikâyet kimliği
+kullanılmalıdır.
+
+Yeni `ReportVisibilityAudits` tablosunda aktör, hedef ilan, eski/yeni
+görünürlük, bağlı şikâyet, gerekçe ve UTC zaman saklanır. Değişiklik ile
+denetim kaydı aynı SQL transaction içinde yazılır. Dosya ve resim içerikleri
+bu denetim tablosuna kopyalanmaz.
+
+**Gizlenen ilanların davranışı:**
+
+- Sahibi ilanı kendi kayıtlarında ve kendi fotoğraf endpoint'inde görmeye devam eder.
+- Diğer kullanıcıların metin araması, Elasticsearch destekli arama,
+  fotoğraf ve hibrit eşleştirme sonuçlarında aday olarak dönmez.
+- Önbellekten gelen eşleşme adayları da her istekte veritabanıyla doğrulanır.
+- Gizlenen ilan için sahiplik talebi oluşturulamaz; mevcut onaylı talep
+  gizlilik kaldırılmadan teslim edilemez.
+- Elasticsearch indeksindeki eski belge asenkron temizlenir; API veritabanını
+  ayrıca kontrol ettiğinden arama sonuçlarında gizli kayıt gösterilmez.
+
+SQLite için `AddReportVisibility`, PostgreSQL için `PostgresReportVisibility`
+eklemeli migration'ları bulunur. **Gerçek PostgreSQL'e uygulamadan önce
+yedek alıp geri yüklenebilirliğini doğrula.** Bu aşamadaki otomatik testler
+geçici SQLite veritabanıyla çalışır:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\e2e\Run-ApiE2E.ps1 -RepoRoot (Get-Location).Path
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\e2e\Run-AdminRolesE2E.ps1 -RepoRoot (Get-Location).Path
+```
+
 ## Proje sınırları
 
 **Henüz pilot veya canlı kullanım için hazır değildir.**
