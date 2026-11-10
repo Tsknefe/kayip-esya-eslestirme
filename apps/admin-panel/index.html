@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="referrer" content="no-referrer">
+  <title>Kayıp Eşya | Yönetim Paneli</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <div id="sign-in" class="login-shell">
+    <section class="login-card" aria-labelledby="login-title">
+      <div class="identity-symbol" aria-hidden="true">KE</div>
+      <div class="eyebrow">SELÇUK ÜNİVERSİTESİ · PROJE PROTOTİPİ</div>
+      <h1 id="login-title">Yönetim paneli</h1>
+      <p class="muted">İlanları, eşya taleplerini ve moderasyon süreçlerini güvenli biçimde yönetin.</p>
+      <form id="login-form" autocomplete="on">
+        <label for="api-url">Backend API adresi</label>
+        <input id="api-url" name="apiUrl" type="url" value="http://127.0.0.1:5080" spellcheck="false" required>
+        <label for="email">E-posta</label>
+        <input id="email" name="email" type="email" autocomplete="username" required>
+        <label for="password">Şifre</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required>
+        <button id="login-button" class="button primary full" type="submit">Giriş yap</button>
+      </form>
+      <p id="login-error" class="error-text" role="alert"></p>
+      <div class="login-footnote">Bu panel yalnızca yetkilendirilmiş hesaplarla kullanılabilir. Erişim anahtarı tarayıcıda kalıcı olarak saklanmaz.</div>
+    </section>
+  </div>
+
+  <div id="app-shell" class="app-shell" hidden>
+    <aside class="sidebar" aria-label="Yönetim menüsü">
+      <div class="brand">
+        <div class="brand-mark">KE</div>
+        <div><strong>Kayıp Eşya</strong><small>Yönetim sistemi</small></div>
+      </div>
+      <div class="side-label">YÖNETİM</div>
+      <nav id="menu">
+        <button type="button" data-view="overview" class="nav-link active"><span aria-hidden="true">◫</span> Genel bakış</button>
+        <button type="button" data-view="reports" class="nav-link"><span aria-hidden="true">▤</span> Eşya ilanları</button>
+        <button type="button" data-view="claims" class="nav-link"><span aria-hidden="true">⇄</span> Sahiplik talepleri</button>
+        <button type="button" data-view="moderation" data-cap="canReviewModeration" class="nav-link"><span aria-hidden="true">⚑</span> Moderasyon</button>
+        <button type="button" data-view="users" data-cap="canViewUsers" class="nav-link"><span aria-hidden="true">♧</span> Kullanıcılar</button>
+        <button type="button" data-view="audit" data-cap="canViewAudit" class="nav-link"><span aria-hidden="true">≡</span> Denetim kayıtları</button>
+      </nav>
+      <div class="side-footer">
+        <span class="status-dot" aria-hidden="true"></span> Güvenli API bağlantısı
+        <small>Yerel geliştirme arayüzü</small>
+      </div>
+    </aside>
+
+    <div class="main-column">
+      <header class="topbar">
+        <button id="menu-toggle" type="button" class="icon-button mobile-only" aria-label="Menüyü aç">☰</button>
+        <span class="topbar-label">KAMPÜS KAYIP EŞYA YÖNETİMİ</span>
+        <div class="topbar-right">
+          <span id="account-role" class="role-chip">—</span>
+          <span id="account-name" class="account-name">—</span>
+          <button id="logout" type="button" class="button subtle">Çıkış</button>
+        </div>
+      </header>
+
+      <main id="main-content" class="content" tabindex="-1">
+        <div class="heading-row">
+          <div><div id="section-eyebrow" class="eyebrow">KONTROL MERKEZİ</div>
+            <h1 id="section-title">Genel bakış</h1><p id="section-description" class="muted">Sistem genelindeki kayıtların özeti</p>
+          </div>
+          <button id="refresh" type="button" class="button secondary">↻ Yenile</button>
+        </div>
+        <div id="toast" role="status" aria-live="polite"></div>
+        <section id="view-content" aria-live="polite"></section>
+      </main>
+    </div>
+  </div>
+
+  <dialog id="action-dialog" aria-labelledby="dialog-title">
+    <form id="action-form">
+      <div class="modal-head"><div class="eyebrow">YETKİLİ İŞLEM</div><h2 id="dialog-title">İşlemi onayla</h2></div>
+      <p id="dialog-description" class="muted"></p>
+      <div id="dialog-fields"></div>
+      <p id="dialog-error" class="error-text" role="alert"></p>
+      <div class="modal-actions">
+        <button type="button" id="dialog-cancel" class="button secondary">Vazgeç</button>
+        <button type="submit" id="dialog-submit" class="button primary">Onayla</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>
