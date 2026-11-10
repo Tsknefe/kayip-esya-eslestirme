@@ -107,4 +107,61 @@ public sealed class AdminAccessTests
         Assert.False(AdminAccess.HasMinimumRole(root, (UserRole)999, config, UserRole.Staff));
     }
 
+    [Fact]
+    public void OrdinaryUserHasNoAdminPanelCapabilities()
+    {
+        var flags = AdminAccess.DescribeCapabilities(UserRole.User, bootstrap: false);
+        Assert.False(flags.CanViewDashboard);
+        Assert.False(flags.CanViewReports);
+        Assert.False(flags.CanViewClaims);
+        Assert.False(flags.CanViewUsers);
+        Assert.False(flags.CanReviewModeration);
+        Assert.False(flags.CanHideReports);
+        Assert.False(flags.CanRestoreReports);
+        Assert.False(flags.CanViewAudit);
+        Assert.False(flags.CanManageRoles);
+    }
+
+    [Fact]
+    public void StaffCapabilitiesAreStrictlyReadOnly()
+    {
+        var flags = AdminAccess.DescribeCapabilities(UserRole.Staff, bootstrap: false);
+        Assert.True(flags.CanViewDashboard);
+        Assert.True(flags.CanViewReports);
+        Assert.True(flags.CanViewClaims);
+        Assert.False(flags.CanViewUsers);
+        Assert.False(flags.CanReviewModeration);
+        Assert.False(flags.CanManageRoles);
+    }
+
+    [Fact]
+    public void ModeratorCanReviewButCannotRestoreOrDelegateRoles()
+    {
+        var flags = AdminAccess.DescribeCapabilities(UserRole.Moderator, bootstrap: false);
+        Assert.True(flags.CanReviewModeration);
+        Assert.True(flags.CanHideReports);
+        Assert.True(flags.CanViewUsers);
+        Assert.False(flags.CanRestoreReports);
+        Assert.False(flags.CanViewAudit);
+        Assert.False(flags.CanManageRoles);
+    }
+
+    [Fact]
+    public void DelegatedAdministratorCannotManageRoles()
+    {
+        var flags = AdminAccess.DescribeCapabilities(UserRole.Administrator, bootstrap: false);
+        Assert.True(flags.CanRestoreReports);
+        Assert.True(flags.CanViewAudit);
+        Assert.False(flags.CanManageRoles);
+    }
+
+    [Fact]
+    public void ExplicitBootstrapAdminCanManageRolesEvenWithOrdinaryStoredRole()
+    {
+        var flags = AdminAccess.DescribeCapabilities(UserRole.User, bootstrap: true);
+        Assert.True(flags.CanViewDashboard);
+        Assert.True(flags.CanRestoreReports);
+        Assert.True(flags.CanManageRoles);
+    }
+
 }
