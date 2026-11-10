@@ -58,7 +58,7 @@ public static class AdminEndpoints
         var activeLost = await db.Reports.CountAsync(r =>
             r.Status == ReportStatus.Active && !r.IsHidden && r.ReportType == ReportType.Lost, ct);
         var activeFound = await db.Reports.CountAsync(r =>
-            r.Status == ReportStatus.Active && r.ReportType == ReportType.Found, ct);
+            r.Status == ReportStatus.Active && !r.IsHidden && r.ReportType == ReportType.Found, ct);
         var resolvedReports = await db.Reports.CountAsync(r =>
             r.Status == ReportStatus.Resolved, ct);
         var hiddenReports = await db.Reports.CountAsync(r => r.IsHidden, ct);
