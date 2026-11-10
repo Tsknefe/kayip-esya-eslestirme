@@ -70,6 +70,37 @@ yeniden kontrol eder.
 6. Kullanıcılar sayfasında demo hesaplarından birinin rolünü değiştir.
 7. Çıkış yap ve PowerShell'e dönüp ENTER ile demoyu kapat.
 
+## Adım 28.7: Otomatik gerçek tarayıcı testleri
+
+Manuel tarayıcı doğrulamalarının yanında gerçek Google Chrome'u headless
+olarak açan **10 senaryolu** Python Playwright + unittest paketi vardır.
+Testler hafızada çalışan sahte bir API ve rastgele yerel port kullanır.
+Gerçek demo oturumu ve **PostgreSQL** veritabanı kullanılmaz.
+
+Bir kere, kullandığın Python ortamına yükle (tercihen ayrı sanal ortam):
+
+~~~powershell
+python -m pip install playwright
+~~~
+
+Chrome bilgisayarda kurulu olduğu için test kodu `channel="chrome"` ile
+mevcut Chrome'u kullanır; ayrıca Chromium indirme adımı gerekmez.
+
+~~~powershell
+cd C:\Users\TR\Desktop\kayip-esya-eslestirme
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\browser\Run-AdminBrowserE2E.ps1 -RepoRoot (Get-Location).Path
+~~~
+
+Senaryolar: yönetici girişi; oturumun kalıcı saklanmaması; Staff/Moderator/User
+yetkileri; rol değişikliği ve denetimi; moderasyon ve gizleme/geri açma;
+anlık yetki iptali; 409 çakışma; hızlı sayfa geçişi; HTML enjeksiyonuna
+karşı metin görüntüleme; klavye/mobil menü; 429 ve 500 hata mesajları.
+
+**Önemli:** Test kodları eklendi ancak kullanıcının bilgisayarında henüz
+çalıştırılmadı. Geçerli bir çalıştırma sonucu olmadan başarılı sayılmamalıdır.
+Bu paket tam bir WCAG/axe erişilebilirlik veya gerçek PostgreSQL
+migration testinin yerini almaz.
+
 ## Sorun giderme
 
 Portlar doluysa başlatıcıya `-ApiPort 5099 -UiPort 5180` ekleyebilirsin;
