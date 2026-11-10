@@ -182,44 +182,47 @@ builder.Services.AddSwaggerGen(options =>
 
 var app = builder.Build();
 
-if (app.Environment.IsDevelopment())
+// PostgreSQL requires an explicit migration step in every environment.
+// Production never applies migrations on API startup; Development only does
+// so after a dedicated opt-in, intended for disposable integration databases.
+if (dbProvider.Equals("Postgres", StringComparison.OrdinalIgnoreCase))
 {
-    // Yerel gelistirme ortaminda EF Core Migrations kullan.
-    using var scope = app.Services.CreateScope();
-    if (dbProvider.Equals("Postgres", StringComparison.OrdinalIgnoreCase))
-    {
-        var pg = scope.ServiceProvider.GetRequiredService<PostgresAppDbContext>();
-        if (!pg.Database.GetMigrations().Any())
-            throw new InvalidOperationException(
-                "PostgreSQL migrations are missing. Create the initial PostgreSQL migration first.");
+    using var pgScope = app.Services.CreateScope();
+    var pg = pgScope.ServiceProvider.GetRequiredService<PostgresAppDbContext>();
+    var known = pg.Database.GetMigrations().ToArray();
+    if (known.Length == 0)
+        throw new InvalidOperationException("PostgreSQL migration chain was not registered.");
 
-        // Safety gate: never alter an existing PostgreSQL schema just by
-        // starting the development API. A deliberate, reviewed migration step
-        // must be performed before normal startup.
-        bool explicitlyApply = app.Configuration.GetValue<bool>(
-            "Database:ApplyPostgresMigrationsOnStartup");
-        if (explicitlyApply)
-        {
-            if (!app.Environment.IsDevelopment())
-                throw new InvalidOperationException(
-                    "PostgreSQL startup migrations are restricted to Development.");
-            await pg.Database.MigrateAsync();
-        }
-        else
-        {
-            var pending = (await pg.Database.GetPendingMigrationsAsync()).ToArray();
-            if (pending.Length > 0)
-                throw new InvalidOperationException(
-                    "PostgreSQL schema has pending migrations: " +
-                    string.Join(", ", pending) +
-                    ". No changes were applied. Back up, review generated SQL, " +
-                    "and migrate explicitly before starting the API. " +
-                    "ApplyPostgresMigrationsOnStartup is disabled by default.");
-        }
+    bool explicitlyApply = app.Configuration.GetValue<bool>(
+        "Database:ApplyPostgresMigrationsOnStartup");
+    if (explicitlyApply && !app.Environment.IsDevelopment())
+        throw new InvalidOperationException(
+            "PostgreSQL startup migration is not permitted outside Development.");
+
+    if (explicitlyApply)
+    {
+        await pg.Database.MigrateAsync();
     }
     else
     {
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var pending = (await pg.Database.GetPendingMigrationsAsync()).ToArray();
+        if (pending.Length != 0)
+            throw new InvalidOperationException(
+                "PostgreSQL schema has pending migrations: " +
+                string.Join(", ", pending) +
+                ". No changes were applied. Back up and inspect the SQL first. " +
+                "PostgreSQL migrations on API startup are disabled by default.");
+    }
+}
+
+if (app.Environment.IsDevelopment())
+{
+    // SQLite retains existing local-development behavior. PostgreSQL is never
+    // silently migrated via this development-only block.
+    if (dbProvider.Equals("Sqlite", StringComparison.OrdinalIgnoreCase))
+    {
+        using var sqliteScope = app.Services.CreateScope();
+        var db = sqliteScope.ServiceProvider.GetRequiredService<AppDbContext>();
         await db.Database.MigrateAsync();
     }
 
