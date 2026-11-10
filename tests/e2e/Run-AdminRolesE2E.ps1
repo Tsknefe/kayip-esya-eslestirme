@@ -215,6 +215,9 @@ try {
 
     Write-Host '6. Test audited hide and safe restoration' -ForegroundColor Cyan
     $visibilityEndpoint='/api/v1/admin/reports/'+$rootReportId+'/visibility'
+    Verify-Status 'Explicit visibility value is required' (Send-Http 'PUT' $visibilityEndpoint @{
+        reason='Missing required hide or restore intent'
+    } $reviewer) 400
     Verify-Status 'Cannot hide report without escalated case' (Send-Http 'PUT' $visibilityEndpoint @{
         hidden=$true; reason='Missing independent case reference'
     } $reviewer) 400
