@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using KayipEsya.Api.Data;
 using KayipEsya.Api.Models;
 using KayipEsya.Api.Services;
@@ -6,9 +7,9 @@ using Microsoft.EntityFrameworkCore;
 namespace KayipEsya.Api.Endpoints;
 
 /// <summary>
-/// Phase 28.1: read-only, JWT-protected admin API. No role mutation or
-/// private photo download endpoints. Every request checks current
-/// admin allowlist AND that the corresponding user still exists.
+/// JWT-protected admin API with database roles. No public role mutation or
+/// private photo download endpoints. Role changes require an explicit
+/// bootstrap allowlist account and are auditable.
 /// </summary>
 public static class AdminEndpoints
 {
@@ -19,20 +20,21 @@ public static class AdminEndpoints
 
         admin.AddEndpointFilter(async (context, next) =>
         {
-            var principal = context.HttpContext.User;
-            var services = context.HttpContext.RequestServices;
-            var configuration = services.GetRequiredService<IConfiguration>();
-
-            if (!AdminAccess.IsConfiguredAdmin(principal, configuration) ||
-                !CurrentUser.TryGetId(principal, out Guid userId))
+            if (!CurrentUser.TryGetId(context.HttpContext.User, out Guid userId))
                 return Results.Forbid();
 
+            var services = context.HttpContext.RequestServices;
+            var config = services.GetRequiredService<IConfiguration>();
             var db = services.GetRequiredService<AppDbContext>();
-            bool stillExists = await db.Users.AsNoTracking()
-                .AnyAsync(u => u.Id == userId,
-                    context.HttpContext.RequestAborted);
-            if (!stillExists) return Results.Forbid();
 
+            // Never trust JWT role claims: query the currently persisted role
+            // for each request to enforce immediate revocation.
+            var user = await db.Users.AsNoTracking()
+                .FirstOrDefaultAsync(u => u.Id == userId,
+                    context.HttpContext.RequestAborted);
+            if (user is null ||
+                !AdminAccess.HasMinimumRole(userId, user.Role, config, UserRole.Staff))
+                return Results.Forbid();
             return await next(context);
         });
 
@@ -40,6 +42,8 @@ public static class AdminEndpoints
         admin.MapGet("/users", UsersAsync);
         admin.MapGet("/reports", ReportsAsync);
         admin.MapGet("/claims", ClaimsAsync);
+        admin.MapGet("/audit", AuditAsync);
+        admin.MapPut("/users/{id:guid}/role", SetRoleAsync);
         return app;
     }
 
@@ -72,13 +76,16 @@ public static class AdminEndpoints
     }
 
     private static async Task<IResult> UsersAsync(
-        AppDbContext db, CancellationToken ct, int offset = 0, int limit = 20)
+        AppDbContext db, IConfiguration config, ClaimsPrincipal principal,
+        CancellationToken ct, int offset = 0, int limit = 20)
     {
+        if (!await CanAccessAsync(db, config, principal, UserRole.Moderator, ct))
+            return Results.Forbid();
         if (!ValidPaging(offset, limit)) return InvalidPaging();
         var users = await db.Users.AsNoTracking()
             .OrderByDescending(u => u.CreatedAtUtc).ThenBy(u => u.Id)
             .Skip(offset).Take(limit)
-            .Select(u => new { u.Id, u.DisplayName, u.CreatedAtUtc })
+            .Select(u => new { u.Id, u.DisplayName, u.Role, u.CreatedAtUtc })
             .ToListAsync(ct);
         return Results.Ok(users);
     }
@@ -140,6 +147,72 @@ public static class AdminEndpoints
                 c.Status, c.CreatedAtUtc, c.ReviewedAtUtc, c.DeliveredAtUtc
             }).ToListAsync(ct);
         return Results.Ok(claims);
+    }
+
+    public sealed record UpdateUserRoleRequest(UserRole Role);
+
+    private static async Task<bool> CanAccessAsync(
+        AppDbContext db, IConfiguration config, ClaimsPrincipal principal,
+        UserRole minimumRole, CancellationToken ct)
+    {
+        if (!CurrentUser.TryGetId(principal, out Guid actorId)) return false;
+        var role = await db.Users.AsNoTracking()
+            .Where(u => u.Id == actorId)
+            .Select(u => (UserRole?)u.Role)
+            .FirstOrDefaultAsync(ct);
+        return role is UserRole current &&
+            AdminAccess.HasMinimumRole(actorId, current, config, minimumRole);
+    }
+
+    private static async Task<IResult> AuditAsync(
+        AppDbContext db, IConfiguration config, ClaimsPrincipal principal,
+        CancellationToken ct, int offset = 0, int limit = 20)
+    {
+        if (!await CanAccessAsync(db, config, principal, UserRole.Administrator, ct))
+            return Results.Forbid();
+        if (!ValidPaging(offset, limit)) return InvalidPaging();
+        var rows = await db.AdminAuditLogs.AsNoTracking()
+            .OrderByDescending(a => a.OccurredAtUtc).ThenBy(a => a.Id)
+            .Skip(offset).Take(limit)
+            .Select(a => new
+            {
+                a.Id, a.ActorId, a.TargetUserId, a.Action,
+                a.OldRole, a.NewRole, a.OccurredAtUtc
+            }).ToListAsync(ct);
+        return Results.Ok(rows);
+    }
+
+    private static async Task<IResult> SetRoleAsync(
+        Guid id, UpdateUserRoleRequest request, ClaimsPrincipal principal,
+        AppDbContext db, IConfiguration config, CancellationToken ct)
+    {
+        if (!CurrentUser.TryGetId(principal, out Guid actorId) ||
+            !AdminAccess.IsConfiguredAdmin(actorId, config))
+            return Results.Forbid();
+
+        if (!Enum.IsDefined(request.Role))
+            return Results.BadRequest(new { message = "Invalid user role." });
+
+        var target = await db.Users.FirstOrDefaultAsync(u => u.Id == id, ct);
+        if (target is null) return Results.NotFound();
+
+        if (target.Role == request.Role)
+            return Results.Ok(new { target.Id, target.Role, changed = false });
+
+        var oldRole = target.Role;
+        target.Role = request.Role;
+
+        // Role update + audit entry are written atomically by EF SaveChanges.
+        db.AdminAuditLogs.Add(new AdminAuditLog
+        {
+            ActorId = actorId,
+            TargetUserId = target.Id,
+            Action = "user_role_changed",
+            OldRole = oldRole,
+            NewRole = request.Role
+        });
+        await db.SaveChangesAsync(ct);
+        return Results.Ok(new { target.Id, target.Role, changed = true });
     }
 
     private static bool ValidPaging(int offset, int limit) =>
