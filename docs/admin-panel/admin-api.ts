@@ -170,14 +170,13 @@ export class AdminApiError extends Error {
   }
 }
 
-type ParamValue = string | number | boolean | undefined | null;
-
-function toQuery(input: Record<string, ParamValue>): string {
-  const entries = Object.entries(input)
-    .filter((pair): pair is [string, string | number | boolean] =>
-      pair[1] !== undefined && pair[1] !== null)
-    .map(([key, value]) => [key, String(value)] as const);
-  const query = new URLSearchParams(entries);
+function toQuery(input: object): string {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(input)) {
+    if (value !== null && value !== undefined) {
+      query.set(key, String(value));
+    }
+  }
   return query.toString() ? "?" + query.toString() : "";
 }
 
