@@ -8,7 +8,7 @@ $script:passed = $false
 $vars = @('ConnectionStrings__Default','Database__Provider','ASPNETCORE_ENVIRONMENT',
  'DOTNET_ENVIRONMENT','Jwt__Secret','Redis__Enabled','RabbitMq__Enabled',
  'Elasticsearch__Enabled','Observability__Enabled','LocalAi__Enabled',
- 'PhotoStorage__Root','Admin__UserIds')
+ 'PhotoStorage__Root','Admin__UserIds','Cors__AllowedOrigins__0')
 $saved = @{}
 foreach ($key in $vars) { $saved[$key] = [Environment]::GetEnvironmentVariable($key,'Process') }
 
@@ -105,6 +105,7 @@ try {
     $env:LocalAi__Enabled='false'
     $env:PhotoStorage__Root=Join-Path $script:temp 'photos'
     $env:Admin__UserIds=''
+    $env:Cors__AllowedOrigins__0='http://localhost:5173'
     $bytes=New-Object byte[] 48
     $rng=[Security.Cryptography.RandomNumberGenerator]::Create()
     try { $rng.GetBytes($bytes) } finally { $rng.Dispose() }
@@ -126,6 +127,19 @@ try {
     Verify-Status 'Read independent reviewer identity' $reviewerMe 200
     $reviewerId=[string]$reviewerMe.Data.id
     Verify-Status 'Ordinary root cannot read dashboard' (Send-Http 'GET' '/api/v1/admin/summary' $null $root) 403
+    $allowedPreflight=Invoke-WebRequest -Uri ($script:url+'/api/v1/admin/me') -Method Options -UseBasicParsing -Headers @{
+        Origin='http://localhost:5173'
+        'Access-Control-Request-Method'='GET'
+    } -ErrorAction Stop
+    Assert-Check 'Explicit frontend origin receives CORS access' (
+        $allowedPreflight.Headers['Access-Control-Allow-Origin'] -eq 'http://localhost:5173')
+    $blockedPreflight=Invoke-WebRequest -Uri ($script:url+'/api/v1/admin/me') -Method Options -UseBasicParsing -Headers @{
+        Origin='https://untrusted.example'
+        'Access-Control-Request-Method'='GET'
+    } -ErrorAction Stop
+    Assert-Check 'Unconfigured browser origin is not granted CORS' (
+        [string]::IsNullOrEmpty($blockedPreflight.Headers['Access-Control-Allow-Origin']))
+
     Verify-Status 'Ordinary user cannot inspect admin capabilities' (Send-Http 'GET' '/api/v1/admin/me' $null $root) 403
 
     Write-Host '3. Restart isolated API with explicit root ID' -ForegroundColor Cyan
