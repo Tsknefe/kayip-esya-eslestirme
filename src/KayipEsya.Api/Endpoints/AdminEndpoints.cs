@@ -47,6 +47,8 @@ public static class AdminEndpoints
         admin.MapGet("/moderation", ModerationQueueAsync);
         admin.MapGet("/moderation/{id:guid}", ModerationDetailAsync);
         admin.MapPut("/moderation/{id:guid}/decision", DecideModerationAsync);
+        admin.MapPut("/reports/{id:guid}/visibility", SetReportVisibilityAsync);
+        admin.MapGet("/visibility-audit", VisibilityAuditAsync);
         return app;
     }
 
@@ -59,6 +61,7 @@ public static class AdminEndpoints
             r.Status == ReportStatus.Active && r.ReportType == ReportType.Found, ct);
         var resolvedReports = await db.Reports.CountAsync(r =>
             r.Status == ReportStatus.Resolved, ct);
+        var hiddenReports = await db.Reports.CountAsync(r => r.IsHidden, ct);
         var pendingClaims = await db.OwnershipClaims.CountAsync(c =>
             c.Status == OwnershipClaimStatus.Pending, ct);
         var approvedClaims = await db.OwnershipClaims.CountAsync(c =>
@@ -72,6 +75,7 @@ public static class AdminEndpoints
             activeLost,
             activeFound,
             resolvedReports,
+            hiddenReports,
             pendingClaims,
             approvedClaims,
             deliveredClaims
@@ -122,7 +126,7 @@ public static class AdminEndpoints
             .Select(r => new
             {
                 r.Id, r.OwnerId, r.ReportType, r.Status,
-                r.Category, r.Title, r.LocationText, r.CreatedAtUtc
+                r.Category, r.Title, r.LocationText, r.IsHidden, r.CreatedAtUtc
             }).ToListAsync(ct);
         return Results.Ok(reports);
     }
@@ -306,6 +310,99 @@ public static class AdminEndpoints
             id, status = request.Status, reviewerId, reviewedAtUtc = now,
             note = "Decision recorded. No item status or ownership was changed."
         });
+    }
+
+    public sealed record VisibilityChangeRequest(
+        bool Hidden, Guid? ModerationCaseId, string? Reason);
+
+    private static async Task<IResult> SetReportVisibilityAsync(
+        Guid id, VisibilityChangeRequest request,
+        ClaimsPrincipal principal, AppDbContext db, IConfiguration config,
+        RabbitMqReportPublisher events, CancellationToken ct)
+    {
+        if (!CurrentUser.TryGetId(principal, out var actorId) ||
+            !await CanAccessAsync(db, config, principal, UserRole.Moderator, ct))
+            return Results.Forbid();
+
+        string reason = request.Reason?.Trim() ?? "";
+        if (reason.Length is < 10 or > 500)
+            return Results.BadRequest(new
+                { message = "Visibility action requires a 10-500 character reason." });
+
+        // Restoring a hidden item requires Administrator privileges.
+        if (!request.Hidden &&
+            !await CanAccessAsync(db, config, principal, UserRole.Administrator, ct))
+            return Results.Forbid();
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var report = await db.Reports.AsNoTracking()
+            .FirstOrDefaultAsync(r => r.Id == id, ct);
+        if (report is null) return Results.NotFound();
+        if (report.OwnerId == actorId) return Results.Forbid();
+        if (report.IsHidden == request.Hidden)
+            return Results.Conflict(new { message = "Visibility already has requested value." });
+
+        // Hiding is only possible after independent investigation and escalation.
+        // Neither a user report nor an unreviewed complaint is sufficient.
+        if (request.Hidden)
+        {
+            if (request.ModerationCaseId is not Guid caseId)
+                return Results.BadRequest(new { message = "Escalated moderation case required." });
+
+            var linkedCase = await db.ModerationCases.AsNoTracking()
+                .FirstOrDefaultAsync(c => c.Id == caseId &&
+                    c.TargetType == ModerationTargetType.Report && c.TargetId == id &&
+                    c.Status == ModerationCaseStatus.Escalated, ct);
+            if (linkedCase is null)
+                return Results.BadRequest(new
+                    { message = "No escalated moderation case exists for this item." });
+            if (linkedCase.ReporterId == actorId)
+                return Results.Forbid();
+        }
+
+        // Concurrency guard ensures a second operator cannot replay a stale
+        // visibility decision; audit + update are in the same transaction.
+        int affected = await db.Reports
+            .Where(r => r.Id == id && r.IsHidden == !request.Hidden)
+            .ExecuteUpdateAsync(x => x.SetProperty(r => r.IsHidden, request.Hidden), ct);
+        if (affected != 1)
+            return Results.Conflict(new { message = "Report visibility changed concurrently." });
+
+        db.ReportVisibilityAudits.Add(new ReportVisibilityAudit
+        {
+            ReportId = id,
+            ActorId = actorId,
+            ModerationCaseId = request.Hidden ? request.ModerationCaseId : null,
+            WasHidden = !request.Hidden,
+            IsHidden = request.Hidden,
+            Reason = reason
+        });
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+
+        // Asynchronous index sync is an optimization; DB visibility filters
+        // protect search and matches even if the worker is delayed.
+        await events.PublishChangedAsync(id, ct);
+        return Results.Ok(new { reportId = id, isHidden = request.Hidden });
+    }
+
+    private static async Task<IResult> VisibilityAuditAsync(
+        ClaimsPrincipal principal, AppDbContext db, IConfiguration config,
+        CancellationToken ct, int offset = 0, int limit = 20)
+    {
+        if (!await CanAccessAsync(db, config, principal, UserRole.Administrator, ct))
+            return Results.Forbid();
+        if (!ValidPaging(offset, limit)) return InvalidPaging();
+
+        var entries = await db.ReportVisibilityAudits.AsNoTracking()
+            .OrderByDescending(a => a.OccurredAtUtc).ThenBy(a => a.Id)
+            .Skip(offset).Take(limit)
+            .Select(a => new
+            {
+                a.Id, a.ReportId, a.ActorId, a.ModerationCaseId,
+                a.WasHidden, a.IsHidden, a.Reason, a.OccurredAtUtc
+            }).ToListAsync(ct);
+        return Results.Ok(entries);
     }
 
     private static bool ValidPaging(int offset, int limit) =>
