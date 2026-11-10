@@ -115,12 +115,16 @@ try {
     $tag=[Guid]::NewGuid().ToString('N')
     $root=New-TestAccount ('root-'+$tag+'@example.com') 'Root'
     $member=New-TestAccount ('member-'+$tag+'@example.com') 'Member'
+    $reviewer=New-TestAccount ('reviewer-'+$tag+'@example.com') 'Reviewer'
     $rootMe=Send-Http 'GET' '/api/v1/auth/me' $null $root
     $memberMe=Send-Http 'GET' '/api/v1/auth/me' $null $member
     Verify-Status 'Read root identity' $rootMe 200
     Verify-Status 'Read member identity' $memberMe 200
     $rootId=[string]$rootMe.Data.id
     $memberId=[string]$memberMe.Data.id
+    $reviewerMe=Send-Http 'GET' '/api/v1/auth/me' $null $reviewer
+    Verify-Status 'Read independent reviewer identity' $reviewerMe 200
+    $reviewerId=[string]$reviewerMe.Data.id
     Verify-Status 'Ordinary root cannot read dashboard' (Send-Http 'GET' '/api/v1/admin/summary' $null $root) 403
 
     Write-Host '3. Restart isolated API with explicit root ID' -ForegroundColor Cyan
@@ -143,6 +147,90 @@ try {
     Verify-Status 'Moderator may list users' (Send-Http 'GET' '/api/v1/admin/users' $null $member) 200
     Verify-Status 'Moderator cannot view audits' (Send-Http 'GET' '/api/v1/admin/audit' $null $member) 403
 
+    Write-Host '5. Test safe moderation workflow (three independent accounts)' -ForegroundColor Cyan
+    Verify-Status 'Root grants independent Moderator' (Send-Http 'PUT' ('/api/v1/admin/users/'+$reviewerId+'/role') @{role='Moderator'} $root) 200
+    $when=[DateTimeOffset]::UtcNow.AddMinutes(-15).ToString('o')
+    $lost=Send-Http 'POST' '/api/v1/reports/' @{
+        reportType='Lost'; category='Kulaklik'; title='Test lost headphones'
+        description='Synthetic moderation test'; color='Siyah'; brand='Sony'
+        locationText='Test library'; occurredAt=$when
+    } $root
+    Verify-Status 'Create root test report' $lost 201
+    $found=Send-Http 'POST' '/api/v1/reports/' @{
+        reportType='Found'; category='Kulaklik'; title='Test found headphones'
+        description='Synthetic found item'; color='Siyah'; brand='Sony'
+        locationText='Test library'; occurredAt=$when
+    } $member
+    Verify-Status 'Create member test report' $found 201
+    $rootReportId=[string]$lost.Data.id
+    $memberReportId=[string]$found.Data.id
+    Verify-Status 'Cannot flag own item' (Send-Http 'POST' '/api/v1/moderation/flags' @{
+        targetType='Report'; targetId=$rootReportId; reason='SuspectedFraud'
+        note='Testing self-report denial'
+    } $root) 404
+    Verify-Status 'Invalid reason rejected' (Send-Http 'POST' '/api/v1/moderation/flags' @{
+        targetType='Report'; targetId=$rootReportId; reason=999
+        note='Testing validation failure'
+    } $member) 400
+
+    $flag=Send-Http 'POST' '/api/v1/moderation/flags' @{
+        targetType='Report'; targetId=$rootReportId; reason='InappropriateContent'
+        note='Synthetic content for moderator review'
+    } $member
+    Verify-Status 'Member flags another account item' $flag 201
+    $caseId=[string]$flag.Data.id
+    Verify-Status 'Duplicate flags rejected' (Send-Http 'POST' '/api/v1/moderation/flags' @{
+        targetType='Report'; targetId=$rootReportId; reason='InappropriateContent'
+        note='Another synthetic report for same item'
+    } $member) 409
+    $mine=Send-Http 'GET' '/api/v1/moderation/mine' $null $member
+    Verify-Status 'Reporter views own case statuses' $mine 200
+    Assert-Check 'Case is visible only to its reporter' (@($mine.Data | Where-Object {$_.id -eq $caseId}).Count -eq 1)
+    Verify-Status 'Moderator may view moderation queue' (Send-Http 'GET' '/api/v1/admin/moderation' $null $member) 200
+    # Member has Moderator role here. The flag cannot be reviewed by its reporter.
+    Verify-Status 'Flag reporter cannot review own case' (Send-Http 'PUT' ('/api/v1/admin/moderation/'+$caseId+'/decision') @{
+        status='Dismissed'; note='Attempted conflict of interest'
+    } $member) 403
+    Verify-Status 'Item owner cannot review the complaint either' (Send-Http 'PUT' ('/api/v1/admin/moderation/'+$caseId+'/decision') @{
+        status='Dismissed'; note='Item owner must not review own item'
+    } $root) 403
+    $pending=Send-Http 'GET' '/api/v1/admin/moderation?status=Pending' $null $reviewer
+    Verify-Status 'Independent moderator sees pending queue' $pending 200
+    Assert-Check 'Pending queue contains submitted case' (@($pending.Data | Where-Object {$_.id -eq $caseId}).Count -eq 1)
+    $detail=Send-Http 'GET' ('/api/v1/admin/moderation/'+$caseId) $null $reviewer
+    Verify-Status 'Independent moderator reads case details' $detail 200
+    $review=Send-Http 'PUT' ('/api/v1/admin/moderation/'+$caseId+'/decision') @{
+        status='Escalated'; note='Requires an independent institutional check'
+    } $reviewer
+    Verify-Status 'Independent moderator escalates case' $review 200
+    Verify-Status 'Repeated decision cannot overwrite existing result' (Send-Http 'PUT' ('/api/v1/admin/moderation/'+$caseId+'/decision') @{
+        status='Dismissed'; note='Should be blocked after escalation'
+    } $reviewer) 409
+    $original=Send-Http 'GET' ('/api/v1/reports/'+$rootReportId) $null $root
+    Verify-Status 'Item still exists after escalation' $original 200
+    Assert-Check 'Moderation does not alter ownership or report status' ($original.Data.status -eq 'Active')
+
+    $claim=Send-Http 'POST' '/api/v1/claims/' @{
+        lostReportId=$rootReportId; foundReportId=$memberReportId
+    } $root
+    Verify-Status 'Create synthetic ownership claim' $claim 201
+    $claimId=[string]$claim.Data.id
+    $claimFlag=Send-Http 'POST' '/api/v1/moderation/flags' @{
+        targetType='OwnershipClaim'; targetId=$claimId; reason='SuspectedFraud'
+        note='Request needs manual verification review'
+    } $root
+    Verify-Status 'Claim participant reports suspicious claim' $claimFlag 201
+    $claimCaseId=[string]$claimFlag.Data.id
+    Verify-Status 'Claim participant cannot review own claim' (Send-Http 'PUT' ('/api/v1/admin/moderation/'+$claimCaseId+'/decision') @{
+        status='Dismissed'; note='Conflict check on claim reviewer'
+    } $member) 403
+    Verify-Status 'Independent moderator resolves claim flag' (Send-Http 'PUT' ('/api/v1/admin/moderation/'+$claimCaseId+'/decision') @{
+        status='Dismissed'; note='No evidence provided in synthetic fixture'
+    } $reviewer) 200
+    $claimCheck=Send-Http 'GET' ('/api/v1/claims/'+$claimId) $null $root
+    Verify-Status 'Original claim remains accessible' $claimCheck 200
+    Assert-Check 'Moderation did not approve or deliver claim' ($claimCheck.Data.status -eq 'Pending')
+
     Verify-Status 'Root grants Administrator' (Send-Http 'PUT' ('/api/v1/admin/users/'+$memberId+'/role') @{role='Administrator'} $root) 200
     $audit=Send-Http 'GET' '/api/v1/admin/audit' $null $member
     Verify-Status 'Administrator reads audits' $audit 200
@@ -154,7 +242,7 @@ try {
     Verify-Status 'Existing JWT loses access immediately' (Send-Http 'GET' '/api/v1/admin/summary' $null $member) 403
     Verify-Status 'Root still reads audits' (Send-Http 'GET' '/api/v1/admin/audit' $null $root) 200
 
-    Write-Host ('SUCCESS: '+$script:count+' role and audit checks passed.') -ForegroundColor Green
+    Write-Host ('SUCCESS: '+$script:count+' role, audit and moderation checks passed.') -ForegroundColor Green
     Write-Host 'Real PostgreSQL database and photos were not touched.' -ForegroundColor Green
     $script:passed=$true
 }
