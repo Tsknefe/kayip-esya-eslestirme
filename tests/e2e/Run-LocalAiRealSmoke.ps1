@@ -154,6 +154,10 @@ try {
     Check 'Real Gemma inference used (not fallback)' ($chat.aiUsed -eq $true)
     Check 'Turkish AI answer within response limit' (
         -not [string]::IsNullOrWhiteSpace($chat.reply) -and $chat.reply.Length -le 400)
+    # A lost-item owner cannot approve a stranger's ownership claim or deliver items.
+    $roleReply = $chat.reply.ToLowerInvariant()
+    Check 'Lost-owner AI does not instruct approval and delivery' (
+        $roleReply -notmatch 'teslimat yap|onaylay.{0,35}teslim|talebi geldiğinde onayla')
     Write-Host ('AI answer: ' + $chat.reply) -ForegroundColor DarkGray
 
     Write-Host '4. Live AI vision test' -ForegroundColor Cyan
