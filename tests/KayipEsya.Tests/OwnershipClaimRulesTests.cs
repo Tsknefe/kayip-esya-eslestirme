@@ -124,4 +124,51 @@ public class OwnershipClaimRulesTests
         Assert.True(OwnershipClaimRules.CanDeliver(claim, _foundOwner));
         Assert.False(OwnershipClaimRules.CanDeliver(claim, _lostOwner));
     }
+    [Fact]
+    public void HiddenReportCannotCreateOwnershipClaim()
+    {
+        var (lost, found) = Pair();
+        found.IsHidden = true;
+        Assert.False(OwnershipClaimRules.CanCreate(lost, found, _lostOwner));
+        found.IsHidden = false;
+        lost.IsHidden = true;
+        Assert.False(OwnershipClaimRules.CanCreate(lost, found, _lostOwner));
+    }
+
+    [Fact]
+    public void PendingClaimCannotBeReviewedWhileEitherReportHidden()
+    {
+        var (lost, found) = Pair();
+        var claim = new OwnershipClaim
+        {
+            RequesterId = _lostOwner, LostReport = lost, FoundReport = found
+        };
+        Assert.True(OwnershipClaimRules.CanReview(claim, _foundOwner));
+        lost.IsHidden = true;
+        Assert.False(OwnershipClaimRules.CanReview(claim, _foundOwner));
+        lost.IsHidden = false;
+        found.IsHidden = true;
+        Assert.False(OwnershipClaimRules.CanReview(claim, _foundOwner));
+    }
+
+    [Fact]
+    public void ApprovedClaimCannotBeDeliveredUntilReportIsRestored()
+    {
+        var (lost, found) = Pair();
+        var claim = new OwnershipClaim
+        {
+            RequesterId = _lostOwner, ReviewerId = _foundOwner,
+            LostReport = lost, FoundReport = found,
+            Status = OwnershipClaimStatus.Approved
+        };
+        Assert.True(OwnershipClaimRules.CanDeliver(claim, _foundOwner));
+        found.IsHidden = true;
+        Assert.False(OwnershipClaimRules.CanDeliver(claim, _foundOwner));
+        found.IsHidden = false;
+        lost.IsHidden = true;
+        Assert.False(OwnershipClaimRules.CanDeliver(claim, _foundOwner));
+        lost.IsHidden = false;
+        Assert.True(OwnershipClaimRules.CanDeliver(claim, _foundOwner));
+    }
+
 }
