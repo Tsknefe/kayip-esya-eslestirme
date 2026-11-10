@@ -152,7 +152,7 @@ try{
   if($null -eq $command){continue}
   $candidateArgs=if($candidate -eq 'py'){@('-3','--version')}else{@('--version')}
   $versionText=(& $command.Source @candidateArgs 2>&1 | Out-String).Trim()
-  if($LASTEXITCODE -eq 0 -and $versionText -match 'Python 3\\.\\d+'){
+  if($LASTEXITCODE -eq 0 -and $versionText -match 'Python 3[.][0-9]+'){
    $pythonExecutable=$command.Source
    $pythonArguments=if($candidate -eq 'py'){'-3 '}else{''}
    break
@@ -221,15 +221,15 @@ finally{
  }
  Stop-Api
  foreach($key in $names){[Environment]::SetEnvironmentVariable($key,$old[$key],'Process')}
- # Cleanup only the exact demo directory created by this script, never
- # any user data directory. Retain logs on failure for troubleshooting.
+ # Cleanup is restricted to this script's exact temporary demo folder.
+ # Retain logs on failure; never traverse user data directories.
+ $demoParent=[IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd([char]92)
+ $actualParent=[IO.Path]::GetFullPath((Split-Path $script:tempDir -Parent)).TrimEnd([char]92)
+ $demoLeaf=Split-Path $script:tempDir -Leaf
  if($script:demoReady -and
     $script:tempDir -is [string] -and
-    (Split-Path $script:tempDir -Leaf) -match '^KE-AdminDemo-[0-9a-f]{32}
-}
- -and
-    [IO.Path]::GetFullPath((Split-Path $script:tempDir -Parent)).TrimEnd('\\') -eq
-      [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\\') -and
+    $demoLeaf -match '^KE-AdminDemo-[0-9a-f]{32}$' -and
+    [string]::Equals($actualParent,$demoParent,[StringComparison]::OrdinalIgnoreCase) -and
     (Test-Path -LiteralPath $script:tempDir)){
   Remove-Item -LiteralPath $script:tempDir -Recurse -Force -ErrorAction SilentlyContinue
  }
