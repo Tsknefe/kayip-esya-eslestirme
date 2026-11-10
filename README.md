@@ -193,6 +193,61 @@ log dosyaları hata ayıklamak için geçici dizinde bırakılır.
 2FA, yetkili teslim tutanağı ve kurum bazlı moderasyon henüz hazır değil.
 Kalıcı pilot öncesinde bu özellikler ve daha güçlü denetim gereklidir.
 
+## Moderasyon ve inceleme kuyruğu (Adım 28.3 — ilk paket)
+
+**Yeni özellik:** Kayıtlı kullanıcılar başka bir kullanıcının aktif eşya
+bildirimini veya tarafı oldukları bir sahiplik talebini şikâyet edebilir.
+Şikâyet etmek eşya durumunu, teslimi veya sahiplik doğrulamasını otomatik değiştirmez.
+
+| API | Yetki / görev |
+| --- | --- |
+| `POST /api/v1/moderation/flags` | JWT ile giriş yapan kullanıcı; neden ve açıklama gönderir |
+| `GET /api/v1/moderation/mine` | Kullanıcı yalnızca kendi şikâyet durumlarını görür |
+| `GET /api/v1/admin/moderation?status=Pending` | Moderator / Administrator; inceleme kuyruğu |
+| `GET /api/v1/admin/moderation/{id}` | Moderator / Administrator; sınırlı vaka ayrıntısı |
+| `PUT /api/v1/admin/moderation/{id}/decision` | Moderator / Administrator; tek seferlik gerekçeli karar |
+
+Şikâyet gövdesi örneği:
+
+```json
+{ "targetType": "Report", "targetId": "00000000-0000-0000-0000-000000000000",
+  "reason": "InappropriateContent", "note": "İncelenmesi gereken sorun ayrıntısı." }
+```
+
+`targetId` gerçek, erişim kapsamındaki kaydın GUID'si olmalıdır.
+Neden değerleri: `IncorrectInformation`, `InappropriateContent`,
+`SuspectedFraud`, `Other`. Açıklama en az 10, en fazla 500 karakterdir.
+Aynı kullanıcı aynı nesneyi yalnızca bir kez bildirebilir. Her 10 dakikada
+en fazla üç şikâyet isteğine izin verilir.
+
+Karar gövdesi örneği:
+
+```json
+{ "status": "Escalated", "note": "Yetkili kurum biriminin ek incelemesi gerekiyor." }
+```
+
+Yalnızca `Dismissed` (şikâyet reddedildi) ve `Escalated` (ek inceleme gerekli)
+nihai kararları kabul edilir. Karar zamanı, görevli kimliği ve not vaka
+üzerinde saklanır. Aynı vaka tekrar sonuçlandırılamaz. Şikâyeti yapan
+kişi, ilgili ilan sahibi veya sahiplik talebinin tarafı olan görevli
+kendi vakasını inceleyemez.
+
+**Gizlilik:** Şikâyet açıklamalarına kimlik numarası, adres,
+şifre veya gereksiz kişisel bilgi yazılmamalı.
+Fotoğraflar moderasyon API'si üzerinden paylaşılmaz. `Escalated` kararı
+ilanı gizlemez veya eşyayı teslim etmez; bu işlem ancak sonraki kontrollü
+kurumsal müdahale akışı tamamlandığında eklenebilir.
+
+Yeni migration'lar `AddModerationCases` (SQLite) ve
+`PostgresModerationCases` (PostgreSQL) olup yalnızca yeni tablo oluşturur.
+Gerçek PostgreSQL'e otomatik migration uygulamadan önce yedek doğrulaması gerekir.
+
+Yalnızca geçici SQLite ve sahte hesaplarla test:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\e2e\Run-AdminRolesE2E.ps1 -RepoRoot (Get-Location).Path
+```
+
 ## Proje sınırları
 
 **Henüz pilot veya canlı kullanım için hazır değildir.**
