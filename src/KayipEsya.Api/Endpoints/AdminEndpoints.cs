@@ -276,6 +276,17 @@ public static class AdminEndpoints
             .FirstOrDefaultAsync(c => c.Id == id, ct);
         if (current is null) return Results.NotFound();
         if (current.ReporterId == reviewerId) return Results.Forbid();
+        // A reviewer must not judge their own item or a claim in which they
+        // participated, even when the flag came from another account.
+        if (current.TargetType == ModerationTargetType.Report &&
+            await db.Reports.AsNoTracking().AnyAsync(r =>
+                r.Id == current.TargetId && r.OwnerId == reviewerId, ct))
+            return Results.Forbid();
+        if (current.TargetType == ModerationTargetType.OwnershipClaim &&
+            await db.OwnershipClaims.AsNoTracking().AnyAsync(c =>
+                c.Id == current.TargetId &&
+                (c.RequesterId == reviewerId || c.FoundReport.OwnerId == reviewerId), ct))
+            return Results.Forbid();
 
         DateTime now = DateTime.UtcNow;
         // Single conditional SQL UPDATE: concurrent reviewers cannot overwrite
