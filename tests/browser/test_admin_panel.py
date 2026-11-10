@@ -120,7 +120,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.end_headers()
         try:
             self.wfile.write(data)
-        except (BrokenPipeError, ConnectionResetError):
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             pass
 
     def read_body(self) -> dict:
@@ -367,7 +367,7 @@ class BrowserTests(unittest.TestCase):
 
     def test_admin_login_persistence_and_keyboard_landmarks(self) -> None:
         self.login("admin@test.invalid")
-        expect(self.page.get_by_text("Başlangıç Yöneticisi")).to_be_visible()
+        expect(self.page.locator("#account-role")).to_have_text("Başlangıç Yöneticisi")
         expect(self.page.locator(".metric")).to_have_count(8)
         self.go("Eşya ilanları")
         expect(self.page.get_by_role("table", name="İlan kayıtları")).to_be_visible()
@@ -450,7 +450,12 @@ class BrowserTests(unittest.TestCase):
 
     def test_revoked_role_forces_logout_without_reusing_old_token(self) -> None:
         self.login("staff@test.invalid")
-        self.data.accounts["staff@test.invalid"]["role"] = "User"
+        # login() sees the heading before the initial summary request resolves.
+        # Wait for the authenticated view to finish before revoking the role.
+        expect(self.page.locator(".metric")).to_have_count(8)
+        expect(self.page.get_by_role("button", name="Yenile")).to_be_visible()
+        with self.data.lock:
+            self.data.accounts["staff@test.invalid"]["role"] = "User"
         self.page.get_by_role("button", name="Yenile").click()
         expect(self.page.get_by_role("heading", name="Yönetim paneli")).to_be_visible()
         expect(self.page.locator("#app-shell")).to_be_hidden()
