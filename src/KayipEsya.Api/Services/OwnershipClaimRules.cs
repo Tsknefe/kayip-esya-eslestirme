@@ -33,6 +33,6 @@ public static class OwnershipClaimRules
         claim.Status == OwnershipClaimStatus.Approved &&
         claim.ReviewerId == reviewerId &&
         claim.FoundReport.OwnerId == reviewerId &&
-        claim.LostReport.Status == ReportStatus.Active &&
-        claim.FoundReport.Status == ReportStatus.Active;
+        claim.LostReport.Status == ReportStatus.Active && !claim.LostReport.IsHidden &&
+        claim.FoundReport.Status == ReportStatus.Active && !claim.FoundReport.IsHidden;
 }
