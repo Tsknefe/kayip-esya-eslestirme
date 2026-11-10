@@ -183,7 +183,16 @@
     try {
       // Permission changes take effect immediately in the API; UI also refreshes
       // its capabilities on navigation and manual refresh.
-      await refreshIdentity();
+      try {
+        await refreshIdentity();
+      } catch (error) {
+        if (error.status === 401 || error.status === 403) {
+          resetSession();
+          $("login-error").textContent = error.message;
+          return;
+        }
+        throw error;
+      }
       if (state.view !== currentView) { setView(state.view); return; }
       if (currentView === "overview") await showOverview();
       if (currentView === "reports") await showReports();
@@ -348,7 +357,8 @@
       { label: "TARİH", render: (r) => date(r.createdAtUtc) },
       { label: "İŞLEM", render: (r) => {
         if (r.isHidden && ability("canRestoreReports")) return actionButton("Geri aç", () => changeVisibility(r, false));
-        if (!r.isHidden && ability("canHideReports")) return actionButton("Gizle", () => changeVisibility(r, true), true);
+        if (!r.isHidden && ability("canHideReports") && r.ownerId !== state.session.id)
+          return actionButton("Gizle", () => changeVisibility(r, true), true);
         return "—";
       } }
     ];
@@ -396,7 +406,7 @@
       { label: "İŞLEMLER", render: (r) => {
         const wrap = make("div", "action-bar");
         put(wrap, actionButton("İncele", () => showCaseDetail(r.id)));
-        if (r.status === "Pending") {
+        if (r.status === "Pending" && r.reporterId !== state.session.id) {
           put(wrap, actionButton("Karar", () => decideCase(r)));
         }
         if (r.status === "Escalated" && r.targetType === "Report" && ability("canHideReports")) {
@@ -509,8 +519,8 @@
     try {
       await action(values);
       closeDialog();
-      toast("İşlem tamamlandı; kayıtlar yenilendi.");
       await loadView();
+      toast("İşlem tamamlandı; kayıtlar yenilendi.");
     } catch (error) {
       $("dialog-error").textContent = error.message || "İşlem başarısız.";
     } finally {
