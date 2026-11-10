@@ -16,7 +16,8 @@ public static class PhotoEndpoints
     {
         var photos = app.MapGroup("/api/v1/reports/{id:guid}/photo")
             .RequireAuthorization().WithTags("Photos");
-        photos.MapPost("/", UploadAsync);
+        // Upload can optionally invoke the same local AI inference; rate-limit uploads too.
+        photos.MapPost("/", UploadAsync).RequireRateLimiting("local-ai");
         photos.MapGet("/", GetAsync);
         photos.MapGet("/thumbnail", ThumbnailAsync);
         photos.MapGet("/analyze", AnalyzeAsync);
@@ -34,11 +35,14 @@ public static class PhotoEndpoints
                 .AnyAsync(r => r.Id == id && r.OwnerId == userId, ct);
     }
 
+    // When autoRecognize=true, include model suggestions in the upload response.
+    // The saved report is NEVER updated by the model.
     private static async Task<IResult> UploadAsync(
         Guid id, HttpRequest request, ClaimsPrincipal principal,
-        AppDbContext db, PhotoStorage storage, CancellationToken ct)
+        AppDbContext db, PhotoStorage storage, LocalAiService ai,
+        CancellationToken ct, bool autoRecognize = false)
     {
-        if (!CurrentUser.TryGetId(principal, out var userId))
+        if (!CurrentUser.TryGetId(principal, out _))
             return Results.Unauthorized();
 
         if (!await IsOwnerAsync(id, principal, db, ct))
@@ -62,24 +66,53 @@ public static class PhotoEndpoints
             return Results.BadRequest(new { message = "file isimli fotograf alani gerekli." });
 
         var status = await storage.SaveAsync(id, file, ct);
-        return status switch
+        if (status != PhotoSaveStatus.Saved)
+            return status switch
+            {
+                PhotoSaveStatus.AlreadyExists => Results.Conflict(new
+                    { message = "Bu bildirim icin bir fotograf zaten var. Once silmelisin." }),
+                PhotoSaveStatus.TooLarge =>
+                    Results.StatusCode(StatusCodes.Status413PayloadTooLarge),
+                _ => Results.BadRequest(new
+                    { message = "Yalnizca gecerli JPEG, PNG veya WebP fotograf kabul edilir." })
+            };
+
+        LocalAiService.VisionSuggestion? aiSuggestion = null;
+        string aiStatus = "not_requested";
+        if (autoRecognize)
         {
-            PhotoSaveStatus.Saved => Results.Created(
-                $"/api/v1/reports/{id}/photo",
-                new
+            aiStatus = ai.Enabled ? "unavailable" : "disabled";
+            if (ai.Enabled)
+            {
+                try
                 {
-                    reportId = id,
-                    contentType = "image/jpeg",
-                    photoUrl = $"/api/v1/reports/{id}/photo",
-                    thumbnailUrl = $"/api/v1/reports/{id}/photo/thumbnail"
-                }),
-            PhotoSaveStatus.AlreadyExists => Results.Conflict(new
-                { message = "Bu bildirim icin bir fotograf zaten var. Once silmelisin." }),
-            PhotoSaveStatus.TooLarge =>
-                Results.StatusCode(StatusCodes.Status413PayloadTooLarge),
-            _ => Results.BadRequest(new
-                { message = "Yalnizca gecerli JPEG, PNG veya WebP fotograf kabul edilir." })
-        };
+                    // Only the private, sanitized JPEG is ever sent to the
+                    // explicitly loopback-only Ollama endpoint.
+                    byte[] sanitized = await File.ReadAllBytesAsync(storage.FullPath(id), ct);
+                    aiSuggestion = await ai.RecognizeAsync(sanitized, ct);
+                    aiStatus = "ready";
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception)
+                {
+                    // Photo upload is successful even when AI is busy/unavailable.
+                    // No model internals, private paths or tokens are exposed.
+                }
+            }
+        }
+
+        return Results.Created($"/api/v1/reports/{id}/photo", new
+        {
+            reportId = id,
+            contentType = "image/jpeg",
+            photoUrl = $"/api/v1/reports/{id}/photo",
+            thumbnailUrl = $"/api/v1/reports/{id}/photo/thumbnail",
+            aiStatus,
+            aiSuggestion
+        });
     }
 
     private static async Task<IResult> GetAsync(
