@@ -66,6 +66,7 @@ class FakeState:
         self.visibility_audit = []
         self.summary_requested = threading.Event()
         self.delay_summary_seconds = 0.0
+        self.fail_users_status = 0
 
     def account_for(self, authorization: str) -> dict | None:
         if not authorization.startswith("Bearer "):
@@ -187,6 +188,8 @@ class Handler(SimpleHTTPRequestHandler):
                     records = [r for r in records if r["status"] == params["status"]]
                 return self.send_json(200, self.page(records, params))
             if path == "/api/v1/admin/users":
+                if state.fail_users_status:
+                    return self.send_json(state.fail_users_status, {})
                 if not state.capabilities(account["role"], account["bootstrap"])["canViewUsers"]:
                     return self.send_json(403, {})
                 users = [
@@ -482,6 +485,30 @@ class BrowserTests(unittest.TestCase):
         self.page.wait_for_timeout(950)
         expect(self.page.get_by_role("heading", name="Eşya ilanları")).to_be_visible()
         expect(self.page.get_by_role("table", name="İlan kayıtları")).to_be_visible()
+
+    def test_keyboard_skip_navigation_and_mobile_menu(self) -> None:
+        self.page.set_viewport_size({"width": 390, "height": 780})
+        expect(self.page.locator("#skip-link")).to_be_hidden()
+        self.login("admin@test.invalid")
+        expect(self.page.locator("#skip-link")).to_be_visible()
+        toggle = self.page.get_by_role("button", name="Menüyü aç")
+        expect(toggle).to_have_attribute("aria-expanded", "false")
+        toggle.click()
+        expect(toggle).to_have_attribute("aria-expanded", "true")
+        self.page.keyboard.press("Escape")
+        expect(toggle).to_have_attribute("aria-expanded", "false")
+        self.page.locator("#skip-link").focus()
+        self.page.keyboard.press("Enter")
+        self.assertEqual(urlsplit(self.page.url).fragment, "main-content")
+
+    def test_rate_limit_and_server_error_are_explained(self) -> None:
+        self.login("admin@test.invalid")
+        self.data.fail_users_status = 429
+        self.go("Kullanıcılar")
+        expect(self.page.locator("#toast")).to_contain_text("İstek sınırına ulaşıldı")
+        self.data.fail_users_status = 500
+        self.page.get_by_role("button", name="Yenile").click()
+        expect(self.page.locator("#toast")).to_contain_text("HTTP 500")
 
     def test_unsafe_report_title_is_rendered_as_plain_text(self) -> None:
         self.data.reports[0]["title"] = '<img src=x onerror="window.__unsafe=true">'
