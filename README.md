@@ -317,6 +317,27 @@ Ekran/API haritası ve TypeScript istemcisi:
 web arayüzü ve browser E2E testleri henüz tamamlanmadı; uygulamadaki
 gerçek yetki kontrolleri sunucu tarafında kalır.
 
+## Gerçek admin paneli web prototipi (Adım 28.6)
+
+Backend API'siyle canlı çalışan, bağımsız HTML/CSS/JavaScript arayüzü
+[`apps/admin-panel/`](apps/admin-panel/) dizinine eklendi. Panelde
+oturum açma, dashboard, ilan ve talep listeleri, moderasyon, roller ve
+denetim geçmişi bulunur. Mevcut web/mobil frontend ekibinin projesinden
+ayrı tutulur; ileride React vb. yapıya taşınabilir.
+
+Gerçek PostgreSQL'e dokunmadan geçici SQLite ve örnek kayıtlarla
+çalıştırmak için (Windows PowerShell):
+
+```powershell
+cd C:\Users\TR\Desktop\kayip-esya-eslestirme
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\apps\admin-panel\Run-LocalDemo.ps1 -RepoRoot (Get-Location).Path
+```
+
+Demo tarayıcıda `http://127.0.0.1:5173` üzerinde açılır; PowerShell'de
+üretilen **geçici demo** hesap bilgileriyle giriş yapılır. Durdurmak ve
+örnek verileri silmek için başlatıcı PowerShell'de ENTER'a bas.
+[Güvenli demo ve kabul adımları](apps/admin-panel/README.md).
+
 ## Proje sınırları
 
 **Henüz pilot veya canlı kullanım için hazır değildir.**
