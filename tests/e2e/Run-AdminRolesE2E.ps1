@@ -213,6 +213,68 @@ try {
     Verify-Status 'Item still exists after escalation' $original 200
     Assert-Check 'Moderation does not alter ownership or report status' ($original.Data.status -eq 'Active')
 
+    Write-Host '6. Test audited hide and safe restoration' -ForegroundColor Cyan
+    $visibilityEndpoint='/api/v1/admin/reports/'+$rootReportId+'/visibility'
+    Verify-Status 'Cannot hide report without escalated case' (Send-Http 'PUT' $visibilityEndpoint @{
+        hidden=$true; reason='Missing independent case reference'
+    } $reviewer) 400
+    Verify-Status 'Reporter cannot hide flagged report' (Send-Http 'PUT' $visibilityEndpoint @{
+        hidden=$true; moderationCaseId=$caseId; reason='Reporter cannot execute moderation action'
+    } $member) 403
+    Verify-Status 'Owner cannot hide their own report as administrator' (Send-Http 'PUT' $visibilityEndpoint @{
+        hidden=$true; moderationCaseId=$caseId; reason='Item owner must be denied'
+    } $root) 403
+    $hide=Send-Http 'PUT' $visibilityEndpoint @{
+        hidden=$true; moderationCaseId=$caseId; reason='Independent review confirmed temporary hiding'
+    } $reviewer
+    Verify-Status 'Independent moderator hides escalated report' $hide 200
+    Assert-Check 'Hidden flag is stored' ($hide.Data.isHidden -eq $true)
+    Verify-Status 'Repeated hide action rejected' (Send-Http 'PUT' $visibilityEndpoint @{
+        hidden=$true; moderationCaseId=$caseId; reason='Repeated visibility transition is invalid'
+    } $reviewer) 409
+
+    $private=Send-Http 'GET' ('/api/v1/reports/'+$rootReportId) $null $root
+    Verify-Status 'Owner can still see original hidden report' $private 200
+    Assert-Check 'Report lifecycle remains Active while hidden' (
+        $private.Data.status -eq 'Active' -and $private.Data.isHidden -eq $true)
+
+    $hiddenSearch=Send-Http 'GET' '/api/v1/search/reports?q=Test%20lost' $null $member
+    Verify-Status 'Searching while report hidden is allowed' $hiddenSearch 200
+    Assert-Check 'Hidden report never appears in search' (
+        @($hiddenSearch.Data | Where-Object { $_.id -eq $rootReportId }).Count -eq 0)
+
+    $hiddenMatches=Send-Http 'GET' ('/api/v1/reports/'+$memberReportId+'/matches') $null $member
+    Verify-Status 'Matching still works while source item active' $hiddenMatches 200
+    Assert-Check 'Hidden candidate absent from matches' (
+        @($hiddenMatches.Data | Where-Object { $_.candidate.id -eq $rootReportId }).Count -eq 0)
+    Verify-Status 'Cannot claim hidden report' (Send-Http 'POST' '/api/v1/claims/' @{
+        lostReportId=$rootReportId; foundReportId=$memberReportId
+    } $root) 400
+
+    Verify-Status 'Staff-level moderator cannot restore hidden report' (Send-Http 'PUT' $visibilityEndpoint @{
+        hidden=$false; reason='Restoration should require Administrator role'
+    } $reviewer) 403
+    Verify-Status 'Root promotes independent reviewer to Administrator' (Send-Http 'PUT' ('/api/v1/admin/users/'+$reviewerId+'/role') @{
+        role='Administrator'
+    } $root) 200
+    $unhide=Send-Http 'PUT' $visibilityEndpoint @{
+        hidden=$false; reason='Appeal verified and restriction may be reversed'
+    } $reviewer
+    Verify-Status 'Administrator restores report with reason' $unhide 200
+    Assert-Check 'Visibility restored' ($unhide.Data.isHidden -eq $false)
+    $visible=Send-Http 'GET' ('/api/v1/reports/'+$rootReportId) $null $root
+    Verify-Status 'Owner can still access restored report' $visible 200
+    Assert-Check 'Original report status preserved after restoration' (
+        $visible.Data.status -eq 'Active' -and $visible.Data.isHidden -eq $false)
+    $visibleSearch=Send-Http 'GET' '/api/v1/search/reports?q=Test%20lost' $null $member
+    Verify-Status 'Search works after restoration' $visibleSearch 200
+    Assert-Check 'Restored report returns to search' (
+        @($visibleSearch.Data | Where-Object { $_.id -eq $rootReportId }).Count -eq 1)
+    $vAudit=Send-Http 'GET' '/api/v1/admin/visibility-audit' $null $reviewer
+    Verify-Status 'Administrator reads visibility audit' $vAudit 200
+    Assert-Check 'Both visibility transitions are audited' (
+        @($vAudit.Data | Where-Object { $_.reportId -eq $rootReportId }).Count -eq 2)
+
     $claim=Send-Http 'POST' '/api/v1/claims/' @{
         lostReportId=$rootReportId; foundReportId=$memberReportId
     } $root
@@ -245,7 +307,7 @@ try {
     Verify-Status 'Existing JWT loses access immediately' (Send-Http 'GET' '/api/v1/admin/summary' $null $member) 403
     Verify-Status 'Root still reads audits' (Send-Http 'GET' '/api/v1/admin/audit' $null $root) 200
 
-    Write-Host ('SUCCESS: '+$script:count+' role, audit and moderation checks passed.') -ForegroundColor Green
+    Write-Host ('SUCCESS: '+$script:count+' role, audit, moderation and visibility checks passed.') -ForegroundColor Green
     Write-Host 'Real PostgreSQL database and photos were not touched.' -ForegroundColor Green
     $script:passed=$true
 }
