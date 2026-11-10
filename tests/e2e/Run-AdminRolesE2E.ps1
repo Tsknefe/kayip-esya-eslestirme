@@ -1,0 +1,170 @@
+# Admin role integration test; isolated SQLite, no real database modification.
+param([string]$RepoRoot = (Join-Path $env:USERPROFILE 'Desktop\kayip-esya-eslestirme'))
+$ErrorActionPreference = 'Stop'
+$script:temp = Join-Path ([IO.Path]::GetTempPath()) ('KayipEsya-Admin-' + [Guid]::NewGuid().ToString('N'))
+$script:child = $null
+$script:count = 0
+$script:passed = $false
+$vars = @('ConnectionStrings__Default','Database__Provider','ASPNETCORE_ENVIRONMENT',
+ 'DOTNET_ENVIRONMENT','Jwt__Secret','Redis__Enabled','RabbitMq__Enabled',
+ 'Elasticsearch__Enabled','Observability__Enabled','LocalAi__Enabled',
+ 'PhotoStorage__Root','Admin__UserIds')
+$saved = @{}
+foreach ($key in $vars) { $saved[$key] = [Environment]::GetEnvironmentVariable($key,'Process') }
+
+function Assert-Check([string]$Label,[bool]$Ok) {
+    if (-not $Ok) { throw ('FAILED: ' + $Label) }
+    $script:count++
+    Write-Host ('[OK] ' + $Label) -ForegroundColor Green
+}
+function Send-Http([string]$Method,[string]$Path,[object]$Json=$null,[string]$Token='') {
+    $headers = @{}
+    if ($Token) { $headers['Authorization'] = 'Bearer ' + $Token }
+    $request = @{ Uri=($script:url+$Path); Method=$Method; Headers=$headers;
+                  UseBasicParsing=$true; TimeoutSec=15; ErrorAction='Stop' }
+    if ($null -ne $Json) {
+        $body = ConvertTo-Json -InputObject $Json -Compress -Depth 6
+        $request.ContentType = 'application/json; charset=utf-8'
+        $request.Body = [Text.UTF8Encoding]::new($false).GetBytes($body)
+    }
+    try {
+        $response = Invoke-WebRequest @request
+        $data = $null
+        if ($response.Content) { $data = ConvertFrom-Json -InputObject $response.Content }
+        return [pscustomobject]@{ Status=[int]$response.StatusCode; Data=$data }
+    }
+    catch {
+        if ($null -eq $_.Exception.Response) { throw }
+        return [pscustomobject]@{ Status=[int]$_.Exception.Response.StatusCode; Data=$null }
+    }
+}
+function Verify-Status([string]$Label,[object]$Response,[int]$Expected) {
+    Assert-Check ($Label + ' HTTP ' + $Expected) ($Response.Status -eq $Expected)
+}
+function Stop-TestApi {
+    if ($null -eq $script:child) { return }
+    try {
+        if (-not $script:child.HasExited) {
+            Stop-Process -Id $script:child.Id -Force -ErrorAction SilentlyContinue
+            $null = $script:child.WaitForExit(5000)
+        }
+        $script:child.Dispose()
+    } finally { $script:child = $null }
+}
+function Start-TestApi {
+    $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0)
+    $listener.Start()
+    $port = $listener.LocalEndpoint.Port
+    $listener.Stop()
+    $script:url = 'http://127.0.0.1:' + $port
+    $args = @{
+        FilePath=(Get-Command dotnet).Source
+        ArgumentList=('"' + $script:dll + '" --urls ' + $script:url)
+        WorkingDirectory=$script:project
+        PassThru=$true
+        WindowStyle='Hidden'
+        RedirectStandardOutput=(Join-Path $script:temp 'api.stdout.log')
+        RedirectStandardError=(Join-Path $script:temp 'api.stderr.log')
+    }
+    $script:child = Start-Process @args
+    for ($i=0; $i -lt 60; $i++) {
+        if ($script:child.HasExited) { break }
+        try {
+            $health = Invoke-RestMethod ($script:url + '/health') -TimeoutSec 2
+            if ($health.status -eq 'ok') { return }
+        } catch {}
+        Start-Sleep -Milliseconds 350
+    }
+    throw ('API failed to start; logs in ' + $script:temp)
+}
+function New-TestAccount([string]$Email,[string]$Name) {
+    $secret='Temporary123456!'
+    Verify-Status ('Register '+$Name) (Send-Http 'POST' '/api/v1/auth/register' @{
+        email=$Email; displayName=$Name; password=$secret }) 201
+    $result = Send-Http 'POST' '/api/v1/auth/token' @{ email=$Email; password=$secret }
+    Verify-Status ('Login '+$Name) $result 200
+    return [string]$result.Data.accessToken
+}
+try {
+    Write-Host '1. Building test solution' -ForegroundColor Cyan
+    $RepoRoot=[IO.Path]::GetFullPath($RepoRoot)
+    $script:project=Join-Path $RepoRoot 'src\KayipEsya.Api'
+    $script:dll=Join-Path $script:project 'bin\Debug\net10.0\KayipEsya.Api.dll'
+    & dotnet build (Join-Path $RepoRoot 'KayipEsya.slnx') --configuration Debug --nologo -v:q
+    if ($LASTEXITCODE -ne 0) { throw 'Build failed; database was not modified.' }
+    New-Item -ItemType Directory -Path $script:temp -Force | Out-Null
+
+    $env:ConnectionStrings__Default = 'Data Source=' + (Join-Path $script:temp 'roles.db')
+    $env:Database__Provider = 'Sqlite'
+    $env:ASPNETCORE_ENVIRONMENT='Development'
+    $env:DOTNET_ENVIRONMENT='Development'
+    $env:Redis__Enabled='false'
+    $env:RabbitMq__Enabled='false'
+    $env:Elasticsearch__Enabled='false'
+    $env:Observability__Enabled='false'
+    $env:LocalAi__Enabled='false'
+    $env:PhotoStorage__Root=Join-Path $script:temp 'photos'
+    $env:Admin__UserIds=''
+    $bytes=New-Object byte[] 48
+    $rng=[Security.Cryptography.RandomNumberGenerator]::Create()
+    try { $rng.GetBytes($bytes) } finally { $rng.Dispose() }
+    $env:Jwt__Secret=[Convert]::ToBase64String($bytes)
+
+    Write-Host '2. Create accounts without admin allowlist' -ForegroundColor Cyan
+    Start-TestApi
+    $tag=[Guid]::NewGuid().ToString('N')
+    $root=New-TestAccount ('root-'+$tag+'@example.com') 'Root'
+    $member=New-TestAccount ('member-'+$tag+'@example.com') 'Member'
+    $rootMe=Send-Http 'GET' '/api/v1/auth/me' $null $root
+    $memberMe=Send-Http 'GET' '/api/v1/auth/me' $null $member
+    Verify-Status 'Read root identity' $rootMe 200
+    Verify-Status 'Read member identity' $memberMe 200
+    $rootId=[string]$rootMe.Data.id
+    $memberId=[string]$memberMe.Data.id
+    Verify-Status 'Ordinary root cannot read dashboard' (Send-Http 'GET' '/api/v1/admin/summary' $null $root) 403
+
+    Write-Host '3. Restart isolated API with explicit root ID' -ForegroundColor Cyan
+    Stop-TestApi
+    $env:Admin__UserIds=$rootId
+    Start-TestApi
+    Verify-Status 'Explicit bootstrap root reads dashboard' (Send-Http 'GET' '/api/v1/admin/summary' $null $root) 200
+    Verify-Status 'Member denied dashboard' (Send-Http 'GET' '/api/v1/admin/summary' $null $member) 403
+    Verify-Status 'Member cannot self-promote' (Send-Http 'PUT' ('/api/v1/admin/users/'+$memberId+'/role') @{role='Administrator'} $member) 403
+
+    Write-Host '4. Test persisted role assignments' -ForegroundColor Cyan
+    $staff=Send-Http 'PUT' ('/api/v1/admin/users/'+$memberId+'/role') @{role='Staff'} $root
+    Verify-Status 'Root grants Staff' $staff 200
+    Assert-Check 'Role persisted as Staff' ($staff.Data.role -eq 'Staff')
+    Verify-Status 'Staff sees summary without renewing JWT' (Send-Http 'GET' '/api/v1/admin/summary' $null $member) 200
+    Verify-Status 'Staff cannot list users' (Send-Http 'GET' '/api/v1/admin/users' $null $member) 403
+    Verify-Status 'Staff cannot view audits' (Send-Http 'GET' '/api/v1/admin/audit' $null $member) 403
+
+    Verify-Status 'Root grants Moderator' (Send-Http 'PUT' ('/api/v1/admin/users/'+$memberId+'/role') @{role='Moderator'} $root) 200
+    Verify-Status 'Moderator may list users' (Send-Http 'GET' '/api/v1/admin/users' $null $member) 200
+    Verify-Status 'Moderator cannot view audits' (Send-Http 'GET' '/api/v1/admin/audit' $null $member) 403
+
+    Verify-Status 'Root grants Administrator' (Send-Http 'PUT' ('/api/v1/admin/users/'+$memberId+'/role') @{role='Administrator'} $root) 200
+    $audit=Send-Http 'GET' '/api/v1/admin/audit' $null $member
+    Verify-Status 'Administrator reads audits' $audit 200
+    Assert-Check 'Three role changes recorded' (@($audit.Data).Count -ge 3)
+    Verify-Status 'Stored Admin cannot grant roles without bootstrap' (Send-Http 'PUT' ('/api/v1/admin/users/'+$rootId+'/role') @{role='User'} $member) 403
+    Verify-Status 'Invalid role rejected' (Send-Http 'PUT' ('/api/v1/admin/users/'+$memberId+'/role') @{role=999} $root) 400
+
+    Verify-Status 'Root revokes role' (Send-Http 'PUT' ('/api/v1/admin/users/'+$memberId+'/role') @{role='User'} $root) 200
+    Verify-Status 'Existing JWT loses access immediately' (Send-Http 'GET' '/api/v1/admin/summary' $null $member) 403
+    Verify-Status 'Root still reads audits' (Send-Http 'GET' '/api/v1/admin/audit' $null $root) 200
+
+    Write-Host ('SUCCESS: '+$script:count+' role and audit checks passed.') -ForegroundColor Green
+    Write-Host 'Real PostgreSQL database and photos were not touched.' -ForegroundColor Green
+    $script:passed=$true
+}
+catch {
+    Write-Host ('ADMIN TEST FAILED: '+$_.Exception.Message) -ForegroundColor Red
+    Write-Host ('Diagnostic logs: '+$script:temp) -ForegroundColor Yellow
+    throw
+}
+finally {
+    Stop-TestApi
+    foreach($key in $vars) { [Environment]::SetEnvironmentVariable($key,$saved[$key],'Process') }
+    if($script:passed) { Remove-Item -Path $script:temp -Recurse -Force -ErrorAction SilentlyContinue }
+}
