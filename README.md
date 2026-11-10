@@ -133,35 +133,65 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\e2e\Run-LocalAiR
 İkinci test için yerel Ollama ve `gemma3:4b` gerekir. Görsel test
 gerçek kullanıcı fotoğrafı değil, geçici oluşturulan çizim kullanır.
 
-## Yönetici API'si (Adım 28.1 — yalnızca okuma)
+## Yönetici API'si (Adım 28.2 — kalıcı roller ve denetim)
 
-Yönetici panelinin ilk backend API'leri:
+Artık normal kullanıcı, görevli (Staff), moderatör (Moderator) ve yönetici
+(Administrator) rolleri veritabanında saklanır. Kayıt olan her yeni kullanıcı
+`User` rolüyle başlar; mevcut kullanıcılar yeni migration ile `User` kalır.
+Roller JWT içinden değil, **her istekte veritabanından** okunur; rol iptali
+mevcut erişim anahtarlarında da hemen etkili olur.
 
-- `GET /api/v1/admin/summary` — aktif kayıp/bulunan, kullanıcı, onay/teslim sayıları.
-- `GET /api/v1/admin/users?offset=0&limit=20` — sınırlı kullanıcı özeti; e-posta veya parola özeti döndürmez.
-- `GET /api/v1/admin/reports?status=Active&reportType=Lost&offset=0&limit=20` — ilan listesi.
-- `GET /api/v1/admin/claims?status=Pending&offset=0&limit=20` — sahiplik talepleri.
+| Endpoint | En düşük yetki |
+| --- | --- |
+| GET /api/v1/admin/summary | Staff |
+| GET /api/v1/admin/reports | Staff |
+| GET /api/v1/admin/claims | Staff |
+| GET /api/v1/admin/users | Moderator |
+| GET /api/v1/admin/audit | Administrator |
+| PUT /api/v1/admin/users/{id}/role | Yalnızca bootstrap yöneticisi |
 
-**Güvenlik:** JWT tek başına yeterli değildir. Her istekte hesabın veritabanında
-bulunması ve GUID'sinin açık yönetici izin listesinde olması gerekir. Normal
-kayıt veya giriş işlemi yönetici yetkisi vermez. Liste boşsa hiçbir hesap
-yönetici sayılmaz. Bu aşamada yönetici uç noktaları **yalnızca okunabilir**;
-kullanıcı rolleri, kayıtlar veya teslim süreçleri değiştirilemez.
+Rol ataması örneği: `PUT /api/v1/admin/users/{id}/role`
+isteğine `{"role":"Staff"}` gövdesi gönderilir. Her rol değişikliği
+`AdminAuditLogs` tablosuna aktör, hedef, eski/yeni rol ve zaman bilgisiyle
+atomik biçimde kaydedilir. Şifre, özel fotoğraf veya e-posta loglanmaz.
+Rol zaten aynıysa yeni denetim kaydı oluşturulmaz.
 
-Yalnızca yerel geliştirme için, uygulamadaki mevcut kullanıcı hesabının GUID'sini
-`GET /api/v1/auth/me` ile öğrendikten sonra aşağıdaki örnekle erişim verebilirsin:
+**İlk yönetici belirleme:** Normal kayıt isteği rol veremez. Yalnızca
+geliştirme sunucusunda bir kez, güvenilir hesabın GUID değerini
+`GET /api/v1/auth/me` ile öğrendikten sonra user-secrets üzerinden ekle:
 
 ```powershell
-dotnet user-secrets set "Admin:UserIds:0" "<hesabın-guid-değeri>" --project .\src\KayipEsya.Api
+dotnet user-secrets set "Admin:UserIds:0" "<GUID>" --project .\src\KayipEsya.Api
 ```
 
-Değişiklikten sonra API'yi yeniden başlat. GUID'yi asla koda, GitHub'a veya
-paylaşılan ekran görüntülerine koyma. Yönetici izinleri JWT içindeki rol
-bilgisine göre değil, sunucunun yerel izin listesine göre kontrol edilir.
+Bu GUID'yi GitHub'a, ekran görüntülerine veya README'ye yazma.
+İzin listesi değişince API'yi yeniden başlat. Bu izin listesindeki hesap
+diğer hesaplara kalıcı rol verebilir; kalıcı Administrator rolü tek başına
+başka yönetici atayamaz. Başlangıç yöneticisi izni sunucu ayarında kaldığı
+için ancak sunucu sahibi geri alabilir.
 
-Bu yöntem **geçici geliştirme çözümüdür**. Kalıcı ve denetimli rol yönetimi,
-ayrı kurum/görevli izinleri, 2FA ve işlem geçmişi canlı kullanım öncesinde
-geliştirilecektir.
+### Veritabanı geçişi ve test
+
+İki ayrı **eklemeli** migration bulunmaktadır: SQLite `AddAdminRolesAndAudit`
+ve PostgreSQL `PostgresAdminRolesAndAudit`. Eski verileri silmek için bir
+komut kullanılmaz. Geliştirme API'si başlarken EF Core bunları uygulayabilir.
+**PostgreSQL üzerinde çalıştırmadan önce güncel yedeği doğrula.**
+
+Kalıcı PostgreSQL'e dokunmadan yetkileri, rol iptalini ve logları test etmek için:
+
+```powershell
+dotnet test --solution .\KayipEsya.slnx
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\e2e\Run-ApiE2E.ps1 -RepoRoot (Get-Location).Path
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\e2e\Run-AdminRolesE2E.ps1 -RepoRoot (Get-Location).Path
+```
+
+Bu testler rastgele bir geçici dizindeki SQLite veritabanını kullanır ve
+başarılı tamamlandıklarında test verilerini siler. Başarısız testlerde
+log dosyaları hata ayıklamak için geçici dizinde bırakılır.
+
+**Sınır:** Bu paket yönetici *backend* yetkilerini sağlar; web arayüzü,
+2FA, yetkili teslim tutanağı ve kurum bazlı moderasyon henüz hazır değil.
+Kalıcı pilot öncesinde bu özellikler ve daha güçlü denetim gereklidir.
 
 ## Proje sınırları
 
