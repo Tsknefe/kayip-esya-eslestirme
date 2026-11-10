@@ -150,12 +150,18 @@ try{
  foreach($candidate in @('python','py')){
   $command=Get-Command $candidate -ErrorAction SilentlyContinue
   if($null -eq $command){continue}
-  $candidateArgs=if($candidate -eq 'py'){@('-3','--version')}else{@('--version')}
-  $versionText=(& $command.Source @candidateArgs 2>&1 | Out-String).Trim()
-  if($LASTEXITCODE -eq 0 -and $versionText -match 'Python 3[.][0-9]+'){
-   $pythonExecutable=$command.Source
-   $pythonArguments=if($candidate -eq 'py'){'-3 '}else{''}
-   break
+  try{
+   $candidateArgs=if($candidate -eq 'py'){@('-3','--version')}else{@('--version')}
+   $versionText=(& $command.Source @candidateArgs 2>&1 | Out-String).Trim()
+   if($LASTEXITCODE -eq 0 -and $versionText -match 'Python 3[.][0-9]+'){
+    $pythonExecutable=$command.Source
+    $pythonArguments=if($candidate -eq 'py'){'-3 '}else{''}
+    break
+   }
+  }catch{
+   # Some Windows configurations expose a Store alias named python.exe;
+   # retry with the verified py -3 launcher instead.
+   continue
   }
  }
  if(-not $pythonExecutable){
