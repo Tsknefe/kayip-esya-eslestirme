@@ -14,8 +14,7 @@ public sealed class LocalAiService(HttpClient http, IConfiguration configuration
 {
     private const int MaxModelResponseChars = 2000;
     private const int MaxEnvelopeChars = 128 * 1024;
-    // The laptop has limited VRAM: only one local inference at a time.
-    // Fail fast instead of piling up memory-heavy requests.
+    // Keep one inference in flight per API process to bound RAM/VRAM use.
     private static readonly SemaphoreSlim ModelSlot = new(1, 1);
 
     private static readonly string[] AllowedCategories =
@@ -65,7 +64,13 @@ public sealed class LocalAiService(HttpClient http, IConfiguration configuration
         // Ollama cloud-backed model tags must never receive private photos.
         if (model.Contains("cloud", StringComparison.OrdinalIgnoreCase) ||
             model.Length is < 2 or > 80 ||
-            model.Any(ch => !(char.IsAsci    private async Task<string> GenerateAsync(
+            model.Any(ch => !(char.IsAsciiLetterOrDigit(ch) ||
+                ch is '-' or '_' or '.' or ':' or '/')))
+            throw new InvalidOperationException("Invalid local AI model configuration.");
+        return model;
+    }
+
+    private async Task<string> GenerateAsync(
         string model, object[] messages, CancellationToken ct)
     {
         if (!Enabled) throw new InvalidOperationException("Local AI is disabled.");
@@ -124,11 +129,6 @@ public sealed class LocalAiService(HttpClient http, IConfiguration configuration
         {
             ModelSlot.Release();
         }
-    }
-
-ring.IsNullOrWhiteSpace(content) || content.Length > MaxModelResponseChars)
-            throw new InvalidDataException("Local AI returned invalid response content.");
-        return content;
     }
 
     private static string? Field(JsonElement root, string name)
