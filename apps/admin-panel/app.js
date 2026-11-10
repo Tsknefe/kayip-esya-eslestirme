@@ -135,6 +135,7 @@
     state.offset = 0;
     $("password").value = "";
     $("app-shell").hidden = true;
+    $("skip-link").hidden = true;
     $("sign-in").hidden = false;
     closeDialog();
     $("email").focus();
@@ -158,6 +159,7 @@
       await refreshIdentity();
       $("sign-in").hidden = true;
       $("app-shell").hidden = false;
+      $("skip-link").hidden = false;
       $("password").value = "";
       await loadView();
     } catch (error) {
