@@ -301,6 +301,22 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\e2e\Run-ApiE2E.p
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\e2e\Run-AdminRolesE2E.ps1 -RepoRoot (Get-Location).Path
 ```
 
+## Yönetim paneli frontend entegrasyonu (Adım 28.5)
+
+Yönetim ekranları için veritabanından güncel rol ve yetkileri veren
+`GET /api/v1/admin/me` endpoint'i eklenmiştir.
+`GET /api/v1/admin/reports?isHidden=true|false` filtrelemesi vardır.
+Ayrı porttaki tarayıcı frontend'i, `Cors:AllowedOrigins:0` ile **açıkça**
+yetkilendirildiğinde JWT başlığıyla admin API'lerine erişebilir.
+
+Ekran/API haritası ve TypeScript istemcisi:
+[`docs/admin-panel/README.md`](docs/admin-panel/README.md) ve
+[`docs/admin-panel/admin-api.ts`](docs/admin-panel/admin-api.ts).
+
+**Not:** Bunlar frontend entegrasyon sözleşmeleridir. Admin panelinin
+web arayüzü ve browser E2E testleri henüz tamamlanmadı; uygulamadaki
+gerçek yetki kontrolleri sunucu tarafında kalır.
+
 ## Proje sınırları
 
 **Henüz pilot veya canlı kullanım için hazır değildir.**
