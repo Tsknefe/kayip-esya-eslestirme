@@ -198,7 +198,7 @@ public static class PhotoEndpoints
         var source = await db.Reports.AsNoTracking().FirstOrDefaultAsync(
             r => r.Id == id && r.OwnerId == userId, ct);
         if (source is null) return Results.NotFound();
-        if (source.Status != ReportStatus.Active)
+        if (source.Status != ReportStatus.Active || source.IsHidden)
             return Results.Ok(new { matches = Array.Empty<PhotoMatchCandidate>(),
                 note = "Yalnizca aktif bildirimler karsilastirilabilir." });
 
@@ -216,7 +216,7 @@ public static class PhotoEndpoints
             ? ReportType.Found : ReportType.Lost;
         // Pilot-scale bounded scan; use persisted precomputed hashes for scale.
         var candidates = await db.Reports.AsNoTracking()
-            .Where(r => r.Status == ReportStatus.Active &&
+            .Where(r => r.Status == ReportStatus.Active && !r.IsHidden &&
                 r.ReportType == opposite && r.OwnerId != userId)
             .OrderByDescending(r => r.CreatedAtUtc)
             .Take(200).Select(r => new { r.Id, r.Category }).ToListAsync(ct);
