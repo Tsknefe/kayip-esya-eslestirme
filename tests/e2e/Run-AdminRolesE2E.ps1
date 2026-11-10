@@ -126,12 +126,20 @@ try {
     Verify-Status 'Read independent reviewer identity' $reviewerMe 200
     $reviewerId=[string]$reviewerMe.Data.id
     Verify-Status 'Ordinary root cannot read dashboard' (Send-Http 'GET' '/api/v1/admin/summary' $null $root) 403
+    Verify-Status 'Ordinary user cannot inspect admin capabilities' (Send-Http 'GET' '/api/v1/admin/me' $null $root) 403
 
     Write-Host '3. Restart isolated API with explicit root ID' -ForegroundColor Cyan
     Stop-TestApi
     $env:Admin__UserIds=$rootId
     Start-TestApi
     Verify-Status 'Explicit bootstrap root reads dashboard' (Send-Http 'GET' '/api/v1/admin/summary' $null $root) 200
+    $rootCapabilities=Send-Http 'GET' '/api/v1/admin/me' $null $root
+    Verify-Status 'Bootstrap root can read admin capabilities' $rootCapabilities 200
+    Assert-Check 'Bootstrap account stays ordinary DB user with root permissions' (
+        $rootCapabilities.Data.role -eq 'User' -and
+        $rootCapabilities.Data.bootstrapAdministrator -eq $true -and
+        $rootCapabilities.Data.capabilities.canManageRoles -eq $true -and
+        $rootCapabilities.Data.capabilities.canRestoreReports -eq $true)
     Verify-Status 'Member denied dashboard' (Send-Http 'GET' '/api/v1/admin/summary' $null $member) 403
     Verify-Status 'Member cannot self-promote' (Send-Http 'PUT' ('/api/v1/admin/users/'+$memberId+'/role') @{role='Administrator'} $member) 403
 
@@ -140,6 +148,13 @@ try {
     Verify-Status 'Root grants Staff' $staff 200
     Assert-Check 'Role persisted as Staff' ($staff.Data.role -eq 'Staff')
     Verify-Status 'Staff sees summary without renewing JWT' (Send-Http 'GET' '/api/v1/admin/summary' $null $member) 200
+    $staffCapabilities=Send-Http 'GET' '/api/v1/admin/me' $null $member
+    Verify-Status 'Staff panel capability profile' $staffCapabilities 200
+    Assert-Check 'Staff UI permissions prohibit moderation and role changes' (
+        $staffCapabilities.Data.role -eq 'Staff' -and
+        $staffCapabilities.Data.capabilities.canViewDashboard -eq $true -and
+        $staffCapabilities.Data.capabilities.canReviewModeration -eq $false -and
+        $staffCapabilities.Data.capabilities.canManageRoles -eq $false)
     Verify-Status 'Staff cannot list users' (Send-Http 'GET' '/api/v1/admin/users' $null $member) 403
     Verify-Status 'Staff cannot view audits' (Send-Http 'GET' '/api/v1/admin/audit' $null $member) 403
     Verify-Status 'Staff cannot view moderation queue' (Send-Http 'GET' '/api/v1/admin/moderation' $null $member) 403
@@ -148,6 +163,12 @@ try {
 
     Verify-Status 'Root grants Moderator' (Send-Http 'PUT' ('/api/v1/admin/users/'+$memberId+'/role') @{role='Moderator'} $root) 200
     Verify-Status 'Moderator may list users' (Send-Http 'GET' '/api/v1/admin/users' $null $member) 200
+    $modCapabilities=Send-Http 'GET' '/api/v1/admin/me' $null $member
+    Verify-Status 'Moderator panel capability profile' $modCapabilities 200
+    Assert-Check 'Moderator UI may review but not restore items' (
+        $modCapabilities.Data.role -eq 'Moderator' -and
+        $modCapabilities.Data.capabilities.canReviewModeration -eq $true -and
+        $modCapabilities.Data.capabilities.canRestoreReports -eq $false)
     Verify-Status 'Moderator cannot view audits' (Send-Http 'GET' '/api/v1/admin/audit' $null $member) 403
 
     Write-Host '5. Test safe moderation workflow (three independent accounts)' -ForegroundColor Cyan
@@ -232,6 +253,14 @@ try {
     } $reviewer
     Verify-Status 'Independent moderator hides escalated report' $hide 200
     Assert-Check 'Hidden flag is stored' ($hide.Data.isHidden -eq $true)
+    $hiddenAdminList=Send-Http 'GET' '/api/v1/admin/reports?isHidden=true' $null $reviewer
+    Verify-Status 'Moderator filters hidden reports' $hiddenAdminList 200
+    Assert-Check 'Hidden filter includes moderated item' (
+        @($hiddenAdminList.Data | Where-Object { $_.id -eq $rootReportId }).Count -eq 1)
+    $activeAdminList=Send-Http 'GET' '/api/v1/admin/reports?isHidden=false' $null $reviewer
+    Verify-Status 'Moderator filters visible reports' $activeAdminList 200
+    Assert-Check 'Visible filter excludes hidden item' (
+        @($activeAdminList.Data | Where-Object { $_.id -eq $rootReportId }).Count -eq 0)
     Verify-Status 'Repeated hide action rejected' (Send-Http 'PUT' $visibilityEndpoint @{
         hidden=$true; moderationCaseId=$caseId; reason='Repeated visibility transition is invalid'
     } $reviewer) 409
@@ -274,6 +303,10 @@ try {
     } $reviewer
     Verify-Status 'Administrator restores report with reason' $unhide 200
     Assert-Check 'Visibility restored' ($unhide.Data.isHidden -eq $false)
+    $visibleAdminList=Send-Http 'GET' '/api/v1/admin/reports?isHidden=false' $null $reviewer
+    Verify-Status 'Visible admin list updates after restoration' $visibleAdminList 200
+    Assert-Check 'Restored item is listed as visible' (
+        @($visibleAdminList.Data | Where-Object { $_.id -eq $rootReportId }).Count -eq 1)
     $visible=Send-Http 'GET' ('/api/v1/reports/'+$rootReportId) $null $root
     Verify-Status 'Owner can still access restored report' $visible 200
     Assert-Check 'Original report status preserved after restoration' (
@@ -315,12 +348,19 @@ try {
     Verify-Status 'Root grants Administrator' (Send-Http 'PUT' ('/api/v1/admin/users/'+$memberId+'/role') @{role='Administrator'} $root) 200
     $audit=Send-Http 'GET' '/api/v1/admin/audit' $null $member
     Verify-Status 'Administrator reads audits' $audit 200
+    $adminCapabilities=Send-Http 'GET' '/api/v1/admin/me' $null $member
+    Verify-Status 'Delegated Administrator capability profile' $adminCapabilities 200
+    Assert-Check 'Delegated admin may restore but cannot delegate roles' (
+        $adminCapabilities.Data.role -eq 'Administrator' -and
+        $adminCapabilities.Data.capabilities.canRestoreReports -eq $true -and
+        $adminCapabilities.Data.capabilities.canManageRoles -eq $false)
     Assert-Check 'Three role changes recorded' (@($audit.Data).Count -ge 3)
     Verify-Status 'Stored Admin cannot grant roles without bootstrap' (Send-Http 'PUT' ('/api/v1/admin/users/'+$rootId+'/role') @{role='User'} $member) 403
     Verify-Status 'Invalid role rejected' (Send-Http 'PUT' ('/api/v1/admin/users/'+$memberId+'/role') @{role=999} $root) 400
 
     Verify-Status 'Root revokes role' (Send-Http 'PUT' ('/api/v1/admin/users/'+$memberId+'/role') @{role='User'} $root) 200
     Verify-Status 'Existing JWT loses access immediately' (Send-Http 'GET' '/api/v1/admin/summary' $null $member) 403
+    Verify-Status 'Revoked account also loses admin capability profile' (Send-Http 'GET' '/api/v1/admin/me' $null $member) 403
     Verify-Status 'Root still reads audits' (Send-Http 'GET' '/api/v1/admin/audit' $null $root) 200
 
     Write-Host ('SUCCESS: '+$script:count+' role, audit, moderation and visibility checks passed.') -ForegroundColor Green
