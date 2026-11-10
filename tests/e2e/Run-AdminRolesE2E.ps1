@@ -142,6 +142,9 @@ try {
     Verify-Status 'Staff sees summary without renewing JWT' (Send-Http 'GET' '/api/v1/admin/summary' $null $member) 200
     Verify-Status 'Staff cannot list users' (Send-Http 'GET' '/api/v1/admin/users' $null $member) 403
     Verify-Status 'Staff cannot view audits' (Send-Http 'GET' '/api/v1/admin/audit' $null $member) 403
+    Verify-Status 'Staff cannot view moderation queue' (Send-Http 'GET' '/api/v1/admin/moderation' $null $member) 403
+    Verify-Status 'Anonymous cannot access moderation queue' (Send-Http 'GET' '/api/v1/admin/moderation') 401
+    Verify-Status 'Anonymous cannot flag reports' (Send-Http 'POST' '/api/v1/moderation/flags' @{targetType='Report';targetId=[Guid]::NewGuid();reason='Other';note='Unauthorized fixture'}) 401
 
     Verify-Status 'Root grants Moderator' (Send-Http 'PUT' ('/api/v1/admin/users/'+$memberId+'/role') @{role='Moderator'} $root) 200
     Verify-Status 'Moderator may list users' (Send-Http 'GET' '/api/v1/admin/users' $null $member) 200
