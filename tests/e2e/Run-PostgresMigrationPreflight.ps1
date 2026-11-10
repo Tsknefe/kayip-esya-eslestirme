@@ -60,8 +60,8 @@ if (-not $jsonMatch.Success) {
 }
 try {
     # Windows PowerShell 5.1 may emit a JSON array as ONE pipeline
-    # object. Do not pipe ConvertFrom-Json into @(...): that can wrap
-    # the entire migration array as one item and join all IDs.
+    # object. Keep the parsed array in a variable and enumerate its
+    # elements explicitly, without piping through ConvertFrom-Json.
     $migrationRows = ConvertFrom-Json -InputObject $jsonMatch.Value
 }
 catch {
@@ -70,69 +70,8 @@ catch {
 $found = @()
 foreach ($migration in $migrationRows) {
     $id = [string]$migration.id
-    if ($id -cnotmatch '^[0-9]{14}_[A-Za-z][A-Za-z0-9_]*
-$expected = @(
-    '20261109110301_PostgresInitial',
-    '20261110143000_PostgresAdminRolesAndAudit',
-    '20261110171500_PostgresModerationCases',
-    '20261110180000_PostgresReportVisibility'
-)
-Write-Host 'Migration IDs returned by EF Core JSON:' -ForegroundColor Cyan
-foreach ($id in $found) {
-    Write-Host ('  ' + $id)
-}
-Check 'Exactly four migration IDs were discovered' ($ids.Count -eq $expected.Count)
-for ($i=0; $i -lt $expected.Count; $i++) {
-    $sameId = [string]::Equals(
-        [string]$ids[$i], [string]$expected[$i],
-        [StringComparison]::Ordinal)
-    if (-not $sameId) {
-        Write-Host ('Expected: ' + $expected[$i]) -ForegroundColor Yellow
-        Write-Host ('Actual:   ' + $ids[$i]) -ForegroundColor Yellow
-        Write-Host 'Raw EF JSON output:' -ForegroundColor Yellow
-        Write-Host $rawListing
-    }
-    Check ('Migration ' + ($i+1) + ': ' + $expected[$i]) $sameId
-}
-
-Write-Host '4. Compare code model against the final migration snapshot' -ForegroundColor Cyan
-$changes = & dotnet ef migrations has-pending-model-changes @base 2>&1
-if ($LASTEXITCODE -ne 0) {
-    throw ('EF model differs from PostgreSQL migration snapshot or the check failed: ' +
-        ($changes | Out-String))
-}
-Check 'No pending model changes detected' $true
-
-New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
-$sqlPath = Join-Path $OutputDirectory 'postgres-schema-idempotent-REVIEW-ONLY.sql'
-Write-Host '5. Generate idempotent SQL for offline inspection only' -ForegroundColor Cyan
-$generated = & dotnet ef migrations script 0 @base --idempotent --output $sqlPath 2>&1
-if ($LASTEXITCODE -ne 0) {
-    throw ('EF migration SQL generation failed: ' + ($generated | Out-String))
-}
-Check 'SQL file generated' (Test-Path -LiteralPath $sqlPath)
-$sql = [IO.File]::ReadAllText($sqlPath)
-Check 'SQL is not empty and records migration history' (
-    $sql.Length -gt 1000 -and $sql.Contains('__EFMigrationsHistory'))
-Check 'SQL contains expected report-visibility field' ($sql.Contains('IsHidden'))
-Check 'SQL contains new moderation audit table' ($sql.Contains('ReportVisibilityAudits'))
-
-# This project's expected upgrades are additive. Flag potentially destructive
-# SQL for human review, including statements from any new migration.
-$destructive = [regex]::Match(
-    $sql,
-    '(?im)^\s*(DROP\s+(?:TABLE|COLUMN|SCHEMA)|TRUNCATE\s+|DELETE\s+FROM\s+|ALTER\s+TABLE\b[^\r\n;]*\bDROP\s+)'
-)
-Check 'No direct DROP/TRUNCATE/DELETE statements detected' (-not $destructive.Success)
-
-Write-Host ''
-Write-Host 'POSTGRES OFFLINE PRE-FLIGHT PASSED.' -ForegroundColor Green
-Write-Host ('SQL for manual review (NOT executed): ' + $sqlPath)
-Write-Host ('Migration count: ' + $ids.Count)
-Write-Host 'No PostgreSQL, Docker, Redis, RabbitMQ or user data was changed.' -ForegroundColor Green
-Write-Host 'Next: isolate PostgreSQL in a new disposable container and test migration execution.' -ForegroundColor Cyan
-) {
-        throw ('Unexpected migration JSON entry, expected exactly one ID: ' +
+    if ($id -cnotmatch '^[0-9]{14}_[A-Za-z][A-Za-z0-9_]*$') {
+        throw ('Unexpected migration JSON entry: ' +
             ($migration | ConvertTo-Json -Compress -Depth 4))
     }
     $found += $id
