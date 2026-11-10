@@ -192,7 +192,30 @@ if (app.Environment.IsDevelopment())
         if (!pg.Database.GetMigrations().Any())
             throw new InvalidOperationException(
                 "PostgreSQL migrations are missing. Create the initial PostgreSQL migration first.");
-        await pg.Database.MigrateAsync();
+
+        // Safety gate: never alter an existing PostgreSQL schema just by
+        // starting the development API. A deliberate, reviewed migration step
+        // must be performed before normal startup.
+        bool explicitlyApply = app.Configuration.GetValue<bool>(
+            "Database:ApplyPostgresMigrationsOnStartup");
+        if (explicitlyApply)
+        {
+            if (!app.Environment.IsDevelopment())
+                throw new InvalidOperationException(
+                    "PostgreSQL startup migrations are restricted to Development.");
+            await pg.Database.MigrateAsync();
+        }
+        else
+        {
+            var pending = (await pg.Database.GetPendingMigrationsAsync()).ToArray();
+            if (pending.Length > 0)
+                throw new InvalidOperationException(
+                    "PostgreSQL schema has pending migrations: " +
+                    string.Join(", ", pending) +
+                    ". No changes were applied. Back up, review generated SQL, " +
+                    "and migrate explicitly before starting the API. " +
+                    "ApplyPostgresMigrationsOnStartup is disabled by default.");
+        }
     }
     else
     {
