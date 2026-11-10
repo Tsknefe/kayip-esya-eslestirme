@@ -338,6 +338,25 @@ Demo tarayıcıda `http://127.0.0.1:5173` üzerinde açılır; PowerShell'de
 örnek verileri silmek için başlatıcı PowerShell'de ENTER'a bas.
 [Güvenli demo ve kabul adımları](apps/admin-panel/README.md).
 
+## Yönetim paneli dayanıklılık ve tarayıcı testleri (Adım 28.7)
+
+Bağımsız admin panelinde hızlı sayfa geçişlerinde eski API yanıtları
+iptal edilir; yetkisi geri alınan kullanıcı oturumu kapatılır.
+Klavyeyle ana içeriğe geçiş, odak görünürlüğü, responsive menü
+durumu ve erişilebilir tablo başlıkları iyileştirilmiştir.
+
+Gerçek Chrome üzerinde çalışan, ancak gerçek API veya veritabanı
+kullanmayan 10 senaryolu izole test paketi eklenmiştir:
+
+```powershell
+python -m pip install playwright
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\browser\Run-AdminBrowserE2E.ps1 -RepoRoot (Get-Location).Path
+```
+
+Tarayıcı testleri mevcut demo açıkken de çalıştırılabilir ve
+PostgreSQL'e dokunmaz. Testlerin yerel Windows/Chrome sonucu henüz
+doğrulanmadı. [Detaylı yönergeler](apps/admin-panel/README.md).
+
 ## Proje sınırları
 
 **Henüz pilot veya canlı kullanım için hazır değildir.**
