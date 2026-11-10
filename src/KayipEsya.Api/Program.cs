@@ -184,4 +184,5 @@ app.MapOwnershipClaimEndpoints();
 app.MapSearchEndpoints();
 app.MapPhotoEndpoints();
 app.MapAssistantEndpoints();
+app.MapAdminEndpoints();
 app.Run();
