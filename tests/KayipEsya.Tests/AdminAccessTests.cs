@@ -1,0 +1,72 @@
+using System.Security.Claims;
+using KayipEsya.Api.Services;
+using Microsoft.Extensions.Configuration;
+using Xunit;
+
+namespace KayipEsya.Tests;
+
+public sealed class AdminAccessTests
+{
+    private static IConfiguration Config(params (string Key, string Value)[] entries)
+    {
+        var data = entries.ToDictionary(e => e.Key, e => (string?)e.Value);
+        return new ConfigurationBuilder().AddInMemoryCollection(data).Build();
+    }
+
+    private static ClaimsPrincipal Principal(Guid userId, bool authenticated = true)
+    {
+        var identity = new ClaimsIdentity(
+            new[] { new Claim("sub", userId.ToString()) },
+            authenticated ? "Bearer" : null);
+        return new ClaimsPrincipal(identity);
+    }
+
+    [Fact]
+    public void NoAllowlistMeansNoAdminAccount()
+    {
+        var id = Guid.NewGuid();
+        Assert.False(AdminAccess.IsConfiguredAdmin(id, Config()));
+        Assert.False(AdminAccess.IsConfiguredAdmin(Principal(id), Config()));
+    }
+
+    [Fact]
+    public void IndexedAllowlistGrantsOnlyExplicitUserId()
+    {
+        var admin = Guid.NewGuid();
+        var stranger = Guid.NewGuid();
+        var config = Config(("Admin:UserIds:0", admin.ToString()));
+
+        Assert.True(AdminAccess.IsConfiguredAdmin(Principal(admin), config));
+        Assert.False(AdminAccess.IsConfiguredAdmin(Principal(stranger), config));
+    }
+
+    [Fact]
+    public void UnauthenticatedPrincipalCannotGainConfiguredPrivileges()
+    {
+        var id = Guid.NewGuid();
+        var config = Config(("Admin:UserIds:0", id.ToString()));
+        Assert.False(AdminAccess.IsConfiguredAdmin(Principal(id, authenticated: false), config));
+    }
+
+    [Fact]
+    public void MalformedAndWildcardValuesNeverGrantAccess()
+    {
+        var id = Guid.NewGuid();
+        var config = Config(("Admin:UserIds", "*;not-a-guid;admin"));
+        Assert.False(AdminAccess.IsConfiguredAdmin(Principal(id), config));
+        Assert.False(AdminAccess.IsConfiguredAdmin(Guid.Empty, config));
+    }
+
+    [Fact]
+    public void SemicolonSeparatedAllowlistSupportsMultipleExplicitAdmins()
+    {
+        var admin1 = Guid.NewGuid();
+        var admin2 = Guid.NewGuid();
+        var other = Guid.NewGuid();
+        var config = Config(("Admin:UserIds", admin1 + ";" + admin2));
+
+        Assert.True(AdminAccess.IsConfiguredAdmin(Principal(admin1), config));
+        Assert.True(AdminAccess.IsConfiguredAdmin(Principal(admin2), config));
+        Assert.False(AdminAccess.IsConfiguredAdmin(Principal(other), config));
+    }
+}
