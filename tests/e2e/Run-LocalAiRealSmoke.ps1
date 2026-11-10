@@ -171,8 +171,14 @@ try {
     Check 'Temporary report created' (-not [string]::IsNullOrWhiteSpace($reportId))
     $file = Join-Path $script:temp 'headphones.png'
     Make-Image $file
-    $uploaded = Upload ('/api/v1/reports/' + $reportId + '/photo/') $token $file
+    $uploaded = Upload ('/api/v1/reports/' + $reportId + '/photo/?autoRecognize=true') $token $file
     Check 'Synthetic photo upload succeeded' ($uploaded.StatusCode -eq 201)
+    $autoResponse = ConvertFrom-Json -InputObject $uploaded.Content
+    Check 'Auto recognition returned a learned-model suggestion' (
+        $autoResponse.aiStatus -eq 'ready' -and
+        $autoResponse.aiSuggestion.method -eq 'ollama_vision_model_v1')
+    Check 'Auto-filled fields require user review' ($autoResponse.aiSuggestion.requiresReview -eq $true)
+
 
     $vision = Api 'POST' ('/api/v1/reports/' + $reportId + '/photo/recognize') $null $token
     Check 'Actual Gemma vision model returned suggestion' (
