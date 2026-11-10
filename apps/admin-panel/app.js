@@ -12,7 +12,9 @@
     offset: 0,
     limit: 20,
     filters: {},
-    dialogAction: null
+    dialogAction: null,
+    viewLoadSerial: 0,
+    viewAbort: null
   };
   const titles = {
     overview: ["KONTROL MERKEZİ", "Genel bakış", "Kayıp eşya kayıtları ve teslim süreçlerinin özeti"],
@@ -80,9 +82,11 @@
         body: body === undefined ? undefined : JSON.stringify(body),
         credentials: "omit",
         cache: "no-store",
-        referrerPolicy: "no-referrer"
+        referrerPolicy: "no-referrer",
+        signal: authorized && method === "GET" ? state.viewAbort?.signal : undefined
       });
-    } catch {
+    } catch (error) {
+      if (error?.name === "AbortError") throw error;
       throw new Error("API'ye bağlanılamadı. Backend adresini ve CORS ayarını kontrol edin.");
     }
     if (!response.ok) {
@@ -121,6 +125,9 @@
     if (!ability(capabilitiesByView[state.view])) state.view = "overview";
   }
   function resetSession() {
+    state.viewLoadSerial++;
+    state.viewAbort?.abort();
+    state.viewAbort = null;
     state.token = null;
     state.session = null;
     state.view = "overview";
@@ -166,13 +173,21 @@
     state.offset = 0;
     state.filters = {};
     $("menu").querySelectorAll("[data-view]").forEach((button) => {
-      button.classList.toggle("active", button.dataset.view === view);
+      const active = button.dataset.view === view;
+      button.classList.toggle("active", active);
+      if (active) button.setAttribute("aria-current", "page");
+      else button.removeAttribute("aria-current");
     });
     document.querySelector(".sidebar").classList.remove("open");
+    $("menu-toggle").setAttribute("aria-expanded", "false");
     loadView();
   }
   async function loadView() {
     if (!state.session) return;
+    const serial = ++state.viewLoadSerial;
+    state.viewAbort?.abort();
+    state.viewAbort = new AbortController();
+    $("view-content").setAttribute("aria-busy", "true");
     const [eyebrow, title, desc] = titles[state.view];
     $("section-eyebrow").textContent = eyebrow;
     $("section-title").textContent = title;
@@ -201,6 +216,7 @@
       if (currentView === "users") await showUsers();
       if (currentView === "audit") await showAudit();
     } catch (error) {
+      if (serial !== state.viewLoadSerial || error?.name === "AbortError") return;
       if (error.status === 401 || (error.status === 403 && currentView === "overview")) {
         resetSession();
         $("login-error").textContent = error.message;
@@ -208,6 +224,9 @@
       }
       clear($("view-content")).append(make("div", "empty", "Veriler yüklenemedi."));
       toast(error.message || "Bilinmeyen hata.", true);
+    } finally {
+      if (serial === state.viewLoadSerial)
+        $("view-content").setAttribute("aria-busy", "false");
     }
   }
   function badge(text) {
@@ -279,9 +298,14 @@
     } else {
       const wrap = make("div", "table-wrap");
       const table = make("table");
+      table.setAttribute("aria-label", heading);
       const thead = make("thead");
       const heads = make("tr");
-      for (const column of cols) put(heads, make("th", "", column.label));
+      for (const column of cols) {
+        const th = make("th", "", column.label);
+        th.scope = "col";
+        put(heads, th);
+      }
       thead.append(heads);
       const tbody = make("tbody");
       for (const row of rows) {
@@ -596,7 +620,14 @@
   $("logout").addEventListener("click", resetSession);
   $("refresh").addEventListener("click", loadView);
   $("menu-toggle").addEventListener("click", () => {
-    document.querySelector(".sidebar").classList.toggle("open");
+    const open = document.querySelector(".sidebar").classList.toggle("open");
+    $("menu-toggle").setAttribute("aria-expanded", String(open));
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !($("action-dialog").open)) {
+      document.querySelector(".sidebar").classList.remove("open");
+      $("menu-toggle").setAttribute("aria-expanded", "false");
+    }
   });
   document.querySelectorAll("[data-view]").forEach((button) => {
     button.addEventListener("click", () => setView(button.dataset.view));
