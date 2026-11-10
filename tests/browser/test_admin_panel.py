@@ -1,0 +1,498 @@
+"""Real Chrome UI tests with a deterministic in-process mock admin API.
+
+No PostgreSQL, SQLite, real JWTs, external network, Docker or photo access.
+Requires Python package 'playwright' and locally installed Google Chrome.
+Run: python -m unittest discover -s tests/browser -p "test_*.py" -v
+"""
+from __future__ import annotations
+
+import json
+import threading
+import time
+import unittest
+from datetime import datetime, timezone
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+try:
+    from playwright.sync_api import sync_playwright, expect
+except ImportError as exc:
+    raise RuntimeError(
+        "Playwright is not installed. Run: python -m pip install playwright"
+    ) from exc
+
+
+UI_DIR = Path(__file__).resolve().parents[2] / "apps" / "admin-panel"
+DATE = "2026-11-10T18:00:00Z"
+
+
+def guid(value: int) -> str:
+    return f"00000000-0000-0000-0000-{value:012d}"
+
+
+class FakeState:
+    def __init__(self) -> None:
+        self.lock = threading.RLock()
+        self.accounts = {
+            "admin@test.invalid": dict(id=guid(1), displayName="Demo Admin", role="User", bootstrap=True),
+            "moderator@test.invalid": dict(id=guid(2), displayName="Bulan Kullanıcı", role="Moderator", bootstrap=False),
+            "staff@test.invalid": dict(id=guid(3), displayName="Kaybeden Kullanıcı", role="Staff", bootstrap=False),
+            "visitor@test.invalid": dict(id=guid(4), displayName="Normal Kullanıcı", role="User", bootstrap=False),
+        }
+        self.tokens = {f"test-token-{idx}": email for idx, email in enumerate(self.accounts)}
+        self.reports = [
+            dict(id=guid(21), ownerId=guid(3), reportType="Lost", status="Active",
+                 category="Kulaklık", title="Siyah kablosuz kulaklık",
+                 locationText="Kütüphane", isHidden=False, createdAtUtc=DATE),
+            dict(id=guid(22), ownerId=guid(2), reportType="Found", status="Active",
+                 category="Kulaklık", title="Bulunan siyah kulaklık",
+                 locationText="Kütüphane", isHidden=False, createdAtUtc=DATE),
+        ]
+        self.claims = [
+            dict(id=guid(30), lostReportId=guid(21), foundReportId=guid(22),
+                 requesterId=guid(3), status="Pending", createdAtUtc=DATE,
+                 reviewedAtUtc=None, deliveredAtUtc=None)
+        ]
+        self.moderation = [
+            dict(id=guid(41), reporterId=guid(2), targetType="Report",
+                 targetId=guid(21), reason="IncorrectInformation",
+                 note="Örnek ilanın bilgileri incelenmelidir.",
+                 status="Pending", createdAtUtc=DATE, reviewedAtUtc=None,
+                 reviewerId=None, reviewNote=None)
+        ]
+        self.role_audit = []
+        self.visibility_audit = []
+        self.summary_requested = threading.Event()
+        self.delay_summary_seconds = 0.0
+
+    def account_for(self, authorization: str) -> dict | None:
+        if not authorization.startswith("Bearer "):
+            return None
+        email = self.tokens.get(authorization[7:])
+        return self.accounts.get(email) if email else None
+
+    @staticmethod
+    def capabilities(role: str, bootstrap: bool) -> dict:
+        hierarchy = {"User": 0, "Staff": 1, "Moderator": 2, "Administrator": 3}
+        rank = 3 if bootstrap else hierarchy[role]
+        return dict(
+            canViewDashboard=rank >= 1,
+            canViewReports=rank >= 1,
+            canViewClaims=rank >= 1,
+            canViewUsers=rank >= 2,
+            canReviewModeration=rank >= 2,
+            canHideReports=rank >= 2,
+            canRestoreReports=rank >= 3,
+            canViewAudit=rank >= 3,
+            canManageRoles=bootstrap,
+        )
+
+    def summary(self) -> dict:
+        return dict(
+            users=len(self.accounts),
+            activeLost=sum(r["reportType"] == "Lost" and r["status"] == "Active"
+                           and not r["isHidden"] for r in self.reports),
+            activeFound=sum(r["reportType"] == "Found" and r["status"] == "Active"
+                            and not r["isHidden"] for r in self.reports),
+            resolvedReports=sum(r["status"] == "Resolved" for r in self.reports),
+            hiddenReports=sum(r["isHidden"] for r in self.reports),
+            pendingClaims=sum(c["status"] == "Pending" for c in self.claims),
+            approvedClaims=sum(c["status"] == "Approved" for c in self.claims),
+            deliveredClaims=sum(c["status"] == "Delivered" for c in self.claims),
+        )
+
+
+class Handler(SimpleHTTPRequestHandler):
+    server: ThreadingHTTPServer
+
+    def log_message(self, *_args) -> None:
+        pass
+
+    def send_json(self, status: int, value: object) -> None:
+        data = json.dumps(value, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        try:
+            self.wfile.write(data)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def read_body(self) -> dict:
+        size = int(self.headers.get("Content-Length", "0"))
+        if size > 8192:
+            return {}
+        try:
+            return json.loads(self.rfile.read(size).decode("utf-8")) if size else {}
+        except (ValueError, UnicodeError):
+            return {}
+
+    def do_POST(self) -> None:
+        if urlsplit(self.path).path != "/api/v1/auth/token":
+            self.send_json(404, {"message": "Not found"})
+            return
+        body = self.read_body()
+        email = body.get("email", "")
+        if email not in self.server.state.accounts or body.get("password") != "test-password":
+            self.send_json(401, {"message": "Invalid credentials"})
+            return
+        token = next(token for token, user in self.server.state.tokens.items() if user == email)
+        self.send_json(200, {"accessToken": token})
+
+    def do_GET(self) -> None:
+        parts = urlsplit(self.path)
+        if not parts.path.startswith("/api/"):
+            return super().do_GET()
+        state = self.server.state
+        account = state.account_for(self.headers.get("Authorization", ""))
+        if account is None:
+            return self.send_json(401, {})
+        if not account["bootstrap"] and account["role"] == "User":
+            return self.send_json(403, {})
+        params = {key: values[0] for key, values in parse_qs(parts.query).items()}
+        path = parts.path
+        with state.lock:
+            if path == "/api/v1/admin/me":
+                return self.send_json(200, {
+                    **account, "bootstrapAdministrator": account["bootstrap"],
+                    "capabilities": state.capabilities(account["role"], account["bootstrap"])
+                })
+            if path == "/api/v1/admin/summary":
+                state.summary_requested.set()
+                if state.delay_summary_seconds:
+                    # Sleep outside the state lock: other requests must complete.
+                    delay = state.delay_summary_seconds
+                    state.lock.release()
+                    try:
+                        time.sleep(delay)
+                    finally:
+                        state.lock.acquire()
+                return self.send_json(200, state.summary())
+            if path == "/api/v1/admin/reports":
+                records = state.reports
+                for key in ("status", "reportType"):
+                    if params.get(key):
+                        records = [r for r in records if r[key] == params[key]]
+                if params.get("isHidden") in ("true", "false"):
+                    hidden = params["isHidden"] == "true"
+                    records = [r for r in records if r["isHidden"] == hidden]
+                return self.send_json(200, self.page(records, params))
+            if path == "/api/v1/admin/claims":
+                records = state.claims
+                if params.get("status"):
+                    records = [r for r in records if r["status"] == params["status"]]
+                return self.send_json(200, self.page(records, params))
+            if path == "/api/v1/admin/users":
+                if not state.capabilities(account["role"], account["bootstrap"])["canViewUsers"]:
+                    return self.send_json(403, {})
+                users = [
+                    dict(id=a["id"], displayName=a["displayName"],
+                         role=a["role"], createdAtUtc=DATE)
+                    for a in state.accounts.values()
+                ]
+                return self.send_json(200, self.page(users, params))
+            if path == "/api/v1/admin/moderation":
+                if not state.capabilities(account["role"], account["bootstrap"])["canReviewModeration"]:
+                    return self.send_json(403, {})
+                records = state.moderation
+                if params.get("status"):
+                    records = [c for c in records if c["status"] == params["status"]]
+                fields = ["id", "reporterId", "targetType", "targetId", "reason",
+                          "status", "createdAtUtc", "reviewedAtUtc"]
+                return self.send_json(200, [
+                    {key: row[key] for key in fields}
+                    for row in self.page(records, params)
+                ])
+            if path.startswith("/api/v1/admin/moderation/"):
+                if not state.capabilities(account["role"], account["bootstrap"])["canReviewModeration"]:
+                    return self.send_json(403, {})
+                case_id = path.rsplit("/", 1)[-1]
+                row = next((c for c in state.moderation if c["id"] == case_id), None)
+                return self.send_json(200 if row else 404, row or {})
+            if path in ("/api/v1/admin/audit", "/api/v1/admin/visibility-audit"):
+                if not state.capabilities(account["role"], account["bootstrap"])["canViewAudit"]:
+                    return self.send_json(403, {})
+                records = state.role_audit if path.endswith("/audit") else state.visibility_audit
+                return self.send_json(200, self.page(records, params))
+            return self.send_json(404, {})
+
+    @staticmethod
+    def page(records: list, params: dict) -> list:
+        offset = int(params.get("offset", "0"))
+        limit = int(params.get("limit", "20"))
+        return records[offset:offset + limit]
+
+    def do_PUT(self) -> None:
+        path = urlsplit(self.path).path
+        if not path.startswith("/api/v1/admin/"):
+            return self.send_json(404, {})
+        state = self.server.state
+        account = state.account_for(self.headers.get("Authorization", ""))
+        if account is None:
+            return self.send_json(401, {})
+        if account["role"] == "User" and not account["bootstrap"]:
+            return self.send_json(403, {})
+        body = self.read_body()
+        with state.lock:
+            if path.endswith("/role"):
+                if not account["bootstrap"]:
+                    return self.send_json(403, {})
+                target_id = path.split("/")[-2]
+                user = next((a for a in state.accounts.values() if a["id"] == target_id), None)
+                if not user:
+                    return self.send_json(404, {})
+                requested = body.get("role")
+                if requested not in ("User", "Staff", "Moderator", "Administrator"):
+                    return self.send_json(400, {})
+                changed = requested != user["role"]
+                if changed:
+                    state.role_audit.insert(0, dict(
+                        id=guid(200 + len(state.role_audit)),
+                        actorId=account["id"], targetUserId=target_id,
+                        action="user_role_changed", oldRole=user["role"], newRole=requested,
+                        occurredAtUtc=DATE,
+                    ))
+                    user["role"] = requested
+                return self.send_json(200, {"id": target_id, "role": requested, "changed": changed})
+            if path.endswith("/decision"):
+                if not state.capabilities(account["role"], account["bootstrap"])["canReviewModeration"]:
+                    return self.send_json(403, {})
+                case_id = path.split("/")[-2]
+                case = next((c for c in state.moderation if c["id"] == case_id), None)
+                if not case:
+                    return self.send_json(404, {})
+                if case["reporterId"] == account["id"]:
+                    return self.send_json(403, {})
+                if case["status"] != "Pending":
+                    return self.send_json(409, {})
+                status = body.get("status")
+                note = body.get("note", "")
+                if status not in ("Escalated", "Dismissed") or len(note) < 10:
+                    return self.send_json(400, {})
+                case.update(status=status, reviewerId=account["id"],
+                            reviewNote=note, reviewedAtUtc=DATE)
+                return self.send_json(200, {
+                    "id": case_id, "status": status,
+                    "reviewerId": account["id"], "reviewedAtUtc": DATE,
+                    "note": "Decision recorded."
+                })
+            if path.endswith("/visibility"):
+                report_id = path.split("/")[-2]
+                report = next((r for r in state.reports if r["id"] == report_id), None)
+                if not report:
+                    return self.send_json(404, {})
+                if report["ownerId"] == account["id"]:
+                    return self.send_json(403, {})
+                hidden = body.get("hidden")
+                if not isinstance(hidden, bool) or len(body.get("reason", "")) < 10:
+                    return self.send_json(400, {})
+                if not hidden and not state.capabilities(account["role"], account["bootstrap"])["canRestoreReports"]:
+                    return self.send_json(403, {})
+                if report["isHidden"] == hidden:
+                    return self.send_json(409, {})
+                if hidden:
+                    case = next((c for c in state.moderation if
+                                 c["id"] == body.get("moderationCaseId")
+                                 and c["targetId"] == report_id
+                                 and c["status"] == "Escalated"), None)
+                    if not case:
+                        return self.send_json(400, {})
+                state.visibility_audit.insert(0, dict(
+                    id=guid(300 + len(state.visibility_audit)), reportId=report_id,
+                    actorId=account["id"],
+                    moderationCaseId=body.get("moderationCaseId") if hidden else None,
+                    wasHidden=report["isHidden"], isHidden=hidden,
+                    reason=body["reason"], occurredAtUtc=DATE,
+                ))
+                report["isHidden"] = hidden
+                return self.send_json(200, {"reportId": report_id, "isHidden": hidden})
+            return self.send_json(404, {})
+
+
+class BrowserTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        if not UI_DIR.joinpath("index.html").exists():
+            raise RuntimeError("Admin panel files missing: " + str(UI_DIR))
+        cls.playwright = sync_playwright().start()
+        try:
+            cls.browser = cls.playwright.chromium.launch(channel="chrome", headless=True)
+        except Exception:
+            cls.playwright.stop()
+            raise
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.browser.close()
+        cls.playwright.stop()
+
+    def setUp(self) -> None:
+        self.data = FakeState()
+        handler = partial(Handler, directory=str(UI_DIR))
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        self.server.state = self.data
+        self.server_thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.server_thread.start()
+        self.base = f"http://127.0.0.1:{self.server.server_port}"
+        self.context = self.browser.new_context()
+        self.page = self.context.new_page()
+        self.page.set_default_timeout(7000)
+        self.errors = []
+        self.page.on("pageerror", lambda error: self.errors.append(str(error)))
+        self.page.goto(self.base)
+
+    def tearDown(self) -> None:
+        self.context.close()
+        self.server.shutdown()
+        self.server.server_close()
+        self.server_thread.join(timeout=2)
+        self.assertEqual(self.errors, [], "Unexpected browser JavaScript exceptions")
+
+    def login(self, email: str) -> None:
+        self.page.get_by_label("Backend API adresi").fill(self.base)
+        self.page.get_by_label("E-posta").fill(email)
+        self.page.get_by_label("Şifre").fill("test-password")
+        self.page.get_by_role("button", name="Giriş yap").click()
+        expect(self.page.get_by_role("heading", name="Genel bakış")).to_be_visible()
+
+    def go(self, name: str) -> None:
+        self.page.get_by_role("button", name=name).click()
+
+    def test_admin_login_persistence_and_keyboard_landmarks(self) -> None:
+        self.login("admin@test.invalid")
+        expect(self.page.get_by_text("Başlangıç Yöneticisi")).to_be_visible()
+        expect(self.page.locator(".metric")).to_have_count(8)
+        self.go("Eşya ilanları")
+        expect(self.page.get_by_role("table", name="İlan kayıtları")).to_be_visible()
+        self.assertEqual(self.page.locator("th:not([scope='col'])").count(), 0)
+        expect(self.page.get_by_role("button", name="Eşya ilanları")).to_have_attribute(
+            "aria-current", "page"
+        )
+        self.assertEqual(self.page.evaluate("localStorage.length"), 0)
+        self.assertEqual(self.page.evaluate("sessionStorage.length"), 0)
+        self.page.reload()
+        expect(self.page.get_by_role("heading", name="Yönetim paneli")).to_be_visible()
+        expect(self.page.locator("#app-shell")).to_be_hidden()
+
+    def test_permissions_for_staff_moderator_and_denied_user(self) -> None:
+        self.login("staff@test.invalid")
+        expect(self.page.get_by_text("Staff", exact=True).first).to_be_visible()
+        expect(self.page.get_by_role("button", name="Moderasyon")).to_have_count(0)
+        expect(self.page.get_by_role("button", name="Kullanıcılar")).to_have_count(0)
+        expect(self.page.get_by_role("button", name="Denetim kayıtları")).to_have_count(0)
+        self.page.get_by_role("button", name="Çıkış").click()
+        self.login("moderator@test.invalid")
+        self.go("Kullanıcılar")
+        expect(self.page.get_by_role("table", name="Kullanıcı hesapları")).to_be_visible()
+        expect(self.page.get_by_role("button", name="Rol değiştir")).to_have_count(0)
+        expect(self.page.get_by_role("button", name="Denetim kayıtları")).to_have_count(0)
+        self.page.get_by_role("button", name="Çıkış").click()
+        self.page.get_by_label("Backend API adresi").fill(self.base)
+        self.page.get_by_label("E-posta").fill("visitor@test.invalid")
+        self.page.get_by_label("Şifre").fill("test-password")
+        self.page.get_by_role("button", name="Giriş yap").click()
+        expect(self.page.locator("#login-error")).to_contain_text("yetkiniz")
+        expect(self.page.locator("#app-shell")).to_be_hidden()
+
+    def test_role_change_is_logged(self) -> None:
+        self.login("admin@test.invalid")
+        self.go("Kullanıcılar")
+        target_row = self.page.get_by_role("row").filter(has_text="Kaybeden Kullanıcı")
+        target_row.get_by_role("button", name="Rol değiştir").click()
+        self.page.get_by_label("Yeni rol").select_option("Moderator")
+        self.page.locator("#action-dialog").get_by_role("button", name="Rolü değiştir").click()
+        expect(self.page.get_by_role("row").filter(has_text="Kaybeden Kullanıcı")).to_contain_text(
+            "Moderator"
+        )
+        self.go("Denetim kayıtları")
+        expect(self.page.get_by_role("table", name="Rol değişiklikleri")).to_contain_text("Moderator")
+        self.assertEqual(len(self.data.role_audit), 1)
+
+    def test_moderation_visibility_and_audit_workflow(self) -> None:
+        self.login("admin@test.invalid")
+        self.go("Moderasyon")
+        self.page.get_by_role("button", name="Karar").click()
+        self.page.get_by_label("Karar", exact=True).select_option("Escalated")
+        self.page.get_by_label("Gerekçe").fill(
+            "İlan tutarsız görünüyor ve ek bağımsız inceleme gerektiriyor."
+        )
+        self.page.locator("#action-dialog").get_by_role("button", name="Kararı kaydet").click()
+        self.page.get_by_label("Şikâyet durumu").select_option("Escalated")
+        expect(self.page.get_by_role("table", name="Şikâyet incelemeleri")).to_contain_text(
+            "Escalated"
+        )
+        self.page.get_by_role("button", name="İlanı gizle").click()
+        self.page.get_by_label("Gerekçe").fill(
+            "Bağımsız inceleme nedeniyle ilan geçici olarak gizlenmelidir."
+        )
+        self.page.locator("#action-dialog").get_by_role("button", name="İlanı gizle").click()
+        self.assertTrue(self.data.reports[0]["isHidden"])
+        self.go("Genel bakış")
+        expect(self.page.get_by_text("Gizli ilanlar").locator("..")).to_contain_text("1")
+        self.go("Eşya ilanları")
+        self.page.get_by_label("Görünürlük").select_option("true")
+        self.page.get_by_role("button", name="Geri aç").click()
+        self.page.get_by_label("Gerekçe").fill(
+            "Tekrar yapılan inceleme sonucunda görünürlük geri açılmalıdır."
+        )
+        self.page.locator("#action-dialog").get_by_role("button", name="Geri aç").click()
+        self.assertFalse(self.data.reports[0]["isHidden"])
+        self.go("Denetim kayıtları")
+        expect(self.page.get_by_role("table", name="İlan görünürlük geçmişi")).to_be_visible()
+        self.assertEqual(len(self.data.visibility_audit), 2)
+
+    def test_revoked_role_forces_logout_without_reusing_old_token(self) -> None:
+        self.login("staff@test.invalid")
+        self.data.accounts["staff@test.invalid"]["role"] = "User"
+        self.page.get_by_role("button", name="Yenile").click()
+        expect(self.page.get_by_role("heading", name="Yönetim paneli")).to_be_visible()
+        expect(self.page.locator("#app-shell")).to_be_hidden()
+        expect(self.page.locator("#login-error")).to_contain_text("yetkiniz")
+
+    def test_conflict_error_stays_in_confirmation_dialog(self) -> None:
+        self.login("admin@test.invalid")
+        self.data.moderation[0]["status"] = "Escalated"
+        self.go("Eşya ilanları")
+        self.page.get_by_role("button", name="Gizle").first.click()
+        self.page.get_by_label("Escalated moderasyon dosyası ID").fill(guid(41))
+        self.page.get_by_label("Gerekçe").fill(
+            "Şikâyet incelendi, ilan geçici olarak gizlenmelidir."
+        )
+        # Simulate another administrator having hidden the report already.
+        self.data.reports[0]["isHidden"] = True
+        self.page.locator("#action-dialog").get_by_role("button", name="İlanı gizle").click()
+        expect(self.page.locator("#dialog-error")).to_contain_text("Kayıt")
+        expect(self.page.locator("#action-dialog")).to_be_visible()
+        self.page.keyboard.press("Escape")
+        expect(self.page.locator("#action-dialog")).to_be_hidden()
+
+    def test_stale_dashboard_request_cannot_replace_new_view(self) -> None:
+        self.login("admin@test.invalid")
+        self.data.delay_summary_seconds = 0.8
+        self.data.summary_requested.clear()
+        self.page.get_by_role("button", name="Yenile").click()
+        self.assertTrue(self.data.summary_requested.wait(3), "Expected a pending summary fetch")
+        self.go("Eşya ilanları")
+        expect(self.page.get_by_role("heading", name="Eşya ilanları")).to_be_visible()
+        expect(self.page.get_by_role("table", name="İlan kayıtları")).to_be_visible()
+        self.page.wait_for_timeout(950)
+        expect(self.page.get_by_role("heading", name="Eşya ilanları")).to_be_visible()
+        expect(self.page.get_by_role("table", name="İlan kayıtları")).to_be_visible()
+
+    def test_unsafe_report_title_is_rendered_as_plain_text(self) -> None:
+        self.data.reports[0]["title"] = '<img src=x onerror="window.__unsafe=true">'
+        self.login("admin@test.invalid")
+        self.go("Eşya ilanları")
+        expect(self.page.get_by_role("table", name="İlan kayıtları")).to_contain_text(
+            '<img src=x onerror="window.__unsafe=true">'
+        )
+        self.assertEqual(self.page.locator("table img").count(), 0)
+        self.assertIsNone(self.page.evaluate("window.__unsafe"))
+
+
+if __name__ == "__main__":
+    unittest.main()
