@@ -11,3 +11,10 @@ dialog{width:min(470px,calc(100vw - 24px));border:1px solid #dce4ee;border-radiu
 @media(max-width:1150px){.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.two-columns{grid-template-columns:1fr}.sidebar{width:210px}.app-shell{grid-template-columns:210px minmax(0,1fr)}}
 @media(max-width:800px){.app-shell{display:block}.sidebar{position:fixed;z-index:10;left:-260px;width:250px;transition:left .15s;box-shadow:10px 0 24px #243c5522}.sidebar.open{left:0}.mobile-only{display:block}.topbar{padding:0 18px;height:66px}.topbar-label{display:none}.topbar-right{gap:8px}.account-name{max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.content{padding:26px 18px 45px}.heading-row h1{font-size:26px}.panel-top{padding:18px;align-items:flex-start;flex-direction:column}.toolbar select{max-width:160px}.login-card{padding:29px 24px}}
 @media(max-width:510px){.metrics{grid-template-columns:1fr 1fr;gap:9px}.metric{padding:17px}.metric-value{font-size:26px}.content{padding:23px 12px}.heading-row{padding:0 5px}.heading-row .button{padding:8px 11px}.account-name{display:none}th,td{padding:12px 14px}.details-grid{grid-template-columns:1fr}}
+
+/* Keyboard visibility and accessible navigation */
+.skip-link{position:fixed;z-index:90;top:8px;left:8px;transform:translateY(-170%);background:#fff;color:#184779;border:2px solid #205b9e;border-radius:8px;padding:10px 14px;font-weight:700}
+.skip-link:focus{transform:translateY(0)}
+:focus-visible{outline:3px solid #176cc1;outline-offset:3px}
+.nav-link:focus-visible{outline:3px solid #b5d9ff;outline-offset:2px}
+@media(prefers-reduced-motion:reduce){.sidebar,.button{transition:none!important}}
