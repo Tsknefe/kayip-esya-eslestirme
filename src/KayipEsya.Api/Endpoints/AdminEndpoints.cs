@@ -313,7 +313,7 @@ public static class AdminEndpoints
     }
 
     public sealed record VisibilityChangeRequest(
-        bool Hidden, Guid? ModerationCaseId, string? Reason);
+        bool? Hidden, Guid? ModerationCaseId, string? Reason);
 
     private static async Task<IResult> SetReportVisibilityAsync(
         Guid id, VisibilityChangeRequest request,
@@ -324,13 +324,16 @@ public static class AdminEndpoints
             !await CanAccessAsync(db, config, principal, UserRole.Moderator, ct))
             return Results.Forbid();
 
+        if (request.Hidden is null)
+            return Results.BadRequest(new { message = "Explicit hidden flag required." });
+        bool desired = request.Hidden.Value;
         string reason = request.Reason?.Trim() ?? "";
         if (reason.Length is < 10 or > 500)
             return Results.BadRequest(new
                 { message = "Visibility action requires a 10-500 character reason." });
 
         // Restoring a hidden item requires Administrator privileges.
-        if (!request.Hidden &&
+        if (!desired &&
             !await CanAccessAsync(db, config, principal, UserRole.Administrator, ct))
             return Results.Forbid();
 
@@ -339,12 +342,12 @@ public static class AdminEndpoints
             .FirstOrDefaultAsync(r => r.Id == id, ct);
         if (report is null) return Results.NotFound();
         if (report.OwnerId == actorId) return Results.Forbid();
-        if (report.IsHidden == request.Hidden)
+        if (report.IsHidden == desired)
             return Results.Conflict(new { message = "Visibility already has requested value." });
 
         // Hiding is only possible after independent investigation and escalation.
         // Neither a user report nor an unreviewed complaint is sufficient.
-        if (request.Hidden)
+        if (desired)
         {
             if (request.ModerationCaseId is not Guid caseId)
                 return Results.BadRequest(new { message = "Escalated moderation case required." });
@@ -363,8 +366,8 @@ public static class AdminEndpoints
         // Concurrency guard ensures a second operator cannot replay a stale
         // visibility decision; audit + update are in the same transaction.
         int affected = await db.Reports
-            .Where(r => r.Id == id && r.IsHidden == !request.Hidden)
-            .ExecuteUpdateAsync(x => x.SetProperty(r => r.IsHidden, request.Hidden), ct);
+            .Where(r => r.Id == id && r.IsHidden == !desired)
+            .ExecuteUpdateAsync(x => x.SetProperty(r => r.IsHidden, desired), ct);
         if (affected != 1)
             return Results.Conflict(new { message = "Report visibility changed concurrently." });
 
@@ -372,9 +375,9 @@ public static class AdminEndpoints
         {
             ReportId = id,
             ActorId = actorId,
-            ModerationCaseId = request.Hidden ? request.ModerationCaseId : null,
-            WasHidden = !request.Hidden,
-            IsHidden = request.Hidden,
+            ModerationCaseId = desired ? request.ModerationCaseId : null,
+            WasHidden = !desired,
+            IsHidden = desired,
             Reason = reason
         });
         await db.SaveChangesAsync(ct);
@@ -383,7 +386,7 @@ public static class AdminEndpoints
         // Asynchronous index sync is an optimization; DB visibility filters
         // protect search and matches even if the worker is delayed.
         await events.PublishChangedAsync(id, ct);
-        return Results.Ok(new { reportId = id, isHidden = request.Hidden });
+        return Results.Ok(new { reportId = id, isHidden = desired });
     }
 
     private static async Task<IResult> VisibilityAuditAsync(
