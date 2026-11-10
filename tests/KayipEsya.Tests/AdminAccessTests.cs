@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using KayipEsya.Api.Services;
+using KayipEsya.Api.Models;
 using Microsoft.Extensions.Configuration;
 using Xunit;
 
@@ -69,4 +70,41 @@ public sealed class AdminAccessTests
         Assert.True(AdminAccess.IsConfiguredAdmin(Principal(admin2), config));
         Assert.False(AdminAccess.IsConfiguredAdmin(Principal(other), config));
     }
+    [Fact]
+    public void StoredStaffCanReadDashboardButNotModeration()
+    {
+        var id = Guid.NewGuid();
+        var config = Config();
+        Assert.True(AdminAccess.HasMinimumRole(id, UserRole.Staff, config, UserRole.Staff));
+        Assert.False(AdminAccess.HasMinimumRole(id, UserRole.Staff, config, UserRole.Moderator));
+        Assert.False(AdminAccess.HasMinimumRole(id, UserRole.Staff, config, UserRole.Administrator));
+    }
+
+    [Fact]
+    public void StoredModeratorAndAdministratorGetCorrespondingReadAccess()
+    {
+        var id = Guid.NewGuid();
+        var config = Config();
+        Assert.True(AdminAccess.HasMinimumRole(id, UserRole.Moderator, config, UserRole.Moderator));
+        Assert.False(AdminAccess.HasMinimumRole(id, UserRole.Moderator, config, UserRole.Administrator));
+        Assert.True(AdminAccess.HasMinimumRole(id, UserRole.Administrator, config, UserRole.Administrator));
+    }
+
+    [Fact]
+    public void BootstrapAdminOverridesOrdinaryStoredRoleOnlyForExplicitGuid()
+    {
+        var root = Guid.NewGuid();
+        var config = Config(("Admin:UserIds:0", root.ToString()));
+        Assert.True(AdminAccess.HasMinimumRole(root, UserRole.User, config, UserRole.Administrator));
+        Assert.False(AdminAccess.HasMinimumRole(Guid.NewGuid(), UserRole.User, config, UserRole.Staff));
+    }
+
+    [Fact]
+    public void UndefinedPersistedRoleMustNeverGrantAccess()
+    {
+        var root = Guid.NewGuid();
+        var config = Config(("Admin:UserIds:0", root.ToString()));
+        Assert.False(AdminAccess.HasMinimumRole(root, (UserRole)999, config, UserRole.Staff));
+    }
+
 }
