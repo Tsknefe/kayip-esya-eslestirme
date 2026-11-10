@@ -104,7 +104,7 @@ public static class ReportEndpoints
         var source = await db.Reports.AsNoTracking().FirstOrDefaultAsync(
             r => r.Id == id && r.OwnerId == userId, ct);
         if (source is null) return Results.NotFound();
-        if (source.Status != ReportStatus.Active)
+        if (source.Status != ReportStatus.Active || source.IsHidden)
             return Results.Ok(Array.Empty<HybridMatchResponse>());
 
         var sourceImage = PhotoSimilarity.TryFingerprint(storage.FullPath(source.Id));
@@ -116,7 +116,7 @@ public static class ReportEndpoints
         // Pilot-scale bounded scan; later store image fingerprints in a search index.
         var candidates = await db.Reports.AsNoTracking()
             .Where(r => r.ReportType == opposite &&
-                r.Status == ReportStatus.Active && r.OwnerId != userId)
+                r.Status == ReportStatus.Active && !r.IsHidden && r.OwnerId != userId)
             .OrderByDescending(r => r.CreatedAtUtc)
             .Take(200).ToListAsync(ct);
 
@@ -158,18 +158,29 @@ public static class ReportEndpoints
         var source = await db.Reports.AsNoTracking()
             .FirstOrDefaultAsync(r => r.Id == id && r.OwnerId == userId, ct);
         if (source is null) return Results.NotFound();
-        if (source.Status != ReportStatus.Active) return Results.Ok(Array.Empty<MatchResponse>());
+        if (source.Status != ReportStatus.Active || source.IsHidden) return Results.Ok(Array.Empty<MatchResponse>());
 
         // Scoped by both authenticated owner and source report. TTL limits stale matches.
         // The source ownership/status check above is always performed against the DB.
         string key = $"matches:v1:{userId:N}:{id:N}:{minScore.ToString("R", CultureInfo.InvariantCulture)}:{limit}";
         var cached = await cache.TryGetAsync<List<MatchResponse>>(key, ct);
-        if (cached is not null) return Results.Ok(cached);
+        if (cached is not null)
+        {
+            // A report can be hidden or resolved after the cache entry was made.
+            // The authoritative database is checked before returning any preview.
+            var candidateIds = cached.Select(c => c.Candidate.Id).Distinct().ToArray();
+            var visibleIds = await db.Reports.AsNoTracking()
+                .Where(r => candidateIds.Contains(r.Id) &&
+                    r.Status == ReportStatus.Active && !r.IsHidden && r.OwnerId != userId)
+                .Select(r => r.Id).ToListAsync(ct);
+            var allowed = visibleIds.ToHashSet();
+            return Results.Ok(cached.Where(c => allowed.Contains(c.Candidate.Id)).ToArray());
+        }
 
         var opposite = source.ReportType == ReportType.Lost ? ReportType.Found : ReportType.Lost;
         var candidates = await db.Reports.AsNoTracking()
             .Where(r => r.ReportType == opposite && r.Status == ReportStatus.Active &&
-                r.OwnerId != userId)
+                r.OwnerId != userId && !r.IsHidden)
             .OrderByDescending(r => r.CreatedAtUtc).Take(500).ToListAsync(ct);
         var matches = candidates
             .Where(c => MatchingService.Normalize(c.Category) == MatchingService.Normalize(source.Category))
