@@ -12,6 +12,7 @@ public class AppDbContext : DbContext
 
     public DbSet<AppUser> Users => Set<AppUser>();
     public DbSet<AdminAuditLog> AdminAuditLogs => Set<AdminAuditLog>();
+    public DbSet<ModerationCase> ModerationCases => Set<ModerationCase>();
     public DbSet<ItemReport> Reports => Set<ItemReport>();
     public DbSet<OwnershipClaim> OwnershipClaims
     => Set<OwnershipClaim>();
@@ -36,6 +37,18 @@ public class AppDbContext : DbContext
             e.Property(x => x.NewRole).HasConversion<int>();
             e.HasIndex(x => new { x.TargetUserId, x.OccurredAtUtc });
             e.HasIndex(x => new { x.ActorId, x.OccurredAtUtc });
+        });
+
+        modelBuilder.Entity<ModerationCase>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.Property(x => x.TargetType).HasConversion<int>();
+            e.Property(x => x.Reason).HasConversion<int>();
+            e.Property(x => x.Status).HasConversion<int>();
+            e.Property(x => x.Note).HasMaxLength(500).IsRequired();
+            e.Property(x => x.ReviewNote).HasMaxLength(500);
+            e.HasIndex(x => new { x.ReporterId, x.TargetType, x.TargetId }).IsUnique();
+            e.HasIndex(x => new { x.Status, x.CreatedAtUtc });
         });
 
         modelBuilder.Entity<ItemReport>(e =>
