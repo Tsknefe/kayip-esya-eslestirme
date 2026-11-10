@@ -70,16 +70,16 @@ foreach ($id in $found) {
 }
 Check 'Exactly four migration IDs were discovered' ($ids.Count -eq $expected.Count)
 for ($i=0; $i -lt $expected.Count; $i++) {
-    $matches = [string]::Equals(
+    $sameId = [string]::Equals(
         [string]$ids[$i], [string]$expected[$i],
         [StringComparison]::Ordinal)
-    if (-not $matches) {
+    if (-not $sameId) {
         Write-Host ('Expected: ' + $expected[$i]) -ForegroundColor Yellow
         Write-Host ('Actual:   ' + $ids[$i]) -ForegroundColor Yellow
         Write-Host 'Full raw EF migrations list:' -ForegroundColor Yellow
         $lines | ForEach-Object { Write-Host ('  ' + $_) }
     }
-    Check ('Migration ' + ($i+1) + ': ' + $expected[$i]) $matches
+    Check ('Migration ' + ($i+1) + ': ' + $expected[$i]) $sameId
 }
 
 Write-Host '4. Compare code model against the final migration snapshot' -ForegroundColor Cyan
