@@ -44,19 +44,27 @@ if ($LASTEXITCODE -ne 0) {
 $base = @('--project', $project, '--startup-project', $project,
           '--context', 'PostgresAppDbContext', '--no-build')
 Write-Host '3. Enumerate the PostgreSQL migration chain without connecting' -ForegroundColor Cyan
-$listing = & dotnet ef migrations list @base --no-connect 2>&1
+# Prefer EF Core's machine-readable JSON rather than parsing formatted console
+# text. The first migration name was truncated by terminal-format parsing,
+# even though EF Core printed the complete name in the raw listing.
+$listing = & dotnet ef migrations list @base --no-connect --json --no-color 2>&1
 if ($LASTEXITCODE -ne 0) {
     throw ("Unable to list PostgreSQL migrations offline: " + ($listing | Out-String))
 }
-$lines = @($listing | ForEach-Object { [string]$_ })
-# EF tooling output can include annotations and present migrations in a
-# provider-dependent order. Compare *exact* migration IDs after sorting;
-# never infer that a migration is valid just because there are four rows.
-$found = @($lines | ForEach-Object {
-    if ($_ -match '([0-9]{14}_[A-Za-z][A-Za-z0-9_]*)') {
-        [string]$Matches[1]
-    }
-})
+$rawListing = $listing | Out-String
+# dotnet-ef may wrap JSON with //BEGIN and //END diagnostics, so isolate only
+# the JSON array. Do not parse migration names with regular expressions.
+$jsonMatch = [regex]::Match($rawListing, '(?s)\[\s*\{.*?\}\s*\]')
+if (-not $jsonMatch.Success) {
+    throw ('EF Core did not return a JSON migration list: ' + $rawListing)
+}
+try {
+    $migrationRows = @($jsonMatch.Value | ConvertFrom-Json)
+}
+catch {
+    throw ('EF Core migration JSON could not be parsed: ' + $_.Exception.Message)
+}
+$found = @($migrationRows | ForEach-Object { [string]$_.id })
 $ids = @($found | Sort-Object)
 $expected = @(
     '20261109110301_PostgresInitial',
@@ -64,7 +72,7 @@ $expected = @(
     '20261110171500_PostgresModerationCases',
     '20261110180000_PostgresReportVisibility'
 )
-Write-Host 'Migration IDs returned by EF Core:' -ForegroundColor Cyan
+Write-Host 'Migration IDs returned by EF Core JSON:' -ForegroundColor Cyan
 foreach ($id in $found) {
     Write-Host ('  ' + $id)
 }
@@ -76,8 +84,8 @@ for ($i=0; $i -lt $expected.Count; $i++) {
     if (-not $sameId) {
         Write-Host ('Expected: ' + $expected[$i]) -ForegroundColor Yellow
         Write-Host ('Actual:   ' + $ids[$i]) -ForegroundColor Yellow
-        Write-Host 'Full raw EF migrations list:' -ForegroundColor Yellow
-        $lines | ForEach-Object { Write-Host ('  ' + $_) }
+        Write-Host 'Raw EF JSON output:' -ForegroundColor Yellow
+        Write-Host $rawListing
     }
     Check ('Migration ' + ($i+1) + ': ' + $expected[$i]) $sameId
 }
