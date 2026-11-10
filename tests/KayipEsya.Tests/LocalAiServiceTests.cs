@@ -114,6 +114,41 @@ public sealed class LocalAiServiceTests
     }
 
     [Fact]
+    public async Task LostOwnerCannotBeToldToApproveClaimsOrDeliverItems()
+    {
+        var handler = new FakeHandler(JsonSerializer.Serialize(new
+        {
+            reply = "Kayıp eşya bildirimi açın. Sahiplik talebi geldiğinde onaylayın ve teslimat yapın."
+        }));
+        var service = new LocalAiService(new HttpClient(handler), Settings(true));
+
+        var result = await service.ReplyAsync(
+            "Kulakligimi kutuphanede kaybettim.", 0, CancellationToken.None);
+
+        Assert.False(result.AiUsed);
+        Assert.Equal("lost_report", result.Intent);
+        Assert.DoesNotContain("teslimat yapın", result.Reply, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("eşleşme", result.Reply);
+        Assert.Equal(1, handler.CallCount);
+    }
+
+    [Fact]
+    public async Task FinderMayBeToldToReviewVerifiedOwnershipClaim()
+    {
+        var handler = new FakeHandler(JsonSerializer.Serialize(new
+        {
+            reply = "Bulduğunuz eşyayı kaydedin. Sahiplik talebini doğruladıktan sonra onaylayın ve teslim edin."
+        }));
+        var service = new LocalAiService(new HttpClient(handler), Settings(true));
+
+        var result = await service.ReplyAsync(
+            "Bir kulaklik buldum.", 0, CancellationToken.None);
+
+        Assert.True(result.AiUsed);
+        Assert.Contains("onaylayın", result.Reply);
+    }
+
+    [Fact]
     public async Task BusyModelFailsFastWithoutRunningConcurrentInference()
     {
         var handler = new BlockingHandler();
@@ -122,7 +157,8 @@ public sealed class LocalAiServiceTests
             "Kulakligimi kaybettim.", 0, CancellationToken.None);
         try
         {
-            await handler.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await handler.Started.Task.WaitAsync(TimeSpan.FromSeconds(5),
+                TestContext.Current.CancellationToken);
             var second = await service.ReplyAsync(
                 "Anahtarimi kaybettim.", 0, CancellationToken.None);
 
@@ -134,7 +170,8 @@ public sealed class LocalAiServiceTests
         {
             handler.Release.TrySetResult(true);
         }
-        var firstResponse = await first.WaitAsync(TimeSpan.FromSeconds(5));
+        var firstResponse = await first.WaitAsync(TimeSpan.FromSeconds(5),
+            TestContext.Current.CancellationToken);
         Assert.True(firstResponse.AiUsed);
     }
 
