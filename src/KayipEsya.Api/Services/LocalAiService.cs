@@ -193,6 +193,24 @@ public sealed class LocalAiService(HttpClient http, IConfiguration configuration
             MatchingService.Normalize(term), StringComparison.Ordinal));
     }
 
+
+    private static bool HasWrongClaimRole(string intent, string reply)
+    {
+        if (intent != "lost_report") return false;
+        // A user who lost an item must request verification, not approve
+        // another user's ownership claim or deliver the item.
+        string value = MatchingService.Normalize(reply);
+        string[] wrongInstructions =
+        [
+            "talebi onayla", "talebini onayla",
+            "onaylayin ve teslim", "onayla ve teslim",
+            "teslimat yap", "esya teslim edin", "esya teslim et"
+        ];
+        return wrongInstructions.Any(phrase =>
+            value.Contains(MatchingService.Normalize(phrase),
+                StringComparison.Ordinal));
+    }
+
     public async Task<AiAssistantReply> ReplyAsync(
         string message, int ownReports, CancellationToken ct)
     {
@@ -208,6 +226,12 @@ public sealed class LocalAiService(HttpClient http, IConfiguration configuration
                     content = "Sen üniversite kayıp eşya sistemi için Türkçe, nazik bir rehber asistanısın. " +
                         "Sadece kayıp/bulunan eşya bildirimi, fotoğraf, eşleşme, sahiplik doğrulama ve güvenli teslim konularını yanıtla. " +
                         "Sahiplik doğrulaması olmadan eşya teslimini önerme. " +
+                        "ROLLERİ ASLA KARIŞTIRMA: Eşyasını KAYBEDEN kullanıcı kayıp bildirimi açar; " +
+                        "bir başkasının bulduğu eşyayla eşleşme görürse sahiplik TALEBİ oluşturur. " +
+                        "Kaybeden kullanıcı başkasının talebini ONAYLAMAZ veya eşya TESLİM ETMEZ. " +
+                        "Eşyayı BULAN kullanıcı bulunan eşya kaydı açar ve aldığı talepleri " +
+                        "sahiplik doğrulaması sonrasında değerlendirir. " +
+                        "Soruda kaybettim diyorsa kullanıcıya sadece kaybeden rolünün adımlarını söyle. " +
                         "Kullanıcı bilgilerine, diğer bildirimlere ya da araçlara erişimin yok. " +
                         "Uygulamanın gerçek özellikleri: hesapla giriş, kayıp/bulunan eşya kaydı, " +
                         "fotoğraf yükleme, aday eşleşmeleri görüntüleme, sahiplik talebi ve " +
@@ -227,7 +251,7 @@ public sealed class LocalAiService(HttpClient http, IConfiguration configuration
             using var doc = JsonDocument.Parse(output);
             var reply = Field(doc.RootElement, "reply")?.Trim();
             if (string.IsNullOrWhiteSpace(reply) || reply.Length > 400 ||
-                !IsSafeChatReply(reply))
+                !IsSafeChatReply(reply) || HasWrongClaimRole(fallback.Intent, reply))
                 throw new InvalidDataException("Invalid model reply.");
             return new("ai_guidance", reply, reply, [], true);
         }
