@@ -475,6 +475,7 @@ class BrowserTests(unittest.TestCase):
 
     def test_stale_dashboard_request_cannot_replace_new_view(self) -> None:
         self.login("admin@test.invalid")
+        expect(self.page.locator(".metric")).to_have_count(8)
         self.data.delay_summary_seconds = 0.8
         self.data.summary_requested.clear()
         self.page.get_by_role("button", name="Yenile").click()
