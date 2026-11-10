@@ -6,7 +6,8 @@ param([string]$RepoRoot=(Join-Path $env:USERPROFILE 'Desktop\kayip-esya-eslestir
 $ErrorActionPreference='Stop'
 $script:api=$null
 $script:ui=$null
-$script:root=Join-Path ([IO.Path]::GetTempPath()) ('KE-AdminDemo-'+[Guid]::NewGuid().ToString('N'))
+$script:demoReady=$false
+$script:tempDir=Join-Path ([IO.Path]::GetTempPath()) ('KE-AdminDemo-'+[Guid]::NewGuid().ToString('N'))
 $script:base='http://127.0.0.1:'+$ApiPort
 $script:front='http://127.0.0.1:'+$UiPort
 $names=@('Database__Provider','ConnectionStrings__Default','ASPNETCORE_ENVIRONMENT',
@@ -50,8 +51,8 @@ function Start-Api([string]$Name){
   WorkingDirectory=$script:apiDir
   PassThru=$true
   WindowStyle='Hidden'
-  RedirectStandardOutput=(Join-Path $script:root ('api-'+$Name+'.out.log'))
-  RedirectStandardError=(Join-Path $script:root ('api-'+$Name+'.err.log'))
+  RedirectStandardOutput=(Join-Path $script:tempDir ('api-'+$Name+'.out.log'))
+  RedirectStandardError=(Join-Path $script:tempDir ('api-'+$Name+'.err.log'))
  }
  $script:api=Start-Process @args
  for($n=0;$n -lt 65;$n++){
@@ -62,7 +63,7 @@ function Start-Api([string]$Name){
   }catch{}
   Start-Sleep -Milliseconds 350
  }
- throw ('Temporary API did not start. See '+$script:root)
+ throw ('Temporary API did not start. See '+$script:tempDir)
 }
 function Account([string]$Email,[string]$Name,[string]$Password){
  $reg=Api 'POST' '/api/v1/auth/register' @{
@@ -84,9 +85,9 @@ try{
  Write-Host '1) Compiling temporary demo backend...' -ForegroundColor Cyan
  & dotnet build (Join-Path $RepoRoot 'KayipEsya.slnx') --configuration Debug --nologo -v:q
  if($LASTEXITCODE -ne 0){throw 'Build failed. No demo data created.'}
- New-Item -ItemType Directory -Path $script:root -Force | Out-Null
+ New-Item -ItemType Directory -Path $script:tempDir -Force | Out-Null
  $env:Database__Provider='Sqlite'
- $env:ConnectionStrings__Default='Data Source='+(Join-Path $script:root 'demo.db')
+ $env:ConnectionStrings__Default='Data Source='+(Join-Path $script:tempDir 'demo.db')
  $env:ASPNETCORE_ENVIRONMENT='Development'
  $env:DOTNET_ENVIRONMENT='Development'
  $env:Redis__Enabled='false'
@@ -94,7 +95,7 @@ try{
  $env:Elasticsearch__Enabled='false'
  $env:Observability__Enabled='false'
  $env:LocalAi__Enabled='false'
- $env:PhotoStorage__Root=Join-Path $script:root 'photos'
+ $env:PhotoStorage__Root=Join-Path $script:tempDir 'photos'
  $env:Admin__UserIds=''
  $env:Cors__AllowedOrigins__0=$script:front
  $rng=[Security.Cryptography.RandomNumberGenerator]::Create()
@@ -111,7 +112,7 @@ try{
  Start-Api 'setup'
  $salt=[Guid]::NewGuid().ToString('N')
  $email='demo-admin-'+$salt+'@example.com'
- $root=Account $email 'Demo Admin' $password
+ $demoAdmin=Account $email 'Demo Admin' $password
  $lostUser=Account ('demo-lost-'+$salt+'@example.com') 'Kaybeden Kullanici' $password
  $foundUser=Account ('demo-found-'+$salt+'@example.com') 'Bulan Kullanici' $password
  $when=[DateTimeOffset]::UtcNow.AddMinutes(-30).ToString('o')
@@ -136,21 +137,40 @@ try{
 
  Write-Host '3) Enabling explicit demo administrator...' -ForegroundColor Cyan
  Stop-Api
- $env:Admin__UserIds=$root.Id
+ $env:Admin__UserIds=$demoAdmin.Id
  Start-Api 'final'
- $who=Api 'GET' '/api/v1/admin/me' $null $root.Token
+ $who=Api 'GET' '/api/v1/admin/me' $null $demoAdmin.Token
  if(-not $who.capabilities.canManageRoles){throw 'Admin permissions could not be verified.'}
 
  Write-Host '4) Serving real admin UI from localhost...' -ForegroundColor Cyan
- $python=(Get-Command python -ErrorAction Stop).Source
+ # Windows may resolve "python" to a Microsoft Store alias that does not
+ # provide Python itself. Prefer a verified interpreter, then the py launcher.
+ $pythonExecutable=$null
+ $pythonArguments=''
+ foreach($candidate in @('python','py')){
+  $command=Get-Command $candidate -ErrorAction SilentlyContinue
+  if($null -eq $command){continue}
+  $candidateArgs=if($candidate -eq 'py'){@('-3','--version')}else{@('--version')}
+  $versionText=(& $command.Source @candidateArgs 2>&1 | Out-String).Trim()
+  if($LASTEXITCODE -eq 0 -and $versionText -match 'Python 3\\.\\d+'){
+   $pythonExecutable=$command.Source
+   $pythonArguments=if($candidate -eq 'py'){'-3 '}else{''}
+   break
+  }
+ }
+ if(-not $pythonExecutable){
+  throw 'Python 3 executable could not be verified. Run python --version or py -3 --version.'
+ }
+ $uiStdout=Join-Path $script:tempDir 'ui.out.log'
+ $uiStderr=Join-Path $script:tempDir 'ui.err.log'
  $args=@{
-  FilePath=$python
-  ArgumentList=('-m http.server '+$UiPort+' --bind 127.0.0.1')
+  FilePath=$pythonExecutable
+  ArgumentList=($pythonArguments+'-m http.server '+$UiPort+' --bind 127.0.0.1')
   WorkingDirectory=$uiDir
   PassThru=$true
   WindowStyle='Hidden'
-  RedirectStandardOutput=(Join-Path $script:root 'ui.out.log')
-  RedirectStandardError=(Join-Path $script:root 'ui.err.log')
+  RedirectStandardOutput=$uiStdout
+  RedirectStandardError=$uiStderr
  }
  $script:ui=Start-Process @args
  $ready=$false
@@ -162,7 +182,15 @@ try{
   }catch{}
   Start-Sleep -Milliseconds 250
  }
- if(-not $ready){throw ('UI server not ready. See '+$script:root)}
+ if(-not $ready){
+  $detail='Local HTTP server did not respond to '+$script:front
+  if($script:ui.HasExited){$detail+=' (process exit code '+$script:ui.ExitCode+')'}
+  if(Test-Path $uiStderr){
+   $tail=(Get-Content $uiStderr -Tail 8 -ErrorAction SilentlyContinue | Out-String).Trim()
+   if($tail){$detail+=[Environment]::NewLine+'Python stderr: '+$tail}
+  }
+  throw $detail
+ }
 
  Write-Host ''
  Write-Host 'DEMO PANEL READY' -ForegroundColor Green
@@ -172,12 +200,13 @@ try{
  Write-Host ('Password: '+$password)
  Write-Host 'This is a disposable DEMO password. Do not include it in screenshots.' -ForegroundColor Yellow
  Write-Host 'No real PostgreSQL data was used.' -ForegroundColor Green
+ $script:demoReady=$true
  Start-Process $script:front
  [void](Read-Host 'When finished, press ENTER here to stop both servers and delete temporary data')
 }
 catch{
  Write-Host ('DEMO ERROR: '+$_.Exception.Message) -ForegroundColor Red
- Write-Host ('Diagnostic folder: '+$script:root) -ForegroundColor Yellow
+ Write-Host ('Diagnostic folder: '+$script:tempDir) -ForegroundColor Yellow
  throw
 }
 finally{
@@ -192,5 +221,16 @@ finally{
  }
  Stop-Api
  foreach($key in $names){[Environment]::SetEnvironmentVariable($key,$old[$key],'Process')}
- if(Test-Path $script:root){Remove-Item $script:root -Recurse -Force -ErrorAction SilentlyContinue}
+ # Cleanup only the exact demo directory created by this script, never
+ # any user data directory. Retain logs on failure for troubleshooting.
+ if($script:demoReady -and
+    $script:tempDir -is [string] -and
+    (Split-Path $script:tempDir -Leaf) -match '^KE-AdminDemo-[0-9a-f]{32}
+}
+ -and
+    [IO.Path]::GetFullPath((Split-Path $script:tempDir -Parent)).TrimEnd('\\') -eq
+      [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\\') -and
+    (Test-Path -LiteralPath $script:tempDir)){
+  Remove-Item -LiteralPath $script:tempDir -Recurse -Force -ErrorAction SilentlyContinue
+ }
 }
