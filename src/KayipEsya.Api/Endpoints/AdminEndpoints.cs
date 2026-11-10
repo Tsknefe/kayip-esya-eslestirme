@@ -38,6 +38,7 @@ public static class AdminEndpoints
             return await next(context);
         });
 
+        admin.MapGet("/me", MeAsync);
         admin.MapGet("/summary", SummaryAsync);
         admin.MapGet("/users", UsersAsync);
         admin.MapGet("/reports", ReportsAsync);
@@ -50,6 +51,34 @@ public static class AdminEndpoints
         admin.MapPut("/reports/{id:guid}/visibility", SetReportVisibilityAsync);
         admin.MapGet("/visibility-audit", VisibilityAuditAsync);
         return app;
+    }
+
+    /// <summary>
+    /// Bootstrap and stored roles are intentionally reported separately.
+    /// The flags are for UI rendering only; endpoint policy is authoritative.
+    /// </summary>
+    private static async Task<IResult> MeAsync(
+        ClaimsPrincipal principal, AppDbContext db,
+        IConfiguration config, CancellationToken ct)
+    {
+        if (!CurrentUser.TryGetId(principal, out var userId))
+            return Results.Forbid();
+
+        var user = await db.Users.AsNoTracking()
+            .Where(u => u.Id == userId)
+            .Select(u => new { u.Id, u.DisplayName, u.Role })
+            .FirstOrDefaultAsync(ct);
+        if (user is null) return Results.Forbid();
+
+        bool bootstrap = AdminAccess.IsConfiguredAdmin(userId, config);
+        return Results.Ok(new
+        {
+            user.Id,
+            user.DisplayName,
+            role = user.Role,
+            bootstrapAdministrator = bootstrap,
+            capabilities = AdminAccess.DescribeCapabilities(user.Role, bootstrap)
+        });
     }
 
     private static async Task<IResult> SummaryAsync(AppDbContext db, CancellationToken ct)
@@ -99,11 +128,13 @@ public static class AdminEndpoints
 
     private static async Task<IResult> ReportsAsync(
         AppDbContext db, CancellationToken ct,
-        string? status = null, string? reportType = null,
+        string? status = null, string? reportType = null, bool? isHidden = null,
         int offset = 0, int limit = 20)
     {
         if (!ValidPaging(offset, limit)) return InvalidPaging();
         var query = db.Reports.AsNoTracking();
+        if (isHidden is bool requestedVisibility)
+            query = query.Where(r => r.IsHidden == requestedVisibility);
 
         if (!string.IsNullOrWhiteSpace(status))
         {
