@@ -133,6 +133,36 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\e2e\Run-LocalAiR
 İkinci test için yerel Ollama ve `gemma3:4b` gerekir. Görsel test
 gerçek kullanıcı fotoğrafı değil, geçici oluşturulan çizim kullanır.
 
+## Yönetici API'si (Adım 28.1 — yalnızca okuma)
+
+Yönetici panelinin ilk backend API'leri:
+
+- `GET /api/v1/admin/summary` — aktif kayıp/bulunan, kullanıcı, onay/teslim sayıları.
+- `GET /api/v1/admin/users?offset=0&limit=20` — sınırlı kullanıcı özeti; e-posta veya parola özeti döndürmez.
+- `GET /api/v1/admin/reports?status=Active&reportType=Lost&offset=0&limit=20` — ilan listesi.
+- `GET /api/v1/admin/claims?status=Pending&offset=0&limit=20` — sahiplik talepleri.
+
+**Güvenlik:** JWT tek başına yeterli değildir. Her istekte hesabın veritabanında
+bulunması ve GUID'sinin açık yönetici izin listesinde olması gerekir. Normal
+kayıt veya giriş işlemi yönetici yetkisi vermez. Liste boşsa hiçbir hesap
+yönetici sayılmaz. Bu aşamada yönetici uç noktaları **yalnızca okunabilir**;
+kullanıcı rolleri, kayıtlar veya teslim süreçleri değiştirilemez.
+
+Yalnızca yerel geliştirme için, uygulamadaki mevcut kullanıcı hesabının GUID'sini
+`GET /api/v1/auth/me` ile öğrendikten sonra aşağıdaki örnekle erişim verebilirsin:
+
+```powershell
+dotnet user-secrets set "Admin:UserIds:0" "<hesabın-guid-değeri>" --project .\src\KayipEsya.Api
+```
+
+Değişiklikten sonra API'yi yeniden başlat. GUID'yi asla koda, GitHub'a veya
+paylaşılan ekran görüntülerine koyma. Yönetici izinleri JWT içindeki rol
+bilgisine göre değil, sunucunun yerel izin listesine göre kontrol edilir.
+
+Bu yöntem **geçici geliştirme çözümüdür**. Kalıcı ve denetimli rol yönetimi,
+ayrı kurum/görevli izinleri, 2FA ve işlem geçmişi canlı kullanım öncesinde
+geliştirilecektir.
+
 ## Proje sınırları
 
 **Henüz pilot veya canlı kullanım için hazır değildir.**
