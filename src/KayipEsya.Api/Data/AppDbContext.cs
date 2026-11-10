@@ -13,6 +13,7 @@ public class AppDbContext : DbContext
     public DbSet<AppUser> Users => Set<AppUser>();
     public DbSet<AdminAuditLog> AdminAuditLogs => Set<AdminAuditLog>();
     public DbSet<ModerationCase> ModerationCases => Set<ModerationCase>();
+    public DbSet<ReportVisibilityAudit> ReportVisibilityAudits => Set<ReportVisibilityAudit>();
     public DbSet<ItemReport> Reports => Set<ItemReport>();
     public DbSet<OwnershipClaim> OwnershipClaims
     => Set<OwnershipClaim>();
@@ -51,11 +52,20 @@ public class AppDbContext : DbContext
             e.HasIndex(x => new { x.Status, x.CreatedAtUtc });
         });
 
+        modelBuilder.Entity<ReportVisibilityAudit>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Reason).HasMaxLength(500).IsRequired();
+            e.HasIndex(x => new { x.ReportId, x.OccurredAtUtc });
+            e.HasIndex(x => new { x.ActorId, x.OccurredAtUtc });
+        });
+
         modelBuilder.Entity<ItemReport>(e =>
         {
             e.HasKey(x => x.Id);
             e.HasIndex(x => new { x.ReportType, x.Status, x.Category });
             e.Property(x => x.Category).HasMaxLength(60).IsRequired();
+            e.Property(x => x.IsHidden).HasDefaultValue(false);
             e.Property(x => x.Title).HasMaxLength(120).IsRequired();
             e.Property(x => x.Description).HasMaxLength(2000).IsRequired();
             e.Property(x => x.Color).HasMaxLength(40);
