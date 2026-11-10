@@ -1,16 +1,28 @@
 using System.Security.Claims;
 using KayipEsya.Api.Endpoints;
+using KayipEsya.Api.Models;
 using Microsoft.Extensions.Configuration;
 
 namespace KayipEsya.Api.Services;
 
 /// <summary>
-/// Phase 28.1: explicit, local-only administrative allowlist.
+/// Bootstrap allowlist for privileged role administration.
 /// No registration request, JWT claim or user input can grant admin access.
-/// This will be replaced by audited persistent roles before pilot deployment.
+/// Persistent delegated roles are stored in the database and checked per request.
 /// </summary>
 public static class AdminAccess
 {
+    public static bool HasMinimumRole(
+        Guid userId, UserRole storedRole, IConfiguration configuration,
+        UserRole minimumRole = UserRole.Staff)
+    {
+        if (userId == Guid.Empty || !Enum.IsDefined(storedRole) ||
+            !Enum.IsDefined(minimumRole)) return false;
+        // A separately controlled bootstrap allowlist can access all admin
+        // read APIs even before its persistent role is first assigned.
+        return IsConfiguredAdmin(userId, configuration) || storedRole >= minimumRole;
+    }
+
     public static bool IsConfiguredAdmin(ClaimsPrincipal principal, IConfiguration configuration)
     {
         if (principal.Identity?.IsAuthenticated != true ||
