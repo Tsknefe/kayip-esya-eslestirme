@@ -156,12 +156,10 @@ public static class AdminEndpoints
         UserRole minimumRole, CancellationToken ct)
     {
         if (!CurrentUser.TryGetId(principal, out Guid actorId)) return false;
-        var role = await db.Users.AsNoTracking()
-            .Where(u => u.Id == actorId)
-            .Select(u => (UserRole?)u.Role)
-            .FirstOrDefaultAsync(ct);
-        return role is UserRole current &&
-            AdminAccess.HasMinimumRole(actorId, current, config, minimumRole);
+        var user = await db.Users.AsNoTracking()
+            .FirstOrDefaultAsync(u => u.Id == actorId, ct);
+        return user is not null &&
+            AdminAccess.HasMinimumRole(actorId, user.Role, config, minimumRole);
     }
 
     private static async Task<IResult> AuditAsync(
