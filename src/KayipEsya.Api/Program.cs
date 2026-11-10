@@ -105,6 +105,34 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
         };
     });
 builder.Services.AddAuthorization();
+// Browser UI integration is opt-in: no wildcards, implicit origins or cookies.
+// Set Cors:AllowedOrigins:0 to the exact development frontend origin.
+string[] allowedFrontendOrigins = builder.Configuration
+    .GetSection("Cors:AllowedOrigins").GetChildren()
+    .Select(child => child.Value)
+    .Where(value => !string.IsNullOrWhiteSpace(value))
+    .Select(value => value!.Trim())
+    .Distinct(StringComparer.OrdinalIgnoreCase)
+    .ToArray();
+foreach (var origin in allowedFrontendOrigins)
+{
+    if (!Uri.TryCreate(origin, UriKind.Absolute, out var uri) ||
+        (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) ||
+        uri.UserInfo.Length != 0 || uri.AbsolutePath != "/" ||
+        uri.Query.Length != 0 || uri.Fragment.Length != 0 ||
+        !string.Equals(origin, uri.GetLeftPart(UriPartial.Authority),
+            StringComparison.OrdinalIgnoreCase))
+        throw new InvalidOperationException(
+            "Cors:AllowedOrigins entries must be exact HTTP(S) origins, without wildcards, paths or credentials.");
+}
+if (allowedFrontendOrigins.Length != 0)
+{
+    builder.Services.AddCors(options => options.AddPolicy("configured-frontend", policy =>
+        policy.WithOrigins(allowedFrontendOrigins)
+            .AllowAnyHeader()
+            .AllowAnyMethod()));
+}
+
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -184,6 +212,8 @@ if (app.Environment.IsDevelopment())
     });
 }
 
+if (allowedFrontendOrigins.Length != 0)
+    app.UseCors("configured-frontend");
 app.UseAuthentication();
 app.UseRateLimiter();
 app.UseAuthorization();
