@@ -49,18 +49,37 @@ if ($LASTEXITCODE -ne 0) {
     throw ("Unable to list PostgreSQL migrations offline: " + ($listing | Out-String))
 }
 $lines = @($listing | ForEach-Object { [string]$_ })
-$ids = @($lines | ForEach-Object {
-    if ($_ -match '([0-9]{14}_[A-Za-z][A-Za-z0-9_]*)') { $Matches[1] }
+# EF tooling output can include annotations and present migrations in a
+# provider-dependent order. Compare *exact* migration IDs after sorting;
+# never infer that a migration is valid just because there are four rows.
+$found = @($lines | ForEach-Object {
+    if ($_ -match '([0-9]{14}_[A-Za-z][A-Za-z0-9_]*)') {
+        [string]$Matches[1]
+    }
 })
+$ids = @($found | Sort-Object)
 $expected = @(
     '20261109110301_PostgresInitial',
     '20261110143000_PostgresAdminRolesAndAudit',
     '20261110171500_PostgresModerationCases',
     '20261110180000_PostgresReportVisibility'
 )
+Write-Host 'Migration IDs returned by EF Core:' -ForegroundColor Cyan
+foreach ($id in $found) {
+    Write-Host ('  ' + $id)
+}
 Check 'Exactly four migration IDs were discovered' ($ids.Count -eq $expected.Count)
 for ($i=0; $i -lt $expected.Count; $i++) {
-    Check ('Migration ' + ($i+1) + ': ' + $expected[$i]) ($ids[$i] -ceq $expected[$i])
+    $matches = [string]::Equals(
+        [string]$ids[$i], [string]$expected[$i],
+        [StringComparison]::Ordinal)
+    if (-not $matches) {
+        Write-Host ('Expected: ' + $expected[$i]) -ForegroundColor Yellow
+        Write-Host ('Actual:   ' + $ids[$i]) -ForegroundColor Yellow
+        Write-Host 'Full raw EF migrations list:' -ForegroundColor Yellow
+        $lines | ForEach-Object { Write-Host ('  ' + $_) }
+    }
+    Check ('Migration ' + ($i+1) + ': ' + $expected[$i]) $matches
 }
 
 Write-Host '4. Compare code model against the final migration snapshot' -ForegroundColor Cyan
