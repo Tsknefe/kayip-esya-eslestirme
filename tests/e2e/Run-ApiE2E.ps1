@@ -245,7 +245,7 @@ try {
     $authA = @{ Authorization = 'Bearer ' + $a }
     $photoBase = "/api/v1/reports/$lostId/photo"
     try {
-        $uploadResponse = Invoke-WebRequest -Uri ($script:baseUrl + $photoBase + '/') -Method Post `
+        $uploadResponse = Invoke-WebRequest -Uri ($script:baseUrl + $photoBase + '/?autoRecognize=true') -Method Post `
             -Headers $authA -ContentType "multipart/form-data; boundary=$boundary" `
             -Body $photoBody -UseBasicParsing -TimeoutSec 15
     }
@@ -266,6 +266,10 @@ try {
             $(if ($serverMessage) { " | API response: $serverMessage" } else { '' }))
     }
     Check 'Owner uploads a photo (HTTP 201)' ($uploadResponse.StatusCode -eq 201)
+    $autoUpload = ConvertFrom-Json -InputObject $uploadResponse.Content
+    Check 'Optional auto recognition reports disabled model safely' ($autoUpload.aiStatus -eq 'disabled')
+    Check 'Disabled auto recognition cannot modify stored report' ($null -eq $autoUpload.aiSuggestion)
+
 
     $outsiderPhoto = Send-Api 'GET' $photoBase $null $c
     Expect-Status 'Other user cannot retrieve private photo' $outsiderPhoto 404
