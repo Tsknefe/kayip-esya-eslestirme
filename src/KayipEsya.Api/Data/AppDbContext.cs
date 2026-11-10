@@ -25,7 +25,7 @@ public class AppDbContext : DbContext
             e.Property(x => x.Email).HasMaxLength(254).IsRequired();
             e.Property(x => x.DisplayName).HasMaxLength(80).IsRequired();
             e.Property(x => x.PasswordHash).HasMaxLength(500).IsRequired();
-            e.Property(x => x.Role).HasConversion<int>();
+            e.Property(x => x.Role).HasConversion<int>().HasDefaultValue(UserRole.User);
         });
 
         modelBuilder.Entity<AdminAuditLog>(e =>
