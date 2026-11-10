@@ -44,6 +44,9 @@ public static class AdminEndpoints
         admin.MapGet("/claims", ClaimsAsync);
         admin.MapGet("/audit", AuditAsync);
         admin.MapPut("/users/{id:guid}/role", SetRoleAsync);
+        admin.MapGet("/moderation", ModerationQueueAsync);
+        admin.MapGet("/moderation/{id:guid}", ModerationDetailAsync);
+        admin.MapPut("/moderation/{id:guid}/decision", DecideModerationAsync);
         return app;
     }
 
@@ -211,6 +214,87 @@ public static class AdminEndpoints
         });
         await db.SaveChangesAsync(ct);
         return Results.Ok(new { target.Id, target.Role, changed = true });
+    }
+
+    public sealed record ModerationDecisionRequest(ModerationCaseStatus Status, string? Note);
+
+    private static async Task<IResult> ModerationQueueAsync(
+        AppDbContext db, IConfiguration config, ClaimsPrincipal principal,
+        CancellationToken ct, string? status = null, int offset = 0, int limit = 20)
+    {
+        if (!await CanAccessAsync(db, config, principal, UserRole.Moderator, ct))
+            return Results.Forbid();
+        if (!ValidPaging(offset, limit)) return InvalidPaging();
+        var requested = ModerationCaseStatus.Pending;
+        if (!string.IsNullOrWhiteSpace(status) &&
+            (!Enum.TryParse(status, true, out requested) || !Enum.IsDefined(requested)))
+            return Results.BadRequest(new { message = "Invalid moderation status." });
+
+        var cases = await db.ModerationCases.AsNoTracking()
+            .Where(c => c.Status == requested)
+            .OrderBy(c => c.CreatedAtUtc).ThenBy(c => c.Id)
+            .Skip(offset).Take(limit)
+            .Select(c => new
+            {
+                c.Id, c.ReporterId, c.TargetType, c.TargetId, c.Reason,
+                c.Status, c.CreatedAtUtc, c.ReviewedAtUtc
+            }).ToListAsync(ct);
+        return Results.Ok(cases);
+    }
+
+    private static async Task<IResult> ModerationDetailAsync(
+        Guid id, AppDbContext db, IConfiguration config,
+        ClaimsPrincipal principal, CancellationToken ct)
+    {
+        if (!await CanAccessAsync(db, config, principal, UserRole.Moderator, ct))
+            return Results.Forbid();
+        var item = await db.ModerationCases.AsNoTracking()
+            .Where(c => c.Id == id)
+            .Select(c => new
+            {
+                c.Id, c.ReporterId, c.TargetType, c.TargetId, c.Reason,
+                c.Note, c.Status, c.ReviewerId, c.ReviewNote,
+                c.CreatedAtUtc, c.ReviewedAtUtc
+            }).FirstOrDefaultAsync(ct);
+        return item is null ? Results.NotFound() : Results.Ok(item);
+    }
+
+    private static async Task<IResult> DecideModerationAsync(
+        Guid id, ModerationDecisionRequest request, AppDbContext db,
+        IConfiguration config, ClaimsPrincipal principal, CancellationToken ct)
+    {
+        if (!await CanAccessAsync(db, config, principal, UserRole.Moderator, ct) ||
+            !CurrentUser.TryGetId(principal, out var reviewerId))
+            return Results.Forbid();
+
+        string note = request.Note?.Trim() ?? "";
+        if (request.Status is not (ModerationCaseStatus.Dismissed or
+                ModerationCaseStatus.Escalated) || note.Length is < 10 or > 500)
+            return Results.BadRequest(new { message = "A final decision and 10-500 character note are required." });
+
+        var current = await db.ModerationCases.AsNoTracking()
+            .FirstOrDefaultAsync(c => c.Id == id, ct);
+        if (current is null) return Results.NotFound();
+        if (current.ReporterId == reviewerId) return Results.Forbid();
+
+        DateTime now = DateTime.UtcNow;
+        // Single conditional SQL UPDATE: concurrent reviewers cannot overwrite
+        // each other's decision or backdate the outcome.
+        int affected = await db.ModerationCases
+            .Where(c => c.Id == id && c.Status == ModerationCaseStatus.Pending)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(c => c.Status, request.Status)
+                .SetProperty(c => c.ReviewerId, (Guid?)reviewerId)
+                .SetProperty(c => c.ReviewNote, note)
+                .SetProperty(c => c.ReviewedAtUtc, (DateTime?)now), ct);
+        if (affected != 1)
+            return Results.Conflict(new { message = "Case has already been reviewed." });
+
+        return Results.Ok(new
+        {
+            id, status = request.Status, reviewerId, reviewedAtUtc = now,
+            note = "Decision recorded. No item status or ownership was changed."
+        });
     }
 
     private static bool ValidPaging(int offset, int limit) =>
