@@ -98,6 +98,72 @@ public sealed class LocalAiServiceTests
         Assert.Equal("lost_report", response.Intent);
     }
 
+    [Fact]
+    public async Task InventedSmsCapabilityIsRejectedAndReturnsVerifiedGuide()
+    {
+        var handler = new FakeHandler("Bildirim size SMS ile gonderildi.");
+        var service = new LocalAiService(new HttpClient(handler), Settings(true));
+
+        var response = await service.ReplyAsync(
+            "Kulakligimi kaybettim.", 0, CancellationToken.None);
+
+        Assert.False(response.AiUsed);
+        Assert.Equal("lost_report", response.Intent);
+        Assert.DoesNotContain("SMS", response.Reply, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(1, handler.CallCount);
+    }
+
+    [Fact]
+    public async Task BusyModelFailsFastWithoutRunningConcurrentInference()
+    {
+        var handler = new BlockingHandler();
+        var service = new LocalAiService(new HttpClient(handler), Settings(true));
+        var first = service.ReplyAsync(
+            "Kulakligimi kaybettim.", 0, CancellationToken.None);
+        try
+        {
+            await handler.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            var second = await service.ReplyAsync(
+                "Anahtarimi kaybettim.", 0, CancellationToken.None);
+
+            Assert.False(second.AiUsed);
+            Assert.Equal("lost_report", second.Intent);
+            Assert.Equal(1, handler.CallCount);
+        }
+        finally
+        {
+            handler.Release.TrySetResult(true);
+        }
+        var firstResponse = await first.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(firstResponse.AiUsed);
+    }
+
+    private sealed class BlockingHandler : HttpMessageHandler
+    {
+        public TaskCompletionSource<bool> Started { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource<bool> Release { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public int CallCount { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            CallCount++;
+            Started.TrySetResult(true);
+            await Release.Task.WaitAsync(cancellationToken);
+            string body = JsonSerializer.Serialize(new
+            {
+                message = new { role = "assistant", content = "{\"reply\":\"Kayip esya bildirimi olusturun.\"}" },
+                done = true
+            });
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(body, Encoding.UTF8, "application/json")
+            };
+        }
+    }
+
     private sealed class FakeHandler(string modelContent) : HttpMessageHandler
     {
         public int CallCount { get; private set; }
