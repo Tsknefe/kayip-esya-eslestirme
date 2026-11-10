@@ -85,6 +85,60 @@ Bu ZIP **bir Git deposu değildir** ve mevcut `.git` klasörünü içermez. Mevc
 
 Daha ayrıntılı talimat: [`docs/MIGRATION.md`](docs/MIGRATION.md).
 
+## Güncel backend özellikleri (Kasım 2026)
+
+Bu sürüm JWT kimlik doğrulaması, bildirimler, PostgreSQL migration, metin/fotoğraf/hibrit
+eşleştirme, sahiplik talebi durumları, yetkili fotoğraf erişimi, RabbitMQ,
+Elasticsearch, opsiyonel Redis ve Grafana/Prometheus/Tempo/OpenTelemetry altyapısını içerir.
+
+### İsteğe bağlı yerel yapay zekâ
+
+Ollama üzerinde `gemma3:4b` kuruluysa, API'yi başlattığın PowerShell oturumunda
+şunları etkinleştirebilirsin. Varsayılan ayar: model kapalı.
+
+```powershell
+$env:LocalAi__Enabled = "true"
+$env:LocalAi__BaseUrl = "http://127.0.0.1:11434/"
+$env:LocalAi__ChatModel = "gemma3:4b"
+$env:LocalAi__VisionModel = "gemma3:4b"
+$env:LocalAi__RequestTimeoutSeconds = "110"
+```
+
+- JWT korumalı sohbet: `POST /api/v1/assistant/ai-message` (`{"text":"..."}`).
+  `aiUsed=false` ise yerel model yerine kurallı asistan yanıt vermiştir.
+- Sahibi olunan fotoğraf için doğrudan tanıma:
+  `POST /api/v1/reports/{id}/photo/recognize`.
+- Fotoğraf yüklerken **isteğe bağlı** tanıma:
+  `POST /api/v1/reports/{id}/photo/?autoRecognize=true` (multipart `file`).
+  Varsayılan `false` olduğundan mevcut yükleme akışı AI çağırmaz.
+- Fotoğraf EXIF/GPS temizlenmiş özel JPEG kopyasından yalnızca yerel modele gider.
+  Yükleme HTTP 201 başarılıysa `aiStatus` (`not_requested`, `disabled`,
+  `unavailable`, `ready`) ve `aiSuggestion` yanıt alanları bulunur.
+  Modelin erişilememesi kaydedilen fotoğrafı silmez.
+- Kategori, renk, marka kesin bilgi değil, **kullanıcı onayı gerektiren önerilerdir**.
+  Model hiçbir eşya bildirimini kendiliğinden güncellemez.
+- Yüklenen fotoğraf ve model çağrıları kullanıcı başına hız sınırına tabidir.
+  Yerel model aynı anda tek çıkarım yapar, yoğunlukta sohbet kurallı yanıta döner.
+  Süre sınırı 10–180 saniye arasında ayarlanabilir (varsayılan: 110 saniye).
+
+### Otomatik test
+
+Gerçek veritabanına dokunmayan geçici SQLite testleri:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\e2e\Run-ApiE2E.ps1 -RepoRoot (Get-Location).Path
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\e2e\Run-LocalAiRealSmoke.ps1 -RepoRoot (Get-Location).Path
+```
+
+İkinci test için yerel Ollama ve `gemma3:4b` gerekir. Görsel test
+gerçek kullanıcı fotoğrafı değil, geçici oluşturulan çizim kullanır.
+
 ## Proje sınırları
 
-İlk geliştirme sürümüdür; **pilot veya canlı kullanım için hazır değildir**. Eksik: fotoğraf yükleme, e-posta doğrulama, güvenli sahiplik doğrulama ve teslim akışı, bildirim, abuse/rate-limit, kurum izinleri, denetim kaydı, EF Core migration ve KVKK süreçleri. Eşleşme puanı yalnızca öneridir, sahiplik kanıtı değildir. Gerçek kullanıcı/eşya verisini izinsiz kaydetme.
+**Henüz pilot veya canlı kullanım için hazır değildir.**
+Yönetici paneli ve görevli rolleri, e-posta doğrulaması, kullanıcı bildirimleri,
+yetkili sahiplik teyidi ve denetim kayıtları, kötüye kullanım kontrolleri,
+kurum izinleri, KVKK süreçleri ve uçtan uca web/mobil entegrasyonu geliştirme
+planındadır. Mevcut sahiplik doğrulaması gerçek dünya için yeterli bağımsız
+doğrulama değildir. Eşleşme puanı yalnızca öneridir, sahiplik kanıtı değildir.
+İzinsiz gerçek kullanıcı/eşya verisi kaydetme.
