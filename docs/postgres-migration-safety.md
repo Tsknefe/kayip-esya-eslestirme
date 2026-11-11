@@ -149,7 +149,46 @@ Test sonucu başarılı değilse migration'a geçilmemelidir.
 **Durum:** Betik kod incelemesinden geçirildi; kullanıcının Windows
 bilgisayarında `pg_dump` + `pg_restore` testi henüz çalıştırılmadı.
 
-## 7. Gerçek veritabanına geçmeden önce zorunlu kontroller
+## 7. Adım 28.8.5 — Gerçek yedeğin izole kopyasında migration provası
+
+**Adım 28.8.4 doğrulandı:** 11 Kasım 2026 tarihinde PostgreSQL
+yedekleme ve ayrı veritabanına geri yükleme kontrolleri **18/18 geçti**.
+Yedek dosyası proje dışında `D:\KayipEsya-Backups` konumunda saklanıyor.
+Kaynak PostgreSQL'de **2 kullanıcı**, **3 ilan**, **0 sahiplik talebi**,
+**1 migration** bulunuyor; bekleyen diğer üç migration halen uygulamaya
+geçirilmedi.
+
+Yalnızca bu doğrulanmış yedeğe karşı izole migration provası:
+
+```powershell
+cd C:\Users\TR\Desktop\kayip-esya-eslestirme
+git pull origin feature/ownership-verification
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\e2e\Run-PostgresMigrationRehearsal.ps1 -RepoRoot (Get-Location).Path -BackupPath 'D:\KayipEsya-Backups\kayipesya_pg17_20261111_155420_c657ba24.dump'
+```
+
+Betik asıl PostgreSQL konteynerine **hiç bağlanmaz**. Kullanıcının
+gösterdiği `.dump` dosyasını yeni, rastgele portlu, yalnızca
+loopback üzerinden erişilebilir `ke-migrate28-...` konteynerine
+geri yükler. `postgres:17-alpine` imajı ve `tmpfs` kullanılır;
+kalıcı volume oluşturulmaz, gerçek `5434` portu kullanılmaz.
+
+Bir migration uygulanmadan API'nin reddettiğini doğrular;
+sonra açık izinle yalnızca **yedeğin geçici kopyasında**
+üç migration uygulanır. Migration geçmişi 1'den 4'e geçmeli;
+yeni tablolar ve `Role` / `IsHidden` alanları bulunmalı;
+eski kullanıcıların varsayılan rolü `User`, ilanların görünürlüğü
+aktif olmalıdır. Eski kullanıcı, ilan ve sahiplik kayıtlarının
+sayılarının yanında yeni alanlardan etkilenmeyen eski veri
+alanlarının kimliksiz MD5 özetleri de öncesi/sonrası karşılaştırılır.
+Bu MD5 değerleri gizlilik/şifreleme aracı değil, yalnızca geçici
+test içi değişiklik tespitidir. Kullanıcı adı, parola hash'i veya
+ilan içerikleri PowerShell'e çıkarılmaz.
+
+Test sonunda API ve yalnızca kendisinin oluşturduğu geçici
+konteyner kapatılır. Kaynak PostgreSQL ve yedek dosyası değişmez.
+**Bu prova betiği hazır ancak Windows üzerinde henüz çalıştırılmadı.**
+
+## 8. Gerçek veritabanına geçmeden önce zorunlu kontroller
 
 - Mevcut `pgdata` içeriği ve `__EFMigrationsHistory` **salt okunur** incelenmeli.
 - Güncel `pg_dump` yedeği alınmalı, geri yüklemesi ayrı ortamda sınanmalı.
