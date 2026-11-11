@@ -38,8 +38,8 @@ function Fingerprint([string]$table){
   'OwnershipClaims' {$expr='to_jsonb(t)::text'}
   default {throw 'Unexpected fingerprint table'}
  }
- $query='SELECT md5(COALESCE(string_agg('+$expr+
-  ', ''|'+' '+''' ORDER BY t."Id"), '''')) FROM "'+$table+'" t;'
+ $query='SELECT md5(COALESCE(string_agg(' + $expr +
+  ', ''|'' ORDER BY t."Id"), '''')) FROM "' + $table + '" t;'
  $result=Pg $query
  if($result -notmatch '^[a-f0-9]{32}$'){throw ('Invalid fingerprint for '+$table)}
  return $result
