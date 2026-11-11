@@ -265,7 +265,46 @@ SQL incelemesi ve güncel migration geçmişi denetimi gereklidir.
 Betikler hazır ancak Windows üzerinde yeni çalıştırma sonuçları
 gelmeden Adım 28.8.6 tamamlanmış sayılmaz.
 
-## 10. Gerçek veritabanına geçmeden önce zorunlu kontroller
+## 10. Adım 28.8.7 — Üretilmiş idempotent SQL dosyasının birebir provası
+
+**11 Kasım 2026:** İkinci güncel PostgreSQL yedeği ve ayrı geri yükleme
+kontrolleri **18/18 geçti**. Yeni yedek:
+`D:\KayipEsya-Backups\kayipesya_pg17_20261111_162718_1ae4ac62.dump`
+(SHA-256: `E71F3315949E088A01EE2E67DC697263384D1A0BEC545A2B355F6BDCF7ACCAE0`).
+
+Bekleyen **üç migration** için üretilen çevrimdışı SQL
+temel güvenlik kontrollerinden geçti. Dosya:
+`C:\Users\TR\AppData\Local\Temp\KE-PostgresPendingSQL-6f74c758c7ba405d8fc9eac686033e45\pending-3-postgres-migrations-REVIEW-ONLY.sql`
+(SHA-256: `EEEBE24C5B48514A3FD39039474F0F73C214972D5AF15801F094446DA15FCD82`).
+
+Son prova: `tests/e2e/Run-PostgresExactSqlRehearsal.ps1`
+
+Bu betik iki dosyanın SHA-256 özetini beklenecek değerlerle karşılaştırır;
+farklı içerik görürse durur. PostgreSQL 17 imajında yeni, **port
+yayınlamayan** bir `tmpfs` konteyneri açar ve yedeği yalnızca burada
+geri yükler. Böylece ilk migration durumunda birebir bir kopya oluşur.
+
+İkinci adımda, EF `MigrateAsync` yerine **bu üretilmiş SQL dosyasını
+aynen** geçici PostgreSQL kopyasında `psql -v ON_ERROR_STOP=1 -f`
+komutuyla çalıştırır. Dört migration kimliğini, yeni tablo/sütunları
+ve kullanıcı, ilan, sahiplik kayıtlarının sayı ve veri özetlerini
+öncesi/sonrası karşılaştırır. Kaynak PostgreSQL'e bağlantı kurulmaz.
+
+Komut (satır satır veya bir kerede yapıştırılabilir):
+
+```powershell
+cd C:\Users\TR\Desktop\kayip-esya-eslestirme
+git pull origin feature/ownership-verification
+$backup = 'D:\KayipEsya-Backups\kayipesya_pg17_20261111_162718_1ae4ac62.dump'
+$sql = 'C:\Users\TR\AppData\Local\Temp\KE-PostgresPendingSQL-6f74c758c7ba405d8fc9eac686033e45\pending-3-postgres-migrations-REVIEW-ONLY.sql'
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\e2e\Run-PostgresExactSqlRehearsal.ps1 -BackupPath $backup -SqlPath $sql -ExpectedBackupSha256 E71F3315949E088A01EE2E67DC697263384D1A0BEC545A2B355F6BDCF7ACCAE0 -ExpectedSqlSha256 EEEBE24C5B48514A3FD39039474F0F73C214972D5AF15801F094446DA15FCD82
+```
+
+**Bu kod henüz Windows üzerinde çalıştırılmadı.** Başarılı sonucu
+görmeden gerçek PostgreSQL'e migration uygulanmamalıdır. Gerçek
+migration için ayrıca açık, kontrollü uygulama adımı gereklidir.
+
+## 11. Gerçek veritabanına geçmeden önce zorunlu kontroller
 
 - Mevcut `pgdata` içeriği ve `__EFMigrationsHistory` **salt okunur** incelenmeli.
 - Güncel `pg_dump` yedeği alınmalı, geri yüklemesi ayrı ortamda sınanmalı.
