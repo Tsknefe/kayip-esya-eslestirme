@@ -51,7 +51,11 @@ function Start-Api([string]$name){
  return $false
 }
 function Sql([string]$query){
- $result=& docker exec $script:container psql -U 'ketest' -d 'ketest' -t -A -v 'ON_ERROR_STOP=1' -c $query 2>&1
+ # Windows PowerShell 5.1's native -c argument marshalling can strip the
+ # double quotes from case-sensitive PostgreSQL identifiers. Send the SQL
+ # through standard input instead, preserving its exact quoting.
+ # -i attaches stdin; no shell or interpolation runs inside the container.
+ $result=$query | & docker exec -i $script:container psql -X -U 'ketest' -d 'ketest' -t -A -v 'ON_ERROR_STOP=1' 2>&1
  if($LASTEXITCODE -ne 0){throw ('Scratch SQL failed: '+($result | Out-String))}
  return ($result | Out-String).Trim()
 }
