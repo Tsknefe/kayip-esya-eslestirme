@@ -227,7 +227,45 @@ için bakım penceresi ve açık prosedür hazırlanmalı.
 - Bu adım için kullanıcıdan ayrıca açık onay alınmalı. GitHub'daki
   bu plan tek başına canlı migration izni değildir.
 
-## 9. Gerçek veritabanına geçmeden önce zorunlu kontroller
+## 9. Adım 28.8.6 — Son yedek ve bekleyen SQL'in çevrimdışı incelemesi
+
+34/34 migration provası başarılı olsa bile gerçek PostgreSQL'deki
+üç migration henüz uygulanmadı. Canlı şemaya geçmeden önce
+iki bağımsız kontrol tekrar yapılmalıdır:
+
+**A. Güncel yedek ve geri yükleme doğrulaması:**
+
+```powershell
+cd C:\Users\TR\Desktop\kayip-esya-eslestirme
+git pull origin feature/ownership-verification
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\e2e\Run-PostgresBackupRestore.ps1
+```
+
+Bu betik her çalıştırmada yeni isimli bir `pg_dump` dosyası
+oluşturur, ayrı PostgreSQL konteynerine geri yükler ve
+veri/migration kayıt sayılarını karşılaştırır. Önceki başarılı
+yedek silinmez. Gerçek veritabanına migration uygulamaz.
+
+**B. Bekleyen üç migration için SQL üretimi (hiçbir veritabanına bağlanmadan):**
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\e2e\Run-PostgresPendingSqlReview.ps1 -RepoRoot (Get-Location).Path
+```
+
+Bu ikinci betik EF Core'un `migrations script` komutunu
+`20261109110301_PostgresInitial` sonrasından
+`20261110180000_PostgresReportVisibility` sonuna kadar
+**idempotent** SQL üretmek üzere çalıştırır. Sadece yeni
+`Role`, `IsHidden` alanları ile yönetici, moderasyon ve görünürlük
+denetim tablolarını içermesini kontrol eder. SQL dosyasını
+geçici bir konumda saklar ve SHA-256 özetini gösterir.
+SQL **uygulanmaz**. Sonuçlar başarılı olsa da insan tarafından
+SQL incelemesi ve güncel migration geçmişi denetimi gereklidir.
+
+Betikler hazır ancak Windows üzerinde yeni çalıştırma sonuçları
+gelmeden Adım 28.8.6 tamamlanmış sayılmaz.
+
+## 10. Gerçek veritabanına geçmeden önce zorunlu kontroller
 
 - Mevcut `pgdata` içeriği ve `__EFMigrationsHistory` **salt okunur** incelenmeli.
 - Güncel `pg_dump` yedeği alınmalı, geri yüklemesi ayrı ortamda sınanmalı.
