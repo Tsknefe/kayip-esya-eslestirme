@@ -81,7 +81,31 @@ girişi; bir ilan ve moderasyon şikâyetinin gerçekten PostgreSQL'e yazılmas�
 **Bu iki test kodu hazırdır ancak gerçek Windows/Docker ortamında
 henüz çalıştırılmadı.** Sonuçlar geçmeden doğrulandı denmemelidir.
 
-## 5. Gerçek veritabanına geçmeden önce zorunlu kontroller
+## 5. Mevcut Compose PostgreSQL'in salt-okunur denetimi
+
+Geçici testte 18/18 kontrol geçtikten sonra, **mevcut veritabanına
+migration uygulamadan önce** yalnızca şema bilgilerini ve satır
+sayılarını incelemek için:
+
+```powershell
+cd C:\Users\TR\Desktop\kayip-esya-eslestirme
+git pull origin feature/ownership-verification
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\e2e\Run-PostgresReadOnlyInventory.ps1
+```
+
+Betik yalnızca `com.docker.compose.project=kayip-esya-local` ve
+`com.docker.compose.service=postgres` etiketlerini taşıyan **çalışan**
+tek konteyneri hedefler. PostgreSQL'e yalnızca `BEGIN TRANSACTION READ ONLY`
+içinde sorgular gönderir. Kullanıcı e-postası, parola hash'i veya ilan
+içeriği okunmaz; yalnızca tablo adları, migration kimlikleri ve
+toplam kayıt sayıları gösterilir. PostgreSQL konteynerini başlatıp
+durdurmaz. Çalışan konteyner bulunmazsa güvenli biçimde durur.
+
+Bu envanter bir yedek **değildir**; sonraki adımda ayrı bir
+`pg_dump` yedeği oluşturulmalı, bütünlüğü ve başka bir veritabanında
+geri yüklenebilirliği kontrol edilmelidir.
+
+## 6. Gerçek veritabanına geçmeden önce zorunlu kontroller
 
 - Mevcut `pgdata` içeriği ve `__EFMigrationsHistory` **salt okunur** incelenmeli.
 - Güncel `pg_dump` yedeği alınmalı, geri yüklemesi ayrı ortamda sınanmalı.
