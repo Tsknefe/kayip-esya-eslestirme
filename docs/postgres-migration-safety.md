@@ -105,7 +105,51 @@ Bu envanter bir yedek **değildir**; sonraki adımda ayrı bir
 `pg_dump` yedeği oluşturulmalı, bütünlüğü ve başka bir veritabanında
 geri yüklenebilirliği kontrol edilmelidir.
 
-## 6. Gerçek veritabanına geçmeden önce zorunlu kontroller
+## 6. Gerçek PostgreSQL yedeği ve ayrı ortamda geri yükleme
+
+11 Kasım 2026 tarihli salt-okunur envanterde PostgreSQL **17.11**,
+**2 kullanıcı**, **3 ilan**, **0 sahiplik talebi** ve yalnızca
+`20261109110301_PostgresInitial` uygulanmış olarak görüldü.
+Diğer üç migration bekliyor. Bunlar gerçek veritabanına henüz uygulanmadı.
+
+Doğrulanmış 18/18 geçici PostgreSQL testinden ve başarılı salt-okunur
+envanterden sonra **Adım 28.8.4** olarak şu betik hazırlandı:
+
+```powershell
+cd C:\Users\TR\Desktop\kayip-esya-eslestirme
+git pull origin feature/ownership-verification
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\e2e\Run-PostgresBackupRestore.ps1
+```
+
+İstenirse çıktı klasörü `-BackupDirectory 'D:\KayipEsya-Backups'`
+ile belirlenebilir. Varsayılan D: sürücüsü varsa `D:\KayipEsya-Backups`,
+yoksa kullanıcının `Documents\KayipEsya-Backups` klasörüdür.
+
+Betik *yalnızca* çalışan `kayip-esya-local` Compose projesindeki
+`postgres` konteynerini kaynak kabul eder. Bu konteynerde `pg_dump -Fc`
+okuma işlemini çalıştırır ve arşivi kısa süreliğine konteynerin
+`/tmp` klasörüne yazar; kalıcı `pgdata` dizinine yazmaz.
+Arşivi Docker `cp` ile ikili dosya olarak host bilgisayara taşır,
+`PGDMP` başlığını ve SHA-256 özetini kontrol eder. Ardından şifresi
+ayrı oluşturulan, port yayınlamayan ve `tmpfs` kullanan **yeni**
+PostgreSQL 17 konteynerinde `pg_restore --single-transaction` çalıştırır.
+Kullanıcı, ilan, sahiplik ve migration kayıt sayılarını karşılaştırır.
+
+Test sonunda yalnızca kendisinin açtığı geçici konteyneri ve geçici
+dosyaları siler. **Asıl yedek dosyası bilgisayarda kalır.**
+Kaynak veritabanına migration uygulanmaz, hiçbir veri satırı
+değiştirilmez, var olan Compose konteyneri durdurulmaz ve Docker
+volume'u kaldırılmaz.
+
+**Not:** Bu yedek gerçek kullanıcı ve ilan verileri içerebilir.
+GitHub'a veya sohbete yüklemeyin; yetkisiz erişime karşı koruyun ve
+mümkünse şifrelenmiş haricî depolamada ikinci bir kopya saklayın.
+Test sonucu başarılı değilse migration'a geçilmemelidir.
+
+**Durum:** Betik kod incelemesinden geçirildi; kullanıcının Windows
+bilgisayarında `pg_dump` + `pg_restore` testi henüz çalıştırılmadı.
+
+## 7. Gerçek veritabanına geçmeden önce zorunlu kontroller
 
 - Mevcut `pgdata` içeriği ve `__EFMigrationsHistory` **salt okunur** incelenmeli.
 - Güncel `pg_dump` yedeği alınmalı, geri yüklemesi ayrı ortamda sınanmalı.
