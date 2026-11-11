@@ -188,7 +188,46 @@ Test sonunda API ve yalnızca kendisinin oluşturduğu geçici
 konteyner kapatılır. Kaynak PostgreSQL ve yedek dosyası değişmez.
 **Bu prova betiği hazır ancak Windows üzerinde henüz çalıştırılmadı.**
 
-## 8. Gerçek veritabanına geçmeden önce zorunlu kontroller
+## 8. Migration provası sonucu ve gerçek veritabanına geçiş kararı
+
+**11 Kasım 2026, Adım 28.8.5:** Kullanıcının Windows PowerShell
+çıktısında **34/34** kontrol başarılı. Gerçek yedeğin geçici PostgreSQL
+kopyası üzerindeki üç migration sorunsuz uygulandı; migration geçmişi
+1 -> 4 oldu. İki kullanıcı, üç ilan ve sıfır sahiplik talebinin
+sayıları ile migration öncesi ortak veri alanlarının parmak izleri
+korundu. `Role=User` ve `IsHidden=false` varsayılanları doğrulandı.
+API migration izni kapatılarak yeniden başlatıldı ve çalıştı.
+
+**Gerçek kaynağın durumu halen: 1 uygulanmış, 3 bekleyen migration.**
+Şu aşamaya kadar gerçek `pgdata` üzerinde güncelleme yapılmadı.
+
+Üç yeni migration'ın `Up` metotları yalnızca yeni sütun, tablo
+ve indeksler ekliyor; `Down` metotları ise sütunları ve tabloları
+siliyor. Bu nedenle gerçek kaynağa uygulandıktan sonra güvenli
+geri dönüş için sıradan `Down` migration'ı otomatik çalıştırılmamalı;
+başarısızlık halinde önceden doğrulanmış tam yedekten geri yükleme
+için bakım penceresi ve açık prosedür hazırlanmalı.
+
+### Gerçek veritabanında migration öncesi GO / NO-GO
+
+- Ana API ve yazma yapan diğer işçiler durdurularak yazmalar dondurulmalı
+  (PostgreSQL konteynerinin kalıcı volume'u silinmeden).
+- Yedek yeniden güncellenmeli; yeni `pg_dump` dosyası ayrı kopyada
+  `pg_restore` ile tekrar doğrulanmalı. Eski yedek ikinci kopya olarak korunmalı.
+- Gerçek veritabanındaki migration geçmişi ve şema yeniden salt okunur
+  incelenmeli; beklenen 1/3 durumundan sapma varsa işlem durmalı.
+- Geçici kopyada incelenmiş, yalnızca bekleyen 3 migration'a ait
+  SQL ayrı üretim adımı olarak hazırlanmalı ve insan tarafından incelenmeli.
+- Migration uygulaması açıkça gerçek `kayip-esya-local/postgres`
+  hedefini göstermeli; rastgele/yanlış bağlantıya uygulama engellenmeli.
+- Başarılı uygulama sonrası 4 migration, yeni tablolar ve 2 kullanıcı /
+  3 ilan verilerinin korunması salt okunur kontrollerle doğrulanmalı.
+- API normal modda, `Database:ApplyPostgresMigrationsOnStartup=false`
+  durumunda tekrar başlatılmalı; sağlık ve yetki testleri çalışmalı.
+- Bu adım için kullanıcıdan ayrıca açık onay alınmalı. GitHub'daki
+  bu plan tek başına canlı migration izni değildir.
+
+## 9. Gerçek veritabanına geçmeden önce zorunlu kontroller
 
 - Mevcut `pgdata` içeriği ve `__EFMigrationsHistory` **salt okunur** incelenmeli.
 - Güncel `pg_dump` yedeği alınmalı, geri yüklemesi ayrı ortamda sınanmalı.
