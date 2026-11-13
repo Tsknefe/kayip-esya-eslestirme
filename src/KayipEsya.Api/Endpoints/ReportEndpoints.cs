@@ -40,6 +40,14 @@ public static class ReportEndpoints
             req.OccurredAt == default || req.OccurredAt > DateTimeOffset.UtcNow.AddDays(1))
             return Results.BadRequest(new { message = "Gecersiz esya kaydi. Alanlari kontrol edin." });
 
+        // Defense in depth: never trust a browser-only preflight.
+        var safety = SensitiveContentGuard.Analyze(title, description, location);
+        if (safety.RequiresReview)
+            return Results.BadRequest(new {
+                message = "Ilan metninde hassas bilgi olasiligi var. Alanlari duzeltin.",
+                warnings = safety.Warnings
+            });
+
         var report = new ItemReport
         {
             OwnerId = userId, ReportType = req.ReportType, Category = category,
