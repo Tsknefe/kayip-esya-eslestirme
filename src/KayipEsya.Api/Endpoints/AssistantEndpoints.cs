@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 namespace KayipEsya.Api.Endpoints;
 
 public sealed record AssistantMessageRequest(string? Text);
+public sealed record PrivacyCheckRequest(string? Title, string? Description, string? LocationText);
 
 public static class AssistantEndpoints
 {
@@ -14,6 +15,8 @@ public static class AssistantEndpoints
         app.MapPost("/api/v1/assistant/message", MessageAsync)
             .WithTags("Assistant")
             .RequireAuthorization();
+        app.MapPost("/api/v1/assistant/privacy-check", PrivacyCheckAsync)
+            .WithTags("Assistant").RequireAuthorization();
         app.MapPost("/api/v1/assistant/draft", DraftAsync)
             .WithTags("Assistant").RequireAuthorization();
         app.MapPost("/api/v1/assistant/ai-message", AiMessageAsync)
@@ -37,6 +40,19 @@ public static class AssistantEndpoints
         // AI receives only the message and the authenticated user's report count.
         // Existing deterministic guidance remains the safe fallback.
         return Results.Ok(await ai.ReplyAsync(text, ownCount, ct));
+    }
+
+    // Suggest warnings only; never stores or echoes sensitive user text.
+    private static IResult PrivacyCheckAsync(
+        PrivacyCheckRequest request, ClaimsPrincipal principal)
+    {
+        if (!CurrentUser.TryGetId(principal, out _))
+            return Results.Unauthorized();
+        if (request.Title?.Length > 120 || request.Description?.Length > 2000 ||
+            request.LocationText?.Length > 140)
+            return Results.BadRequest(new { message = "Gecersiz alan uzunlugu." });
+        return Results.Ok(SensitiveContentGuard.Analyze(
+            request.Title, request.Description, request.LocationText));
     }
 
     private static IResult DraftAsync(
