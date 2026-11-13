@@ -209,6 +209,33 @@ try {
     $privateClaimList = Send-Api 'GET' '/api/v1/admin/claims' $null $a
     Expect-Status 'Regular user cannot enumerate all claims' $privateClaimList 403
 
+    # Privacy preflight must require authentication and never disclose raw findings.
+    $privacyAnon = Send-Api 'POST' '/api/v1/assistant/privacy-check' @{
+        title = 'Kulaklik'; description = 'Bana mail at'; locationText = 'Kutuphane'
+    }
+    Expect-Status 'Anonymous privacy preflight denied' $privacyAnon 401
+
+    $privacyReview = Send-Api 'POST' '/api/v1/assistant/privacy-check' @{
+        title = 'Kulaklik'; description = 'ada.ornek@example.com'; locationText = 'Kutuphane'
+    } $a
+    Expect-Status 'Privacy preflight accepts authorized user' $privacyReview 200
+    Check 'Privacy preflight flags email' ($privacyReview.Data.requiresReview -eq $true)
+    Check 'Privacy preflight never echoes email' (
+        ($privacyReview.Data | ConvertTo-Json -Depth 8) -notmatch 'ada.ornek@example.com'
+    )
+
+    $publicLeak = Send-Api 'POST' '/api/v1/reports/' @{
+        reportType = 'Lost'; category = 'Elektronik'; title = 'Kayip kulaklik';
+        description = 'Bana 0532 123 45 67 uzerinden ulasin'; color = 'Siyah';
+        brand = 'Samsung'; locationText = 'Kutuphane';
+        occurredAt = ([DateTimeOffset]::UtcNow.AddMinutes(-15).ToString('o'))
+    } $a
+    Expect-Status 'Public report with personal contact is rejected' $publicLeak 400
+    Check 'Rejected report response omits raw phone' ($publicLeak.ErrorBody -notmatch '0532 123')
+    $postRejectMine = Send-Api 'GET' '/api/v1/reports/mine' $null $a
+    Expect-Status 'Own reports remain readable after rejected create' $postRejectMine 200
+    Check 'Rejected personal-data report was not stored' (@($postRejectMine.Data).Count -eq 0)
+
     $lostId = Make-Report 'Lost' $a 'Siyah Sony kablosuz kulaklik'
     $foundId = Make-Report 'Found' $b 'Siyah Sony kablosuz kulaklik'
 
