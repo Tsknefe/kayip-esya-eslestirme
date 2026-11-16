@@ -14,3 +14,9 @@ public sealed record CreateReportRequest(
     string LocationText,
     DateTimeOffset OccurredAt);
 public sealed record UpdateReportStatusRequest(ReportStatus Status);
+
+public sealed record UpdateReportIdentityRequest(
+    string? Title,
+    string? Brand,
+    string? ExpectedTitle,
+    string? ExpectedBrand);
