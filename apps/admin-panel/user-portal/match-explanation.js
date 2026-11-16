@@ -9,8 +9,8 @@
   const STATUS_TEXT = Object.freeze({
     source_inactive: "Bu ilan pasif veya gizli. Aktif ve görünür ilanlar için eşleştirme yapılabilir.",
     no_opposite_reports: "Karşı türde aktif ve görünür eşya ilanı bulunamadı.",
-    no_category_candidates: "İncelenen adaylar arasında aynı kategoride eşya bulunamadı.",
-    below_threshold: "Aynı kategoride adaylar var ancak hiçbiri seçilen benzerlik eşiğine ulaşamadı.",
+    no_category_candidates: "İncelenen adaylar arasında uyumlu eşya türü bulunamadı.",
+    below_threshold: "Uyumlu eşya türünde adaylar var ancak hiçbiri seçilen benzerlik eşiğine ulaşamadı.",
     matches_available: "Eşleşme durumu değişmiş olabilir. Sonuçları yeniden yükleyebilirsin."
   });
   function summarize(payload) {
