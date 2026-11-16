@@ -18,6 +18,7 @@ public static class ReportEndpoints
         reports.MapGet("/mine", MineAsync);
         reports.MapGet("/{id:guid}", GetAsync);
         reports.MapPatch("/{id:guid}/status", ChangeStatusAsync);
+        reports.MapPatch("/{id:guid}/identity", UpdateIdentityAsync);
         reports.MapGet("/{id:guid}/matches", MatchesAsync).WithTags("Matches");
         reports.MapGet("/{id:guid}/hybrid-matches", HybridMatchesAsync).WithTags("Matches");
         return app;
@@ -77,6 +78,76 @@ public static class ReportEndpoints
         var report = await db.Reports.AsNoTracking()
             .FirstOrDefaultAsync(r => r.Id == id && r.OwnerId == userId, ct);
         return report is null ? Results.NotFound() : Results.Ok(ReportResponse.From(report));
+    }
+
+    // Owner-controlled correction of user-entered title and brand only.
+    // The vision model never writes these fields. Optimistic comparison prevents
+    // overwriting a newer edit from another tab. Existing claims are protected.
+    private static async Task<IResult> UpdateIdentityAsync(
+        Guid id, UpdateReportIdentityRequest request, ClaimsPrincipal principal,
+        AppDbContext db, RabbitMqReportPublisher events, CancellationToken ct)
+    {
+        if (!CurrentUser.TryGetId(principal, out Guid ownerId))
+            return Results.Unauthorized();
+
+        var report = await db.Reports.AsNoTracking()
+            .FirstOrDefaultAsync(r => r.Id == id && r.OwnerId == ownerId, ct);
+        if (report is null) return Results.NotFound();
+        if (report.Status != ReportStatus.Active || report.IsHidden)
+            return Results.Conflict(new
+            { message = "Yalnizca aktif ve gorunur ilanlar duzenlenebilir." });
+
+        string title = (request.Title ?? "").Trim();
+        string? brand = string.IsNullOrWhiteSpace(request.Brand)
+            ? null : request.Brand.Trim();
+        if (title.Length is < 3 or > 120 || brand?.Length > 60 ||
+            request.ExpectedTitle is null ||
+            request.ExpectedTitle.Length > 120 ||
+            request.ExpectedBrand?.Length > 60)
+            return Results.BadRequest(new { message = "Baslik veya marka alani gecersiz." });
+
+        var textSafety = SensitiveContentGuard.Analyze(title, brand, null);
+        if (textSafety.RequiresReview)
+            return Results.BadRequest(new
+            { message = "Baslik veya marka alaninda hassas bilgi olasiligi var.",
+              warnings = textSafety.Warnings });
+
+        var titleBrand = ReportBrandConsistency.Inspect(title, brand);
+        if (titleBrand.RequiresCorrection)
+            return Results.BadRequest(new
+            { message = "Baslik ve marka alani tutarsiz. Ikisini birlikte duzeltin.",
+              brandConsistency = titleBrand });
+
+        bool claimInProgress = await db.OwnershipClaims.AsNoTracking().AnyAsync(
+            claim => (claim.LostReportId == id || claim.FoundReportId == id) &&
+                (claim.Status == OwnershipClaimStatus.Pending ||
+                 claim.Status == OwnershipClaimStatus.Approved), ct);
+        if (claimInProgress)
+            return Results.Conflict(new
+            { message = "Bekleyen veya onayli sahiplik basvurusu olan ilan duzenlenemez." });
+
+        // Atomically compare original values. No partial title-only update.
+        int changed = await db.Reports
+            .Where(r => r.Id == id && r.OwnerId == ownerId &&
+                r.Status == ReportStatus.Active && !r.IsHidden &&
+                r.Title == request.ExpectedTitle && r.Brand == request.ExpectedBrand)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(r => r.Title, title)
+                .SetProperty(r => r.Brand, brand), ct);
+        if (changed != 1)
+            return Results.Conflict(new
+            { message = "Ilan baska bir oturumda degisti. Sayfayi yenileyip tekrar dene." });
+
+        // Refresh response without exposing other users' report internals.
+        var updated = await db.Reports.AsNoTracking()
+            .FirstAsync(r => r.Id == id && r.OwnerId == ownerId, ct);
+        await events.PublishChangedAsync(id, ct);
+        return Results.Ok(new
+        {
+            report = ReportResponse.From(updated),
+            brandConsistency = ReportBrandConsistency.Inspect(updated.Title, updated.Brand),
+            note = "Ilani yalnizca sahibi duzeltti. Fotoğraftaki marka yapay zeka tarafindan dogrulanmis sayilmaz."
+        });
     }
 
     private static async Task<IResult> ChangeStatusAsync(
