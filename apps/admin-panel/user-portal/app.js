@@ -264,6 +264,59 @@
     attach(toolbar,mic,draft,read);attach(voice,transcript,toolbar);
     const f=create("form",{id:"new-report",class:"form-grid"});
     f.innerHTML=`<label>İlan türü<select name="reportType" required><option value="Lost">Kayıp eşya</option><option value="Found">Bulunan eşya</option></select></label><label>Kategori<input name="category" required minlength="2" maxlength="60" placeholder="Elektronik"></label><label>Başlık<input name="title" required minlength="3" maxlength="120" placeholder="Siyah kablosuz kulaklık"></label><label>Konum<input name="locationText" required minlength="3" maxlength="140" placeholder="Kütüphane giriş katı"></label><label>Renk<input name="color" maxlength="40" placeholder="Siyah"></label><label>Marka<input name="brand" maxlength="60" placeholder="Varsa"></label><label>Olay tarihi ve saati<input type="datetime-local" name="occurredAt" required></label><label class="full">Açıklama<textarea name="description" maxlength="2000" placeholder="Kimlik bilgisi, telefon, öğrenci numarası gibi özel bilgileri paylaşmayın."></textarea></label><div class="full"><button class="btn primary" type="submit">Gizlilik kontrolü ve ilanı kaydet</button></div>`;
+    // Explicit preview only: never overwrite a category without a separate
+    // user action, and never auto-store a server-generated suggestion.
+    const categoryHint = create("div", {class:"full category-hint"});
+    const categoryButton = button("Başlıktan kategori öner", async () => {
+      const requestedTitle = f.elements.title.value.trim();
+      if (requestedTitle.length < 3 || requestedTitle.length > 120) {
+        throw new Error("Önce 3-120 karakterlik bir ilan başlığı gir.");
+      }
+      categoryButton.disabled = true;
+      categoryHintText.textContent = "Kategori önerisi kontrol ediliyor...";
+      try {
+        const payload = await request("/api/v1/reports/category-suggestion", {
+          method:"POST",body:{title:requestedTitle}
+        });
+        if (f.elements.title.value.trim() !== requestedTitle) {
+          categoryHintText.textContent = "Başlık değişti. Öneriyi yeniden iste.";
+          return;
+        }
+        if (!window.KayipCategorySuggestion) throw new Error("Kategori öneri modülü yok.");
+        const suggestion = window.KayipCategorySuggestion.summarize(payload);
+        categoryHintText.textContent = suggestion.category
+          ? `Önerilen kategori: ${suggestion.category}. ${suggestion.message}`
+          : suggestion.message;
+        if (suggestion.category) {
+          const suggested = suggestion.category;
+          const apply = button("Öneriyi kategoriye uygula", () => {
+            if (f.elements.title.value.trim() !== requestedTitle) {
+              categoryHintText.textContent = "Başlık değişti. Öneriyi yeniden iste.";
+              apply.remove();
+              return;
+            }
+            const existing = f.elements.category.value.trim();
+            if (existing && existing !== suggested &&
+                !confirm(`Mevcut kategori değiştirilsin mi? Yeni kategori: ${suggested}`)) return;
+            f.elements.category.value = suggested;
+            categoryHintText.textContent =
+              `Kategori ${suggested} olarak forma yazıldı. İlan henüz kaydedilmedi; bilgileri kontrol et.`;
+            apply.remove();
+          });
+          categoryHint.append(apply);
+        }
+      } finally { categoryButton.disabled = false; }
+    });
+    const categoryHintText = node("p", "muted",
+      "Öneriler kural tabanlıdır; otomatik kaydedilmez ve fotoğraftaki eşyanın doğrulandığı anlamına gelmez.");
+    categoryHint.append(categoryButton, categoryHintText);
+    f.insertBefore(categoryHint, f.querySelector("div.full"));
+    f.elements.title.addEventListener("input", () => {
+      categoryHint.querySelectorAll("button").forEach(button => {
+        if (button !== categoryButton) button.remove();
+      });
+      categoryHintText.textContent = "Başlık değişti. Güncel öneri için butona yeniden bas.";
+    });
     f.elements.occurredAt.value=localDate(new Date());
     f.addEventListener("submit",async event=>{
       event.preventDefault();const b=f.querySelector("button[type=submit]");b.disabled=true;
