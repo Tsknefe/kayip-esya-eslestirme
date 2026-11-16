@@ -16,7 +16,7 @@ public static class ReportEndpoints
             .RequireAuthorization();
         reports.MapPost("/", CreateAsync);
         reports.MapGet("/mine", MineAsync);
-        reports.MapPost("/category-suggestion", SuggestCategoryAsync).RequireRateLimiting("local-ai");
+        reports.MapPost("/category-suggestion", SuggestCategoryAsync).RequireRateLimiting("category-suggestion");
         reports.MapGet("/{id:guid}", GetAsync);
         reports.MapPatch("/{id:guid}/status", ChangeStatusAsync);
         reports.MapPatch("/{id:guid}/identity", UpdateIdentityAsync);
