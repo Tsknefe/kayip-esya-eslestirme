@@ -328,6 +328,17 @@ try {
         -not [string]::IsNullOrWhiteSpace($analysis.Data.suggestedColor) -and
         [double]$analysis.Data.sampleShare -gt 0)
 
+    # The privacy endpoint cannot be used to inspect another user's photo.
+    $anonPrivacy = Send-Api 'POST' ($photoBase + '/privacy-check')
+    Expect-Status 'Anonymous photo privacy scan denied' $anonPrivacy 401
+    $strangerPrivacy = Send-Api 'POST' ($photoBase + '/privacy-check') $null $c
+    Expect-Status 'Stranger cannot inspect photo privacy' $strangerPrivacy 404
+    $disabledPrivacy = Send-Api 'POST' ($photoBase + '/privacy-check') $null $a
+    Expect-Status 'Disabled privacy model fails closed' $disabledPrivacy 503
+    Check 'Disabled privacy scan response never includes photo text' (
+        $disabledPrivacy.ErrorBody -notmatch 'secret|token|password'
+    )
+
     $privateRecognize = Send-Api 'POST' ($photoBase + '/recognize') $null $c
     Expect-Status 'Unrelated user cannot invoke vision model on photo' $privateRecognize 404
     $disabledRecognize = Send-Api 'POST' ($photoBase + '/recognize') $null $a
