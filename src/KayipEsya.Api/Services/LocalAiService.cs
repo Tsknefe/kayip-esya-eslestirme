@@ -197,9 +197,9 @@ public sealed class LocalAiService(HttpClient http, IConfiguration configuration
                     "Do not transcribe, quote, identify, or return any names, numbers, secrets, faces, addresses or private text. " +
                     "Analyze only whether potentially sensitive visual elements are present. " +
                     "Return exactly one JSON object with ONLY these eight boolean keys and no other text: " +
-                    "{\\"identityDocument\\":false,\\"studentCard\\":false,\\"personFace\\":false," +
-                    "\\"qrCode\\":false,\\"barcode\\":false,\\"personalText\\":false," +
-                    "\\"paymentCard\\":false,\\"licensePlate\\":false}. " +
+                    "{\"identityDocument\":false,\"studentCard\":false,\"personFace\":false," +
+                    "\"qrCode\":false,\"barcode\":false,\"personalText\":false," +
+                    "\"paymentCard\":false,\"licensePlate\":false}. " +
                     "Set true if an element may be visible. Never claim the image is safe."
             },
             new {
