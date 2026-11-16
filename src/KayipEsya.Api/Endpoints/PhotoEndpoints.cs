@@ -8,6 +8,7 @@ namespace KayipEsya.Api.Endpoints;
 
 public sealed record PrepareShareRequest(PhotoMaskRectangle[]? Rectangles);
 public sealed record PublishShareRequest(bool ConfirmManualReview);
+public sealed record BrandFocusRequest(double X, double Y, double Width, double Height);
 
 /// <summary>
 /// Authorized owner-only photo API. Image capture itself is the web/mobile
@@ -25,6 +26,7 @@ public static class PhotoEndpoints
         photos.MapGet("/thumbnail", ThumbnailAsync);
         photos.MapGet("/analyze", AnalyzeAsync);
         photos.MapPost("/recognize", RecognizeAsync).RequireRateLimiting("local-ai");
+        photos.MapPost("/brand-focus", BrandFocusAsync).RequireRateLimiting("local-ai");
         photos.MapPost("/privacy-check", PrivacyCheckAsync).RequireRateLimiting("local-ai");
         photos.MapGet("/similar", SimilarAsync);
         photos.MapPost("/share/prepare", PrepareShareAsync).RequireRateLimiting("photo-share");
@@ -191,6 +193,43 @@ public static class PhotoEndpoints
             // or internal connection details to clients.
             return Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable,
                 title: "Local vision model is unavailable.");
+        }
+    }
+
+    // Focused brand inspection is owner-only and advisory. A smaller region
+    // helps when a real logo is legible; it is not OCR or guaranteed recognition.
+    private static async Task<IResult> BrandFocusAsync(
+        Guid id, BrandFocusRequest request, ClaimsPrincipal principal,
+        AppDbContext db, PhotoStorage storage, LocalAiService ai,
+        CancellationToken ct)
+    {
+        if (!CurrentUser.TryGetId(principal, out Guid userId))
+            return Results.Unauthorized();
+        bool owner = await db.Reports.AsNoTracking().AnyAsync(
+            r => r.Id == id && r.OwnerId == userId, ct);
+        if (!owner) return Results.NotFound();
+
+        var region = new PhotoBrandFocus.Region(
+            request.X, request.Y, request.Width, request.Height);
+        if (!PhotoBrandFocus.IsValid(region))
+            return Results.BadRequest(new { message = "Marka bolgesi gecersiz." });
+        if (!ai.Enabled)
+            return Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable,
+                title: "Local brand vision model is unavailable.");
+
+        string path = storage.FullPath(id);
+        if (!File.Exists(path)) return Results.NotFound();
+        try
+        {
+            byte[] crop = PhotoBrandFocus.CreateFocusedJpeg(path, region);
+            var suggestion = await ai.InspectBrandFocusAsync(crop, ct);
+            return Results.Ok(suggestion);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (Exception)
+        {
+            return Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable,
+                title: "Local brand inspection unavailable.");
         }
     }
 
