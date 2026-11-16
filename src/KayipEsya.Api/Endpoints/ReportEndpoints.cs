@@ -198,6 +198,7 @@ public static class ReportEndpoints
             .Where(r => r.ReportType == opposite &&
                 r.Status == ReportStatus.Active && !r.IsHidden && r.OwnerId != userId)
             .OrderByDescending(r => r.CreatedAtUtc)
+            .ThenBy(r => r.Id)
             .Take(200).ToListAsync(ct);
 
         string sourceCategory = MatchingService.Normalize(source.Category);
@@ -260,6 +261,7 @@ public static class ReportEndpoints
                 r.Status == ReportStatus.Active && !r.IsHidden &&
                 r.OwnerId != userId)
             .OrderByDescending(r => r.CreatedAtUtc)
+            .ThenBy(r => r.Id)
             .Take(201).ToListAsync(ct);
         bool partial = visible.Count > 200;
         var sample = visible.Take(200);
