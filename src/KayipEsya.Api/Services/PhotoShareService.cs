@@ -16,6 +16,7 @@ public sealed class PhotoShareService(PhotoStorage original)
     private const int MaxRegions = 24;
     private const long MaxPixels = 12_000_000;
     private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> Locks = new();
+    private static readonly ConcurrentDictionary<Guid, long> Revisions = new();
 
     private static SemaphoreSlim Gate(Guid id) =>
         Locks.GetOrAdd(id, static _ => new SemaphoreSlim(1, 1));
@@ -52,6 +53,7 @@ public sealed class PhotoShareService(PhotoStorage original)
         try
         {
             // Editing REVOKES any prior publication before reading or writing.
+            Revisions.AddOrUpdate(id, 1L, static (_, old) => old + 1);
             if (File.Exists(Shared(id))) File.Delete(Shared(id));
             if (File.Exists(Draft(id))) File.Delete(Draft(id));
 
@@ -109,6 +111,21 @@ public sealed class PhotoShareService(PhotoStorage original)
         finally { gate.Release(); }
     }
 
+    public async Task<(byte[] Bytes, long Version)?> ReadDraftSnapshotAsync(
+        Guid id, CancellationToken ct)
+    {
+        var gate = Gate(id);
+        await gate.WaitAsync(ct);
+        try
+        {
+            if (!File.Exists(original.FullPath(id)) || !File.Exists(Draft(id)))
+                return null;
+            var bytes = await File.ReadAllBytesAsync(Draft(id), ct);
+            return (bytes, Revisions.GetValueOrDefault(id));
+        }
+        finally { gate.Release(); }
+    }
+
     public async Task<byte[]?> ReadDraftAsync(Guid id, CancellationToken ct) =>
         await ReadAsync(id, Draft(id), ct);
 
@@ -129,14 +146,15 @@ public sealed class PhotoShareService(PhotoStorage original)
     }
 
     public async Task<bool> PublishIfUnchangedAsync(
-        Guid id, byte[] scannedDraft, CancellationToken ct)
+        Guid id, byte[] scannedDraft, long scannedVersion, CancellationToken ct)
     {
         var gate = Gate(id);
         await gate.WaitAsync(ct);
         try
         {
             string draft = Draft(id);
-            if (!File.Exists(original.FullPath(id)) || !File.Exists(draft))
+            if (Revisions.GetValueOrDefault(id) != scannedVersion ||
+                !File.Exists(original.FullPath(id)) || !File.Exists(draft))
                 return false;
             var current = await File.ReadAllBytesAsync(draft, ct);
             // A privacy scan result must apply to exactly the bytes made public.
@@ -162,6 +180,7 @@ public sealed class PhotoShareService(PhotoStorage original)
         await gate.WaitAsync(ct);
         try
         {
+            Revisions.AddOrUpdate(id, 1L, static (_, old) => old + 1);
             string file = Shared(id);
             if (!File.Exists(file)) return false;
             File.Delete(file);
@@ -176,6 +195,7 @@ public sealed class PhotoShareService(PhotoStorage original)
         await gate.WaitAsync(ct);
         try
         {
+            Revisions.AddOrUpdate(id, 1L, static (_, old) => old + 1);
             if (File.Exists(Shared(id))) File.Delete(Shared(id));
             if (File.Exists(Draft(id))) File.Delete(Draft(id));
             original.Delete(id);
