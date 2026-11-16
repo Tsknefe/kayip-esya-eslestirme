@@ -310,6 +310,53 @@ try {
     Check 'Disabled auto recognition cannot modify stored report' ($null -eq $autoUpload.aiSuggestion)
 
 
+    # Shared photos are private-by-default. The owner must explicitly
+    # create a redacted draft and approve publication after privacy scanning.
+    $anonShared = Send-Api 'GET' ($photoBase + '/shared')
+    Expect-Status 'Anonymous cannot view shared image' $anonShared 401
+    $outsiderDraft = Send-Api 'GET' ($photoBase + '/share/preview') $null $c
+    Expect-Status 'Outsider cannot view private masked draft' $outsiderDraft 404
+    $outsiderPrepare = Send-Api 'POST' ($photoBase + '/share/prepare') @{
+        rectangles = @(@{ x = 0.1; y = 0.1; width = 0.5; height = 0.5 })
+    } $c
+    Expect-Status 'Outsider cannot prepare another user image' $outsiderPrepare 404
+    $unpublished = Send-Api 'GET' ($photoBase + '/shared') $null $b
+    Expect-Status 'No photo is shared before explicit approval' $unpublished 404
+
+    $invalidMasks = Send-Api 'POST' ($photoBase + '/share/prepare') @{
+        rectangles = @(@{ x = 0.9; y = 0.2; width = 0.4; height = 0.3 })
+    } $a
+    Expect-Status 'Out-of-bounds masking is rejected' $invalidMasks 400
+
+    $draft = Send-Api 'POST' ($photoBase + '/share/prepare') @{
+        rectangles = @(@{ x = 0.12; y = 0.12; width = 0.45; height = 0.35 })
+    } $a
+    Expect-Status 'Owner prepares private masked image' $draft 200
+    Check 'Masking is physically prepared, not published' (
+        $draft.Data.status -eq 'private_draft' -and $draft.Data.maskedAreas -eq 1
+    )
+    $stillPrivate = Send-Api 'GET' ($photoBase + '/shared') $null $b
+    Expect-Status 'Prepared draft is still inaccessible to outsider' $stillPrivate 404
+    $previewResponse = Invoke-WebRequest -Uri ($script:baseUrl + $photoBase + '/share/preview') `
+        -Headers $authA -UseBasicParsing -TimeoutSec 15
+    Check 'Owner downloads redacted preview (HTTP 200)' ($previewResponse.StatusCode -eq 200)
+
+    $withoutApproval = Send-Api 'POST' ($photoBase + '/share/publish') @{
+        confirmManualReview = $false
+    } $a
+    Expect-Status 'Publish requires explicit manual approval' $withoutApproval 400
+    $missingAi = Send-Api 'POST' ($photoBase + '/share/publish') @{
+        confirmManualReview = $true
+    } $a
+    Expect-Status 'Publish cannot bypass disabled privacy model' $missingAi 503
+    $notShared = Send-Api 'GET' ($photoBase + '/shared') $null $b
+    Expect-Status 'Failed privacy scan never publishes image' $notShared 404
+
+    $outsiderRevoke = Send-Api 'POST' ($photoBase + '/share/revoke') $null $b
+    Expect-Status 'Outsider cannot revoke owner publication' $outsiderRevoke 404
+    $ownerRevoke = Send-Api 'POST' ($photoBase + '/share/revoke') $null $a
+    Expect-Status 'Owner can revoke photo sharing' $ownerRevoke 204
+
     $outsiderPhoto = Send-Api 'GET' $photoBase $null $c
     Expect-Status 'Other user cannot retrieve private photo' $outsiderPhoto 404
 
