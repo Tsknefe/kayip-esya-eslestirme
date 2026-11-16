@@ -73,6 +73,7 @@ else
 builder.Services.AddScoped<MatchCache>();
 // Private filesystem storage is intentionally outside wwwroot.
 builder.Services.AddSingleton<PhotoStorage>();
+builder.Services.AddSingleton<PhotoShareService>();
 builder.Services.AddHttpClient<LocalAiService>(client =>
 {
     client.Timeout = TimeSpan.FromMinutes(3);
