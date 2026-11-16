@@ -42,10 +42,12 @@ public static class PhotoEndpoints
         AppDbContext db, PhotoStorage storage, LocalAiService ai,
         CancellationToken ct, bool autoRecognize = false)
     {
-        if (!CurrentUser.TryGetId(principal, out _))
+        if (!CurrentUser.TryGetId(principal, out Guid ownerId))
             return Results.Unauthorized();
 
-        if (!await IsOwnerAsync(id, principal, db, ct))
+        var report = await db.Reports.AsNoTracking().FirstOrDefaultAsync(
+            r => r.Id == id && r.OwnerId == ownerId, ct);
+        if (report is null)
             return Results.NotFound();
 
         if (request.ContentLength is null)
@@ -111,7 +113,9 @@ public static class PhotoEndpoints
             photoUrl = $"/api/v1/reports/{id}/photo",
             thumbnailUrl = $"/api/v1/reports/{id}/photo/thumbnail",
             aiStatus,
-            aiSuggestion
+            aiSuggestion,
+            aiConsistency = aiSuggestion is null
+                ? null : PhotoReportConsistency.Compare(report, aiSuggestion)
         });
     }
 
@@ -141,7 +145,9 @@ public static class PhotoEndpoints
     {
         if (!CurrentUser.TryGetId(principal, out Guid userId))
             return Results.Unauthorized();
-        if (!await IsOwnerAsync(id, principal, db, ct))
+        var report = await db.Reports.AsNoTracking().FirstOrDefaultAsync(
+            r => r.Id == id && r.OwnerId == userId, ct);
+        if (report is null)
             return Results.NotFound();
         if (!ai.Enabled)
             return Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable,
@@ -153,7 +159,18 @@ public static class PhotoEndpoints
         {
             var bytes = await File.ReadAllBytesAsync(path, ct);
             var suggestion = await ai.RecognizeAsync(bytes, ct);
-            return Results.Ok(suggestion);
+            // Preserve existing recognition fields for older clients.
+            // Add advisory comparison; never persist or change the report.
+            return Results.Ok(new
+            {
+                suggestion.Category,
+                suggestion.Color,
+                suggestion.Brand,
+                suggestion.RequiresReview,
+                suggestion.Method,
+                suggestion.Note,
+                consistency = PhotoReportConsistency.Compare(report, suggestion)
+            });
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
