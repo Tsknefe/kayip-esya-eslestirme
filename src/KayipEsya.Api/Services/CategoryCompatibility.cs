@@ -17,7 +17,7 @@ public static class CategoryCompatibility
         new("headphones", "electronics", "Kulaklık",
             ["kulaklik", "kulakliklar", "kulakliklari"],
             ["kulaklik", "kulakligi", "kulakliklar", "kulakliklari",
-             "kulakligim", "kulakligimi", "kulakligimi", "earbuds", "airpods"]),
+             "kulakligim", "kulakligimi", "earbuds", "airpods"]),
         new("phone", "electronics", "Telefon",
             ["telefon", "cep telefonu", "akilli telefon"],
             ["telefon", "telefonu", "telefonum", "telefonumu", "iphone"]),
@@ -44,7 +44,7 @@ public static class CategoryCompatibility
 
     private static readonly string[] AccessoryTokens =
         ["kilif", "kilifi", "kutusu", "kutum", "stand", "standi",
-         "askisi", "kabi", "kabı", "case", "holder"];
+         "askisi", "kabi", "case", "holder"];
 
     private static bool HasAccessory(string[] tokens) =>
         tokens.Any(t => AccessoryTokens.Contains(t, StringComparer.Ordinal));
@@ -103,13 +103,22 @@ public static class CategoryCompatibility
 
         if (!left.Value.Broad && !right.Value.Broad)
             return left.Value.Specific!.Id == right.Value.Specific!.Id;
+
+        // Explicit category and explicit different title type contradict each
+        // other. Do not use that report as proof for a broad-to-specific bridge.
+        if ((!left.Value.Broad && (IsAmbiguous(titleA) ||
+            TitleKind(titleA) is { } titleLeft && titleLeft.Id != left.Value.Specific!.Id)) ||
+            (!right.Value.Broad && (IsAmbiguous(titleB) ||
+            TitleKind(titleB) is { } titleRight && titleRight.Id != right.Value.Specific!.Id)))
+            return false;
         if (left.Value.Broad && right.Value.Broad)
         {
             // Generic-to-generic is only possible when there is no explicit
             // disagreement or ambiguity in the declared item types.
             if (IsAmbiguous(titleA) || IsAmbiguous(titleB)) return false;
-            return lKind is null && rKind is null ||
-                lKind is not null && rKind is not null && lKind.Id == rKind.Id;
+            // Two vague broad categories cannot establish a meaningful
+            // object-type match; require one explicit shared item type in EACH.
+            return lKind is not null && rKind is not null && lKind.Id == rKind.Id;
         }
 
         if (left.Value.Broad && (IsAmbiguous(titleA) || lKind is null)) return false;
