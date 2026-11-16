@@ -7,6 +7,7 @@ using Xunit;
 
 namespace KayipEsya.Tests;
 
+[Collection("Local AI model inference")]
 public sealed class PhotoPrivacySafetyTests
 {
     private const string Empty = """
