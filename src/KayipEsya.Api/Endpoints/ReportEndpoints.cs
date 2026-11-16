@@ -21,6 +21,7 @@ public static class ReportEndpoints
         reports.MapPatch("/{id:guid}/identity", UpdateIdentityAsync);
         reports.MapGet("/{id:guid}/matches", MatchesAsync).WithTags("Matches");
         reports.MapGet("/{id:guid}/hybrid-matches", HybridMatchesAsync).WithTags("Matches");
+        reports.MapGet("/{id:guid}/hybrid-match-explanation", HybridMatchExplanationAsync).WithTags("Matches");
         return app;
     }
 
@@ -197,6 +198,7 @@ public static class ReportEndpoints
             .Where(r => r.ReportType == opposite &&
                 r.Status == ReportStatus.Active && !r.IsHidden && r.OwnerId != userId)
             .OrderByDescending(r => r.CreatedAtUtc)
+            .ThenBy(r => r.Id)
             .Take(200).ToListAsync(ct);
 
         string sourceCategory = MatchingService.Normalize(source.Category);
@@ -225,6 +227,82 @@ public static class ReportEndpoints
         return Results.Ok(results
             .OrderByDescending(x => x.Score).ThenBy(x => x.Candidate.Id)
             .Take(limit).ToArray());
+    }
+
+    /// <summary>
+    /// Explains why an owner's hybrid match list may be empty. Only aggregate
+    /// reason codes are returned: no candidates, category mismatch, or score
+    /// below the threshold. No individual hidden/below-threshold reports leak.
+    /// Uses the same score calculation and 200-item scan bound as hybrid-matches.
+    /// </summary>
+    private static async Task<IResult> HybridMatchExplanationAsync(
+        Guid id, ClaimsPrincipal principal, AppDbContext db,
+        PhotoStorage storage, CancellationToken ct, double minScore = 0.45)
+    {
+        if (!CurrentUser.TryGetId(principal, out Guid userId))
+            return Results.Unauthorized();
+        if (!double.IsFinite(minScore) || minScore is < 0.45 or > 1)
+            return Results.BadRequest(new { message = "minScore 0.45-1 olmali." });
+
+        var source = await db.Reports.AsNoTracking().FirstOrDefaultAsync(
+            r => r.Id == id && r.OwnerId == userId, ct);
+        if (source is null) return Results.NotFound();
+        if (source.Status != ReportStatus.Active || source.IsHidden)
+            return Results.Ok(MatchExplanation.Build(
+                false, 0, 0, 0, false, false, minScore));
+
+        var opposite = source.ReportType == ReportType.Lost
+            ? ReportType.Found : ReportType.Lost;
+
+        // 201st entry is a sentinel: never mistake a 200-row scan for
+        // an exhaustive search across all older candidate reports.
+        var visible = await db.Reports.AsNoTracking()
+            .Where(r => r.ReportType == opposite &&
+                r.Status == ReportStatus.Active && !r.IsHidden &&
+                r.OwnerId != userId)
+            .OrderByDescending(r => r.CreatedAtUtc)
+            .ThenBy(r => r.Id)
+            .Take(201).ToListAsync(ct);
+        bool partial = visible.Count > 200;
+        var sample = visible.Take(200);
+
+        string normalizedCategory = MatchingService.Normalize(source.Category);
+        var inCategory = sample
+            .Where(r => MatchingService.Normalize(r.Category) == normalizedCategory)
+            .ToList();
+
+        if (inCategory.Count == 0)
+            return Results.Ok(MatchExplanation.Build(
+                true, Math.Min(visible.Count, 200), 0, 0, partial, false, minScore));
+
+        var sourcePhoto = PhotoSimilarity.TryFingerprint(storage.FullPath(source.Id));
+        if (sourcePhoto is not null && !PhotoSimilarity.HasUsableTexture(sourcePhoto))
+            sourcePhoto = null;
+
+        int passing = 0;
+        bool photoCompared = false;
+        foreach (var candidate in inCategory)
+        {
+            ct.ThrowIfCancellationRequested();
+            double text = MatchingService.Similarity(source, candidate);
+            double? imageScore = null;
+            if (sourcePhoto is not null)
+            {
+                var candidatePhoto = PhotoSimilarity.TryFingerprint(storage.FullPath(candidate.Id));
+                if (candidatePhoto is not null &&
+                    PhotoSimilarity.HasUsableTexture(candidatePhoto))
+                {
+                    imageScore = PhotoSimilarity.Score(sourcePhoto, candidatePhoto);
+                    photoCompared = true;
+                }
+            }
+            if (HybridMatchingService.Combine(text, imageScore).Score >= minScore)
+                passing++;
+        }
+
+        return Results.Ok(MatchExplanation.Build(
+            true, Math.Min(visible.Count, 200), inCategory.Count,
+            passing, partial, photoCompared, minScore));
     }
 
     private static async Task<IResult> MatchesAsync(

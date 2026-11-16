@@ -180,6 +180,20 @@
       feedback.remove();
       if (!data.length) {
         group.append(empty("Eşik üzerinde eşleşme bulunamadı."));
+        if (hybrid) {
+          const details = create("section", {class:"panel match-explanation", "aria-label":"Eşleştirme açıklaması"});
+          details.append(node("h3", "", "Neden eşleşme bulunamadı?"));
+          group.append(details);
+          try {
+            const payload = await request(
+              `/api/v1/reports/${encodeURIComponent(report.id)}/hybrid-match-explanation?minScore=0.45`);
+            if (!window.KayipMatchExplanation) throw new Error("Açıklama modülü yok.");
+            const explanation = window.KayipMatchExplanation.summarize(payload);
+            explanation.lines.forEach(line => details.append(node("p", "muted", line)));
+          } catch {
+            details.append(node("p", "warning", "Eşleşme nedeni şu an görüntülenemiyor; sonuçlar doğrulanamadı."));
+          }
+        }
       } else {
         for (const result of data) {
           const r = create("div", {class:"record result"});
@@ -198,7 +212,7 @@
           group.append(r);
         }
       }
-      if (hybrid) {
+      if (hybrid && data.length) {
         group.append(node("p", "hint", data.some(item => item.photoUsed)
           ? "Görsel karşılaştırma en az bir sonuçta kullanıldı."
           : "Bu sonuçlarda görsel karşılaştırma kullanılmadı; fotoğraf bileşeni yoksa hibrit puan metinsel verilerle hesaplanır."));

@@ -237,7 +237,25 @@ try {
     Check 'Rejected personal-data report was not stored' (@($postRejectMine.Data).Count -eq 0)
 
     $lostId = Make-Report 'Lost' $a 'Siyah Sony kablosuz kulaklik'
+    $explainUrl = "/api/v1/reports/$lostId/hybrid-match-explanation"
+    $anonExplain = Send-Api 'GET' $explainUrl
+    Expect-Status 'Anonymous cannot inspect matching explanation' $anonExplain 401
+    $noFoundExplain = Send-Api 'GET' $explainUrl $null $a
+    Expect-Status 'Owner gets aggregate no-opposite explanation' $noFoundExplain 200
+    Check 'No opposite active report is explained without private preview' (
+        $noFoundExplain.Data.code -eq 'no_opposite_reports' -and
+        ($noFoundExplain.Data | ConvertTo-Json -Depth 6) -notmatch 'candidate|ownerId|email'
+    )
     $foundId = Make-Report 'Found' $b 'Siyah Sony kablosuz kulaklik'
+    $notOwnerExplain = Send-Api 'GET' $explainUrl $null $c
+    Expect-Status 'Another user cannot explain someone else report' $notOwnerExplain 404
+    $availableExplain = Send-Api 'GET' $explainUrl $null $a
+    Expect-Status 'Owner can inspect matching explanation' $availableExplain 200
+    Check 'Explanation detects at least one eligible match' (
+        $availableExplain.Data.code -eq 'matches_available'
+    )
+    $badThresholdExplain = Send-Api 'GET' ($explainUrl + '?minScore=0.1') $null $a
+    Expect-Status 'Explanation threshold cannot be reduced below privacy floor' $badThresholdExplain 400
 
     # Deterministic chatbot API: authenticated, no third-party AI provider.
     $guideNoAuth = Send-Api 'POST' '/api/v1/assistant/message' @{ text = 'bildirimlerim' }
@@ -552,6 +570,11 @@ try {
     $delivered = Send-Api 'POST' ("/api/v1/claims/$claimId/deliver") $null $b
     Expect-Status 'Deliver approved item' $delivered 200
     Check 'Claim becomes Delivered' ($delivered.Data.status -eq 'Delivered')
+    $inactiveExplain = Send-Api 'GET' $explainUrl $null $a
+    Expect-Status 'Resolved report returns safe inactive explanation' $inactiveExplain 200
+    Check 'No matching attempt on resolved report' (
+        $inactiveExplain.Data.code -eq 'source_inactive'
+    )
 
     $lostAfter = Send-Api 'GET' ("/api/v1/reports/$lostId") $null $a
     $foundAfter = Send-Api 'GET' ("/api/v1/reports/$foundId") $null $b
