@@ -375,11 +375,11 @@ public static class PhotoEndpoints
             return Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable,
                 title: "Fotograf paylasimi icin gizlilik modeli gerekli.");
 
-        var snapshot = await shares.ReadDraftAsync(id, ct);
+        var snapshot = await shares.ReadDraftSnapshotAsync(id, ct);
         if (snapshot is null) return Results.NotFound();
 
         PhotoPrivacySafety.Assessment inspection;
-        try { inspection = await ai.ScanPrivacyAsync(snapshot, ct); }
+        try { inspection = await ai.ScanPrivacyAsync(snapshot.Value.Bytes, ct); }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception)
         {
@@ -395,7 +395,8 @@ public static class PhotoEndpoints
             });
 
         // The scan above binds to the bytes, not just to a report ID.
-        if (!await shares.PublishIfUnchangedAsync(id, snapshot, ct))
+        if (!await shares.PublishIfUnchangedAsync(
+                id, snapshot.Value.Bytes, snapshot.Value.Version, ct))
             return Results.Conflict(new { message = "Onizleme degisti; yeniden denetle." });
 
         return Results.Ok(new
