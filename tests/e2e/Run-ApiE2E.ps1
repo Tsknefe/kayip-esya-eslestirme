@@ -617,6 +617,97 @@ try {
     Expect-Status 'Finder rejects claim' $rejected 200
     Check 'Claim becomes Rejected' ($rejected.Data.status -eq 'Rejected')
 
+    # Step 33.12 - use a disposable SQLite database to demonstrate the
+    # legacy broad Electronics vs specific Headphones category bridge.
+    $suggestNoAuth = Send-Api 'POST' '/api/v1/reports/category-suggestion' @{
+        title = 'Siyah JBL kulaklik'
+    }
+    Expect-Status 'Category hint requires authentication' $suggestNoAuth 401
+
+    $categoryHint = Send-Api 'POST' '/api/v1/reports/category-suggestion' @{
+        title = 'Siyah JBL kulaklik'
+    } $a
+    Expect-Status 'Owner receives advisory category suggestion' $categoryHint 200
+    Check 'Headphones are suggested but never auto-applied' (
+        $categoryHint.Data.code -eq 'suggestion' -and
+        $categoryHint.Data.category -eq 'Kulaklık' -and
+        $categoryHint.Data.requiresConfirmation -eq $true
+    )
+    $unknownHint = Send-Api 'POST' '/api/v1/reports/category-suggestion' @{
+        title = 'Kulaklik ve telefon'
+    } $a
+    Expect-Status 'Ambiguous title never receives forced category' $unknownHint 200
+    Check 'Multi-object category suggestion is ambiguous' (
+        $unknownHint.Data.code -eq 'ambiguous' -and $null -eq $unknownHint.Data.category
+    )
+    $sensitiveHint = Send-Api 'POST' '/api/v1/reports/category-suggestion' @{
+        title = 'Siyah kulaklik test@example.com'
+    } $a
+    Expect-Status 'Category suggestion rejects sensitive personal text' $sensitiveHint 400
+    Check 'Category suggestion never echoes email' (
+        $sensitiveHint.ErrorBody -notmatch 'test@example.com'
+    )
+
+    $nowForCategories = [DateTimeOffset]::UtcNow.AddMinutes(-25).ToString('o')
+    $legacyLost = Send-Api 'POST' '/api/v1/reports/' @{
+        reportType = 'Lost'; category = 'Kulaklik'
+        title = 'Siyah JBL kulaklik'; description = 'Esyam kayboldu'
+        color = 'Siyah'; brand = 'JBL'; locationText = 'Selcuk Universitesi Kutuphane'
+        occurredAt = $nowForCategories
+    } $a
+    Expect-Status 'Create specific-category lost report' $legacyLost 201
+    $legacyFound = Send-Api 'POST' '/api/v1/reports/' @{
+        reportType = 'Found'; category = 'Elektronik'
+        title = 'Siyah JBL kulaklik bulundu'; description = 'Bulunan test esyasi'
+        color = 'Siyah'; brand = 'JBL'; locationText = 'Selcuk Universitesi Kutuphane'
+        occurredAt = $nowForCategories
+    } $b
+    Expect-Status 'Create legacy broad-category found report' $legacyFound 201
+    $unrelatedFound = Send-Api 'POST' '/api/v1/reports/' @{
+        reportType = 'Found'; category = 'Elektronik'
+        title = 'Siyah Samsung telefon'; description = 'Baska bir elektronik esya'
+        color = 'Siyah'; brand = 'Samsung'; locationText = 'Selcuk Universitesi Kutuphane'
+        occurredAt = $nowForCategories
+    } $b
+    Expect-Status 'Create different-type found report' $unrelatedFound 201
+
+    $sampleId = [string]$legacyLost.Data.id
+    $textCategoryMatches = Send-Api 'GET' ("/api/v1/reports/$sampleId/matches?minScore=0.45") $null $a
+    Expect-Status 'Broad-specific category works in text match' $textCategoryMatches 200
+    Check 'Legacy Electronics headphones appear in text matches' (
+        @($textCategoryMatches.Data | Where-Object {
+            $_.candidate.id -eq $legacyFound.Data.id
+        }).Count -eq 1
+    )
+    Check 'Electronics phone excluded from headphone matches' (
+        @($textCategoryMatches.Data | Where-Object {
+            $_.candidate.id -eq $unrelatedFound.Data.id
+        }).Count -eq 0
+    )
+
+    $hybridCategoryMatches = Send-Api 'GET' ("/api/v1/reports/$sampleId/hybrid-matches?minScore=0.45") $null $a
+    Expect-Status 'Broad-specific category works in hybrid match' $hybridCategoryMatches 200
+    Check 'Legacy category candidate appears in hybrid list' (
+        @($hybridCategoryMatches.Data | Where-Object {
+            $_.candidate.id -eq $legacyFound.Data.id
+        }).Count -eq 1
+    )
+    Check 'Phone does not appear even if both use Electronics umbrella' (
+        @($hybridCategoryMatches.Data | Where-Object {
+            $_.candidate.id -eq $unrelatedFound.Data.id
+        }).Count -eq 0
+    )
+    $explanation = Send-Api 'GET' ("/api/v1/reports/$sampleId/hybrid-match-explanation") $null $a
+    Expect-Status 'Category evidence is reflected in secure explanation' $explanation 200
+    Check 'Category explanation sees at least one compatible match' (
+        $explanation.Data.code -eq 'matches_available'
+    )
+
+    $hintAfter = Send-Api 'GET' ("/api/v1/reports/$sampleId") $null $a
+    Check 'Category recommendation did not mutate saved report' (
+        $hintAfter.Data.category -eq 'Kulaklik'
+    )
+
     Write-Host ''
     Write-Host "SUCCESS: $script:checks automated HTTP/database checks passed." -ForegroundColor Green
     Write-Host 'The production/development SQLite database was not touched.' -ForegroundColor Green
