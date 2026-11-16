@@ -22,3 +22,9 @@ jobs:
               node --check "$file"
             done
           fi
+      - name: Run user portal automated JavaScript tests when present
+        shell: bash
+        run: |
+          if [ -d apps/admin-panel/tests ] && compgen -G "apps/admin-panel/tests/*.test.js" > /dev/null; then
+            node --test apps/admin-panel/tests/*.test.js
+          fi
