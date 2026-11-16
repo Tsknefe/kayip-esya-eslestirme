@@ -436,6 +436,15 @@ try {
     Expect-Status 'Unrelated user cannot invoke vision model on photo' $privateRecognize 404
     $disabledRecognize = Send-Api 'POST' ($photoBase + '/recognize') $null $a
     Expect-Status 'Disabled learned model returns 503 without touching photo' $disabledRecognize 503
+    $otherBrandFocus = Send-Api 'POST' ($photoBase + '/brand-focus') @{
+        x = 0.1; y = 0.1; width = 0.5; height = 0.5
+    } $c
+    Expect-Status 'Unrelated user cannot inspect private brand logo' $otherBrandFocus 404
+    $disabledBrandFocus = Send-Api 'POST' ($photoBase + '/brand-focus') @{
+        x = 0.1; y = 0.1; width = 0.5; height = 0.5
+    } $a
+    Expect-Status 'Brand focus never bypasses disabled local model' $disabledBrandFocus 503
+
 
     # Privacy-preserving visual comparison: use the SAME textured image
     # on an opposite-type report owned by the other test user.
