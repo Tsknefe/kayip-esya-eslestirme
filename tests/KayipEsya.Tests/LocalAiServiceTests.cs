@@ -7,6 +7,7 @@ using Xunit;
 
 namespace KayipEsya.Tests;
 
+[Collection("Local AI model inference")]
 public sealed class LocalAiServiceTests
 {
     private static IConfiguration Settings(bool enabled, string? url = null) =>
