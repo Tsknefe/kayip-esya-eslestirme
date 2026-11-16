@@ -1,0 +1,113 @@
+using KayipEsya.Api.Models;
+using KayipEsya.Api.Services;
+using Xunit;
+
+namespace KayipEsya.Tests;
+
+public sealed class CategoryCompatibilityTests
+{
+    private static ItemReport Report(string category, string title, ReportType type = ReportType.Lost) =>
+        new()
+        {
+            ReportType = type, Category = category, Title = title,
+            Color = "Siyah", Brand = "JBL", LocationText = "Selçuk Üniversitesi Kütüphane",
+            OccurredAtUtc = new DateTime(2026, 11, 15, 11, 0, 0, DateTimeKind.Utc)
+        };
+
+    [Theory]
+    [InlineData("Elektronik", "Siyah JBL Kulaklık", "Kulaklık", "Siyah JBL kulaklık bulundu")]
+    [InlineData("Kulaklık", "Kulaklığımı kaybettim", "Elektronik Cihazlar", "Siyah kulaklık bulundu")]
+    [InlineData("KULAKLIK", "Kulaklık", "Elektronik", "Bluetooth kulaklığı")]
+    [InlineData("Elektronik", "AirPods kulaklık", "Kulaklık", "AirPods")]
+    [InlineData("Kişisel Eşyalar", "Siyah cüzdanımı kaybettim", "Cüzdan", "Siyah cüzdan")]
+    [InlineData("Elektronik", "iPhone telefon bulundu", "Telefon", "Siyah telefon")]
+    public void SpecificItemsMatchLegacyBroadCategoriesWithExplicitTypeEvidence(
+        string ca, string ta, string cb, string tb)
+    {
+        Assert.True(CategoryCompatibility.AreCompatible(ca, ta, cb, tb));
+        Assert.True(CategoryCompatibility.AreCompatible(cb, tb, ca, ta));
+        Assert.True(MatchingService.Similarity(
+            Report(ca, ta), Report(cb, tb, ReportType.Found)) > 0);
+    }
+
+    [Theory]
+    [InlineData("Elektronik", "Samsung telefon", "Kulaklık", "JBL kulaklık")]
+    [InlineData("Elektronik", "Elektronik eşya", "Kulaklık", "Siyah kulaklık")]
+    [InlineData("Elektronik", "Siyah telefon ve kulaklık", "Kulaklık", "Siyah kulaklık")]
+    [InlineData("Kulaklık", "JBL kulaklık", "Telefon", "iPhone telefon")]
+    [InlineData("Elektronik", "Siyah JBL kulaklık", "Elektronik", "Samsung telefon")]
+    [InlineData("Elektronik", "Kulaklık kutusu", "Kulaklık", "Kulaklık")]
+    [InlineData("Kişisel Eşya", "Siyah cüzdan", "Kulaklık", "Siyah JBL kulaklık")]
+    [InlineData("Elektronik", "Telefon", "Kişisel Eşya", "Çanta")]
+    public void DistinctOrUncertainItemTypesDoNotCreateCrossCategoryMatches(
+        string ca, string ta, string cb, string tb)
+    {
+        Assert.False(CategoryCompatibility.AreCompatible(ca, ta, cb, tb));
+        Assert.Equal(0, MatchingService.Similarity(
+            Report(ca, ta), Report(cb, tb, ReportType.Found)));
+    }
+
+    [Theory]
+    [InlineData("Elektronik", "Siyah kulaklık", "Elektronik", "Bluetooth kulaklık", true)]
+    [InlineData("Elektronik", "Bilinmeyen cihaz", "Elektronik", "Bilinmeyen elektronik", true)]
+    [InlineData("Elektronik", "Bilinmeyen cihaz", "Elektronik", "Kulaklık", false)]
+    [InlineData("Diğer", "Siyah eşya", "Diğer", "Beyaz eşya", true)]
+    [InlineData("Elektronik", "Siyah eşya", "Diğer", "Siyah eşya", false)]
+    public void LegacyMatchingIsConservative(
+        string ca, string ta, string cb, string tb, bool expected)
+    {
+        Assert.Equal(expected, CategoryCompatibility.AreCompatible(ca, ta, cb, tb));
+    }
+
+    [Theory]
+    [InlineData("Siyah JBL Kulaklık", "Kulaklık")]
+    [InlineData("Samsung telefonumu kaybettim", "Telefon")]
+    [InlineData("Siyah laptop", "Bilgisayar")]
+    [InlineData("Çantamı kaybettim", "Çanta")]
+    public void ClearTitleGetsAdvisorySuggestion(string title, string expected)
+    {
+        var suggestion = CategoryCompatibility.SuggestFromTitle(title);
+        Assert.Equal("suggestion", suggestion.Code);
+        Assert.Equal(expected, suggestion.Category);
+        Assert.True(suggestion.RequiresConfirmation);
+    }
+
+    [Theory]
+    [InlineData("JBL siyah cihaz")]
+    [InlineData("Samsung şarj kutusu")]
+    [InlineData("Kulaklık kılıfı")]
+    [InlineData("Kulaklık standı")]
+    public void AmbiguousOrAccessoryTitlesNeverGetAutoCategory(string title)
+    {
+        var suggestion = CategoryCompatibility.SuggestFromTitle(title);
+        Assert.Null(suggestion.Category);
+        Assert.True(suggestion.RequiresConfirmation);
+    }
+
+    [Fact]
+    public void MultipleDifferentObjectsCannotProduceSpecificSuggestion()
+    {
+        var suggestion = CategoryCompatibility.SuggestFromTitle("Kulaklık ve telefon");
+        Assert.Equal("ambiguous", suggestion.Code);
+        Assert.Null(suggestion.Category);
+    }
+
+    [Fact]
+    public void NoPersistenceAndNoClaimsOfImageVerification()
+    {
+        var report = Report("Elektronik", "Siyah JBL kulaklık");
+        var suggestion = CategoryCompatibility.SuggestFromTitle(report.Title);
+        Assert.Equal("Elektronik", report.Category);
+        Assert.True(suggestion.RequiresConfirmation);
+        Assert.DoesNotContain("fotoğraf doğrulandı", suggestion.Note);
+    }
+
+    [Fact]
+    public void SameReportTypeIsNeverConsideredAMatch()
+    {
+        var a = Report("Kulaklık", "Siyah kulaklık");
+        var b = Report("Elektronik", "Siyah JBL kulaklık");
+        Assert.True(CategoryCompatibility.AreCompatible(a,b));
+        Assert.Equal(0, MatchingService.Similarity(a,b));
+    }
+}
