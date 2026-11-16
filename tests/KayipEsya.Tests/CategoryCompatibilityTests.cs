@@ -38,6 +38,8 @@ public sealed class CategoryCompatibilityTests
     [InlineData("Elektronik", "Siyah JBL kulaklık", "Elektronik", "Samsung telefon")]
     [InlineData("Elektronik", "Kulaklık kutusu", "Kulaklık", "Kulaklık")]
     [InlineData("Kişisel Eşya", "Siyah cüzdan", "Kulaklık", "Siyah JBL kulaklık")]
+    [InlineData("Elektronik", "Siyah kulaklık", "Kulaklık", "Siyah telefon")]
+    [InlineData("Elektronik", "Siyah kulaklık", "Kulaklık", "Kulaklık ve telefon")]
     [InlineData("Elektronik", "Telefon", "Kişisel Eşya", "Çanta")]
     public void DistinctOrUncertainItemTypesDoNotCreateCrossCategoryMatches(
         string ca, string ta, string cb, string tb)
@@ -49,7 +51,7 @@ public sealed class CategoryCompatibilityTests
 
     [Theory]
     [InlineData("Elektronik", "Siyah kulaklık", "Elektronik", "Bluetooth kulaklık", true)]
-    [InlineData("Elektronik", "Bilinmeyen cihaz", "Elektronik", "Bilinmeyen elektronik", true)]
+    [InlineData("Elektronik", "Bilinmeyen cihaz", "Elektronik", "Bilinmeyen elektronik", false)]
     [InlineData("Elektronik", "Bilinmeyen cihaz", "Elektronik", "Kulaklık", false)]
     [InlineData("Diğer", "Siyah eşya", "Diğer", "Beyaz eşya", true)]
     [InlineData("Elektronik", "Siyah eşya", "Diğer", "Siyah eşya", false)]
