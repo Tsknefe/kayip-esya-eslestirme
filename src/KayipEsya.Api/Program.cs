@@ -148,6 +148,19 @@ builder.Services.AddRateLimiter(options =>
                 QueueLimit = 0,
                 AutoReplenishment = true
             }));
+    // Deterministic category previews have a separate bounded quota and do
+    // not exhaust the GPU-heavy local vision/AI request allowance.
+    options.AddPolicy("category-suggestion", context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: context.User.FindFirst("sub")?.Value ??
+                context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 8,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            }));
     // Focused brand checks use the same bounded inference semaphore as other
     // Ollama calls, but have a separate small request budget.
     options.AddPolicy("photo-brand", context =>
