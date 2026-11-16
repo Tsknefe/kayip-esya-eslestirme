@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src http://127.0.0.1:5080; base-uri 'none'; object-src 'none'; form-action 'self'">
+  <title>Kayıp Eşya | Kullanıcı Portalı</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script src="./guard.js" defer></script>
+  <script src="./vision-check.js" defer></script>
+  <script src="./photo-privacy.js" defer></script>
+  <script src="./share-editor.js" defer></script>
+  <script src="./report-identity.js" defer></script>
+  <script src="./brand-focus.js" defer></script>
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <header class="topbar"><a class="brand" href="./"><span class="logo">KE</span><span><strong>Kayıp Eşya</strong><small>Kampüs eşya eşleştirme portalı</small></span></a><div class="account"><span id="identity">Giriş yapılmadı</span><button id="logout" class="btn secondary" type="button" hidden>Çıkış</button></div></header>
+  <main>
+    <div id="notice" role="status" aria-live="polite"></div>
+    <section id="auth-view" class="auth layout">
+      <div class="intro"><span class="eyebrow">KAMPÜS KAYIP EŞYA SİSTEMİ</span><h1>Kaybettiğin eşyaya yeniden ulaş.</h1><p>Kayıp veya bulunan eşya kaydı oluştur, ilanları ara, eşleşme önerilerini gör ve sahiplik talebini güvenli biçimde yönet.</p><div class="fact"><span>01</span> İlanını oluştur</div><div class="fact"><span>02</span> Benzer eşyaları keşfet</div><div class="fact"><span>03</span> Doğrulama sürecini başlat</div></div>
+      <section class="panel auth-panel"><div class="tabs"><button id="tab-login" type="button" class="tab active">Giriş yap</button><button id="tab-register" type="button" class="tab">Kayıt ol</button></div>
+        <form id="login-form"><label>E-posta<input name="email" type="email" autocomplete="username" required maxlength="254"></label><label>Şifre<input name="password" type="password" autocomplete="current-password" required></label><button class="btn primary wide" type="submit">Giriş yap</button></form>
+        <form id="register-form" hidden><label>Ad soyad<input name="displayName" required minlength="2" maxlength="80" autocomplete="name"></label><label>E-posta<input name="email" type="email" autocomplete="email" required maxlength="254"></label><label>Şifre (en az 8 karakter)<input name="password" type="password" autocomplete="new-password" required minlength="8" maxlength="128"></label><button class="btn primary wide" type="submit">Hesap oluştur</button></form>
+        <p class="hint"><a href="./gizlilik-taslagi.html" target="_blank" rel="noopener noreferrer">Kişisel veri işleme bilgilendirmesi (taslak)</a> · Henüz hukuki onam alınmıyor.</p><p class="hint">Şifren yalnızca API'ye gönderilir. Oturum anahtarı bu sekmenin belleğinde tutulur.</p>
+      </section>
+    </section>
+    <section id="workspace" class="workspace" hidden>
+      <div class="heading"><div><span class="eyebrow">KULLANICI İŞLEMLERİ</span><h1>İlan ve eşleştirme merkezi</h1><p>Gerçek kayıtlarla çalışan kullanıcı arayüzü</p></div><span class="environment">Yerel geliştirme ortamı</span></div>
+      <nav class="nav" aria-label="Bölümler"><button data-page="home" class="active">Genel bakış</button><button data-page="mine">İlanlarım</button><button data-page="create">Yeni ilan</button><button data-page="search">İlan ara</button><button data-page="claims">Sahiplik talepleri</button><button data-page="privacy">Gizlilik / İzinler</button></nav>
+      <div id="content" aria-live="polite"></div>
+    </section>
+  </main>
+  <footer>Kaybolan eşyaların eşleştirme puanı sahiplik kanıtı değildir. Hassas kişisel bilgileri ilanlarda paylaşmayın.</footer>
+</body>
+</html>

@@ -1,0 +1,393 @@
+"use strict";
+// The browser never stores credentials or JWT in localStorage, cookies, or the URL.
+// The authenticated user's own reports are the ONLY source IDs passed to matches.
+(() => {
+  const API = "http://127.0.0.1:5080";
+  const $ = (id) => document.getElementById(id);
+  const state = { token: "", user: null, page: "home", reports: [], sent: [], received: [] };
+  const create = (tag, attrs = {}, content = undefined) => {
+    const el = document.createElement(tag);
+    for (const [k,v] of Object.entries(attrs)) {
+      if (k === "class") el.className = v;
+      else if (k === "type") el.type = v;
+      else el.setAttribute(k, String(v));
+    }
+    if (content !== undefined) el.textContent = String(content);
+    return el;
+  };
+  const attach = (parent, ...children) => { for (const item of children) if (item != null) parent.append(item); return parent; };
+  const node = (tag, cl, text) => create(tag, {class:cl}, text);
+  const clear = el => el.replaceChildren();
+  const val = (v, fallback = "—") => v == null || v === "" ? fallback : String(v);
+  const dt = v => { const n = new Date(v); return Number.isNaN(n.getTime()) ? "—" : n.toLocaleString("tr-TR", {dateStyle:"medium",timeStyle:"short"}); };
+  const pct = n => Number.isFinite(Number(n)) ? "%"+(Number(n)*100).toFixed(1) : "—";
+  const message = (s, error=false) => { const n=$("notice");n.textContent=s;n.className="show"+(error?" error":"");n.scrollIntoView({block:"nearest",behavior:"smooth"}); };
+  const hideMessage=()=>{$("notice").className="";$("notice").textContent=""};
+  const statusNames = {Active:"Aktif",Resolved:"Çözüldü",Cancelled:"İptal",Pending:"Beklemede",Approved:"Onaylandı",Rejected:"Reddedildi",Delivered:"Teslim edildi"};
+  function button(label, fn, kind="secondary") { const b=create("button",{class:"btn "+kind,type:"button"},label);b.addEventListener("click",()=>Promise.resolve(fn()).catch(e=>message(e.message,true)));return b; }
+  const badge = (value) => node("span","badge "+String(value).toLowerCase(),statusNames[value] || (value==="Lost"?"Kayıp":value==="Found"?"Bulunan":String(value)));
+  async function request(path, {method="GET",body,form}={}) {
+    const headers = {"Accept":"application/json"};
+    if (state.token) headers.Authorization = "Bearer " + state.token;
+    if (body !== undefined) headers["Content-Type"]="application/json; charset=utf-8";
+    let response;
+    try { response = await fetch(API+path,{method,headers,body:form ?? (body === undefined ? undefined : JSON.stringify(body)),credentials:"omit",cache:"no-store",referrerPolicy:"no-referrer"}); }
+    catch { throw new Error("API bağlantısı kurulamadı. Yönetici paneli başlatıcısı açık mı?"); }
+    if (!response.ok) {
+      if (response.status === 401) {logout();throw new Error("Oturum süresi doldu; tekrar giriş yapın.");}
+      const data = await response.json().catch(()=>({}));
+      let reason = typeof data.message === "string" ? data.message : (typeof data.title==="string" ? data.title : "HTTP "+response.status);
+      if (response.status===403) reason="Bu işlem için erişim izniniz yok.";
+      if (response.status===409) reason=path.includes("/identity") ? (typeof data.message === "string" ? data.message : "İlanın son sürümü değişti.") : path.includes("/photo/share/") ? (typeof data.message==="string" ? data.message : "Paylaşım güvenlik kontrolü nedeniyle reddedildi.") : "İşlem çakışması: kayıt zaten var veya durumu değişti.";
+      if (response.status===429) reason="Çok fazla istek yapıldı; daha sonra tekrar deneyin.";
+      throw new Error(reason);
+    }
+    if (response.status===204)return null;
+    return response.json();
+  }
+  function formValues(form) {return Object.fromEntries(new FormData(form).entries());}
+  function setAuth(register){$("tab-register").classList.toggle("active",register);$("tab-login").classList.toggle("active",!register);$("register-form").hidden=!register;$("login-form").hidden=register;hideMessage();}
+  async function signin(email,password){const res=await request("/api/v1/auth/token",{method:"POST",body:{email,password}});state.token=res.accessToken;try{state.user=await request("/api/v1/auth/me");$("identity").textContent=state.user.displayName;$("logout").hidden=false;$("auth-view").hidden=true;$("workspace").hidden=false;await goto("home");}catch(e){logout();throw e;}}
+  function logout(){if(state.recognition){try{state.recognition.abort();}catch{}state.recognition=null;}if(window.speechSynthesis)window.speechSynthesis.cancel();state.token="";state.user=null;state.reports=[];state.sent=[];state.received=[];$("identity").textContent="Giriş yapılmadı";$("logout").hidden=true;$("workspace").hidden=true;$("auth-view").hidden=false;$("login-form").reset();}
+  const section = title => attach(node("section","panel"),node("h2","",title));
+  const empty = text => node("div","empty",text);
+  async function updateMine(){state.reports=await request("/api/v1/reports/mine");}
+  async function goto(page){ hideMessage();state.page=page;for(const b of document.querySelectorAll("[data-page]"))b.classList.toggle("active",b.dataset.page===page);const content=$("content");clear(content);if(page==="home")await home(content);else if(page==="mine")await mine(content);else if(page==="create")await newReport(content);else if(page==="search")await search(content);else if(page==="claims")await claims(content);else if(page==="privacy")await privacy(content); }
+  async function home(el){const [mine,sent,received]=await Promise.all([request("/api/v1/reports/mine"),request("/api/v1/claims/mine"),request("/api/v1/claims/received")]);state.reports=mine;state.sent=sent;state.received=received;const cards=create("div",{class:"cards"});for(const [title,num,note] of [["İlanlarım",mine.length,"Sana ait kayıtlar"],["Gönderdiğim talepler",sent.length,"Sahiplik başvurularım"],["Gelen talepler",received.length,"Bulduğum eşyalar için"]]){const card=section(title);attach(card,node("strong","big",num),node("p","muted",note));card.classList.add("stat");cards.append(card);}attach(el,cards);const h=section("Nasıl ilerleyebilirim?");attach(h,node("p","muted","Kayıp ilanı oluşturduktan sonra İlanlarım sayfasından metinsel veya hibrit eşleştirme önerilerini görebilirsin. Benzer ilan bulunduğunda sahiplik talebi oluşturabilirsin."),node("p","warning","Eşleşme sonucu mülkiyet kanıtı değildir. Bulan kişi, özel ayırt edici özellikleri bağımsız olarak doğrulamalıdır."));attach(el,h);}
+  function reportRow(report){const wrap=create("div",{class:"record"}),info=create("div"),title=node("h3","",report.title),desc=node("p","",`${val(report.category)} • ${val(report.locationText)} • ${dt(report.occurredAt)}`),actions=create("div",{class:"actions"});attach(info,title,badge(report.reportType),badge(report.status),report.isHidden?badge("hidden"):null,desc);
+    if(report.locationText) actions.append(button("Haritada ara",()=>openMap(report.locationText)));
+    if(report.status==="Active"&&!report.isHidden){attach(actions,button("Eşleşmeleri gör",()=>matches(report,"matches"),"primary"),button("Hibrit eşleştirme",()=>matches(report,"hybrid-matches")),button("Fotoğraf yükle",()=>uploadPhoto(report)),button("Fotoğrafı analiz et",()=>analyzeExistingPhoto(report)),button("Markayı yakından incele",()=>window.KayipBrandFocus.open({report,host:$("content"),request,loadPhoto:loadPrivateImage,onEdit:()=>window.KayipReportIdentity.open({report,host:$("content"),request,refresh:async()=>{await goto("mine");message("İlan düzeltmesi kaydedildi.");}})})),button("İlan bilgilerini düzelt",()=>window.KayipReportIdentity.open({report,host:$("content"),request,refresh:async()=>{await goto("mine");message("İlan başlığı ve marka alanı güncellendi. Fotoğraf markası AI tarafından doğrulanmış sayılmaz.");}})),button("Fotoğraf gizliliğini denetle",()=>checkExistingPhotoPrivacy(report)),button("Fotoğraf paylaşımı / maskeleme",()=>window.KayipPhotoShare.open({report,host:$("content"),request,loadPhoto:loadPrivateImage})));}attach(wrap,info,actions);return wrap;}
+  async function mine(el){await updateMine();const hd=create("div",{class:"section-heading"});attach(hd,node("h2","","İlanlarım"),button("Yeni ilan oluştur",()=>goto("create"),"primary"));el.append(hd);if(!state.reports.length){el.append(empty("Henüz kayıp veya bulunan eşya ilanın yok."));return;}const list=create("div",{class:"stack"});state.reports.forEach(r=>list.append(reportRow(r)));el.append(list);}
+  function openMap(place) {
+    // Deliberately no geolocation API, no background location sharing.
+    if(!confirm("Konum metnin OpenStreetMap adlı HARİCİ siteye arama amacıyla gönderilecek. Kişisel konumunu içermediğini kontrol et. Devam edilsin mi?"))return;
+    const url="https://www.openstreetmap.org/search?query="+encodeURIComponent(place);
+    window.open(url,"_blank","noopener,noreferrer");
+  }
+  async function loadPrivateImage(path) {
+    if (!state.token) throw new Error("Giriş gerekli.");
+    const response = await fetch(API + path, {
+      headers:{Authorization:"Bearer " + state.token,Accept:"image/jpeg"},
+      credentials:"omit",cache:"no-store",referrerPolicy:"no-referrer"
+    });
+    if (!response.ok) throw new Error(response.status === 404 ? "Fotoğraf bulunamadı veya paylaşılmadı." : "Fotoğrafa erişilemiyor.");
+    if (!(response.headers.get("Content-Type") || "").startsWith("image/jpeg")) throw new Error("Beklenmeyen fotoğraf türü.");
+    const blob=await response.blob();
+    if (blob.size > 6*1024*1024) throw new Error("Fotoğraf beklenenden büyük.");
+    return blob;
+  }
+  async function uploadPhoto(report){
+    const picker=create("input",{type:"file",accept:"image/jpeg,image/png,image/webp"});
+    picker.hidden=true;document.body.append(picker);
+    picker.addEventListener("change",async()=>{
+      const file=picker.files?.[0];picker.remove();if(!file)return;
+      if(!["image/jpeg","image/png","image/webp"].includes(file.type)){message("Yalnızca JPEG, PNG veya WebP kullanılabilir.",true);return;}
+      if(file.size <= 0 || file.size > 5*1024*1024){message("Fotoğraf en fazla 5 MB olabilir.",true);return;}
+      if(!confirm("FOTOĞRAF GÜVENLİĞİ: Bu sürümde fotoğraflardaki kimlik, öğrenci numarası, yüz, QR kod ve özel bilgiler otomatik maskelemiyor. Bunları fotoğraftan kendin kaldırdın mı? Onaylarsan fotoğraf saklanır."))return;
+      const wantsAi = confirm("İSTEĞE BAĞLI YAPAY ZEKÂ: Fotoğrafın yalnızca yerel yapılandırılmış görsel modelle analiz edilmesini ister misin? Reddetmen fotoğraf yüklemeyi engellemez. AI henüz etkin olmayabilir.");
+      if(!confirm(`${report.title} ilanına fotoğraf yüklensin mi? Gerçek depolamaya kaydedilir.`))return;
+      const data=new FormData();data.append("file",file,file.name);
+      try{
+        const response=await request(`/api/v1/reports/${encodeURIComponent(report.id)}/photo/?autoRecognize=${wantsAi ? "true" : "false"}`,{method:"POST",form:data});
+        const info=response?.aiSuggestion;
+        const suggestion=info ? ` AI önerisi (otomatik kaydedilmedi): ${val(info.category)}, ${val(info.color)}, ${val(info.brand)}. Bu değerleri kontrol et; mevcut ilan otomatik güncellenmez.` : "";
+        message("Fotoğraf yüklendi."+suggestion+(wantsAi && !info ? " Yapay zekâ yanıtı alınamadı veya model devre dışı." : ""));
+        if(info && response.aiConsistency) renderVisionComparison(report, {consistency:response.aiConsistency});
+      }catch(e){message(e.message,true);}
+    },{once:true});
+    picker.click();
+  }
+  function renderVisionComparison(report, payload) {
+    // All display strings go through textContent; never interpret model output as HTML.
+    const safe = window.KayipVisionCheck.summarize(payload);
+    document.getElementById("vision-review")?.remove();
+    const panel = create("section", {class:"panel vision-review", id:"vision-review"});
+    panel.setAttribute("aria-live", "polite");
+    const header = create("div", {class:"section-heading"});
+    attach(header, node("h2", "", "Fotoğraf–ilan tutarlılık kontrolü"), button("Kapat", () => panel.remove()));
+    attach(panel, header, node("p", safe.hasPotentialConflict ? "vision-alert" : "muted", safe.headline),
+      node("p", "hint", `İlan: ${report.title}. Model yalnızca öneri verir; kayıttaki bilgileri değiştirmedi.`));
+    const list = create("div", {class:"vision-fields"});
+    for (const field of safe.checks) {
+      const item = create("div", {class:"vision-field"});
+      attach(item,
+        node("strong", "", field.name),
+        node("p", field.status === "possible_conflict" ? "vision-alert" : "muted", field.statusText),
+        node("p", "", `İlan: ${field.reportValue || "belirtilmedi"} · Model: ${field.suggestedValue || "belirleyemedi"}`));
+      list.append(item);
+    }
+    attach(panel,list,node("p", "warning", "Marka tespit edilemediyse, ilandaki marka doğrulanmış sayılmaz. Gerekli düzeltmeler kullanıcı tarafından ve ayrıca yapılmalıdır."));
+    $("content").prepend(panel);
+    panel.scrollIntoView({block:"nearest",behavior:"smooth"});
+  }
+  async function analyzeExistingPhoto(report) {
+    if(!confirm("Bu ilan için daha önce yüklediğin fotoğraf, yalnızca yerel Ollama modeliyle yeniden analiz edilsin mi? Sonuç otomatik kaydedilmeyecek.")) return;
+    message("Mevcut fotoğraf yerel yapay zekâ ile inceleniyor...");
+    const result = await request(`/api/v1/reports/${encodeURIComponent(report.id)}/photo/recognize`, {method:"POST"});
+    if(state.page !== "mine") return;
+    renderVisionComparison(report,result);
+    message("Analiz tamamlandı. Aşağıdaki alanları kontrol et; ilan otomatik değişmedi.");
+  }
+  async function checkExistingPhotoPrivacy(report) {
+    if(!confirm("Bu fotoğraf, yalnızca bilgisayarındaki Ollama görsel modeliyle olası gizlilik riskleri için incelenecek. Bu denetim kesin güvenlik garantisi vermez. Devam edilsin mi?")) return;
+    message("Fotoğrafın gizlilik riskleri yerel modelle inceleniyor...");
+    let safe;
+    try {
+      const result = await request(`/api/v1/reports/${encodeURIComponent(report.id)}/photo/privacy-check`, {method:"POST"});
+      safe = window.KayipPhotoPrivacy.summarize(result);
+    } catch(e) {
+      message("Gizlilik incelemesi tamamlanamadı. Fotoğraf güvenli sayılmıyor. " + (e.message.includes("503") || e.message.includes("unavailable") ? "Yerel model kullanılamıyor." : "Lütfen tekrar deneyin."),true);
+      return;
+    }
+    if(state.page!=="mine") return;
+    document.getElementById("photo-privacy-review")?.remove();
+    const panel=create("section",{class:"panel photo-privacy-review",id:"photo-privacy-review"});
+    panel.setAttribute("aria-live","polite");
+    const header=create("div",{class:"section-heading"});
+    attach(header,node("h2","","Fotoğraf gizlilik incelemesi"),button("Kapat",()=>panel.remove()));
+    attach(panel,header,node("p",safe.potentialRiskDetected?"vision-alert":"warning",safe.headline));
+    if(safe.warnings.length) {
+      const list=create("ul",{class:"photo-privacy-flags"});
+      for(const warning of safe.warnings) list.append(create("li",{},warning));
+      panel.append(list);
+    }
+    attach(panel,node("p","warning","Bu otomatik tarama bütün hassas bilgileri tespit edemez. Fotoğrafta kimlik, iletişim bilgisi, QR/barkod veya yüz varsa, paylaşmadan önce bunları kendin maskele ya da farklı fotoğraf yükle."),
+      node("p","muted","Fotoğraf zaten özel depoda tutuluyor ve mevcut API fotoğrafı yalnızca ilan sahibine gösteriyor. Bu işlem fotoğrafı otomatik maskelemez veya yayımlamaz."));
+    $("content").prepend(panel);
+    panel.scrollIntoView({block:"nearest",behavior:"smooth"});
+    message(safe.potentialRiskDetected?"Fotoğrafta olası gizlilik riskleri bulundu. Aşağıdaki uyarıları incele.":"Belirgin risk saptanmadı; fotoğraf yine de manuel kontrol gerektiriyor.");
+  }
+  async function matches(report, route) {
+    const hybrid = route === "hybrid-matches";
+    const mode = hybrid ? "Hibrit eşleştirme" : "Metinsel eşleştirme";
+    // Keep the current report list and replace only the previous results panel.
+    if (state.page !== "mine") await goto("mine");
+    document.getElementById("match-results")?.remove();
+    const group = create("section", {class:"panel", id:"match-results"});
+    group.setAttribute("aria-live", "polite");
+    const hd = create("div", {class:"section-heading"});
+    attach(hd, node("h2", "", `${mode}: ${report.title}`),
+      button("Kapat", () => group.remove()));
+    attach(group, hd, node("p", "muted", hybrid
+      ? "Yöntem: metinsel özellikler ve varsa karşılaştırılabilir fotoğraflar."
+      : "Yöntem: metin ve ilan özelliklerinin karşılaştırılması."));
+    const feedback = node("p", "muted", "Eşleşmeler yükleniyor...");
+    group.append(feedback);
+    $("content").prepend(group);
+    group.scrollIntoView({block:"nearest", behavior:"smooth"});
+    try {
+      const data = await request(`/api/v1/reports/${encodeURIComponent(report.id)}/${route}?minScore=0.45&limit=20`);
+      feedback.remove();
+      if (!data.length) {
+        group.append(empty("Eşik üzerinde eşleşme bulunamadı."));
+      } else {
+        for (const result of data) {
+          const r = create("div", {class:"record result"});
+          const info = create("div"), acts = create("div", {class:"actions"});
+          attach(info,
+            node("h3", "", result.candidate.title),
+            node("div", "score", `Toplam eşleşme: ${pct(result.score)}`),
+            node("p", "", `${val(result.candidate.category)} • ${val(result.candidate.color)} • ${val(result.candidate.locationText)}`));
+          if (hybrid) {
+            attach(info, node("p", "muted", `Metin: ${pct(result.textScore)} · Görsel: ${result.photoUsed ? pct(result.imageScore) : "kullanılmadı"}`));
+          }
+          if (report.reportType === "Lost" && result.candidate.reportType === "Found") {
+            acts.append(button("Sahiplik talebi oluştur", () => createClaim(report.id, result.candidate.id), "primary"));
+          }
+          attach(r, info, acts);
+          group.append(r);
+        }
+      }
+      if (hybrid) {
+        group.append(node("p", "hint", data.some(item => item.photoUsed)
+          ? "Görsel karşılaştırma en az bir sonuçta kullanıldı."
+          : "Bu sonuçlarda görsel karşılaştırma kullanılmadı; fotoğraf bileşeni yoksa hibrit puan metinsel verilerle hesaplanır."));
+      }
+      group.append(node("p", "warning", "Eşleşme puanı sahiplik doğrulaması değildir."));
+    } catch (error) {
+      feedback.textContent = `${mode} hatası: ${error.message}`;
+      feedback.className = "warning";
+    }
+  }
+  async function createClaim(lost,found){if(!confirm("Bu bulunan eşya için sahiplik talebi oluşturulsun mu? Talep kayıt altına alınacaktır."))return;await request("/api/v1/claims/",{method:"POST",body:{lostReportId:lost,foundReportId:found}});message("Sahiplik talebi oluşturuldu. Karar verilmeden önce bağımsız doğrulama gerekir.");}
+  async function newReport(el) {
+    const pan=section("Yeni kayıp / bulunan eşya ilanı");
+    const voice=create("section",{class:"voice-tools full"});
+    attach(voice,node("h3","","Sesli / metinle akıllı taslak"),
+      node("p","muted","Konuşmayı metne dönüştürme tarayıcıya bağlıdır ve bazı tarayıcılarda dış hizmet kullanılabilir. Mikrofon ancak düğmeye basılınca açılır; uygulama ses dosyası saklamaz."));
+    const transcript=create("textarea",{id:"speech-transcript",maxlength:"500",rows:"2",placeholder:"Örnek: Teknoloji Fakültesi kütüphanesinde siyah Samsung kulaklığımı kaybettim."});
+    transcript.setAttribute("aria-label","Sesli komut ya da elle yazılan eşya açıklaması");
+    const toolbar=create("div",{class:"actions"});
+    const mic=button("Mikrofonu aç",async()=>{
+      const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;
+      if(!Recognition){message("Tarayıcın ses tanımayı desteklemiyor. Metni elle yazıp analiz edebilirsin.",true);return;}
+      if(!confirm("Mikrofon kullanımı için tarayıcı izni istenebilir. Bazı tarayıcılar sesi kendi hizmetlerinde işler. Sesli komutu başlatmak istiyor musun?"))return;
+      const recognition=new Recognition();
+      recognition.lang="tr-TR";recognition.continuous=false;recognition.interimResults=false;
+      mic.disabled=true;
+      recognition.onresult=(e)=>{transcript.value=String(e.results[0][0].transcript||"").slice(0,500);};
+      recognition.onerror=()=>{message("Ses tanınamadı. Lütfen metni elle gir.",true);};
+      recognition.onend=()=>{mic.disabled=false;state.recognition=null;};
+      state.recognition=recognition;
+      try{recognition.start();}catch{mic.disabled=false;state.recognition=null;message("Mikrofon başlatılamadı.",true);}
+    });
+    const draft=button("Metinden alanları öner",async()=>{
+      const text=transcript.value.trim();
+      if(text.length<2||text.length>500)throw new Error("En az 2, en fazla 500 karakter gir.");
+      const data=await request("/api/v1/assistant/draft",{method:"POST",body:{text}});
+      const updates={reportType:data.reportType,category:window.KayipPrivacyGuard.categoryForType(data.category),title:data.suggestedTitle,color:data.color,brand:data.brand,locationText:data.locationText};
+      for(const [name,value] of Object.entries(updates)){
+        if(value&&f.elements[name])f.elements[name].value=value;
+      }
+      message("Taslak alanlar önerildi. Kategori, konum, tarih ve diğer bilgileri kontrol ederek tamamla; hiçbir kayıt otomatik oluşturulmadı.");
+    },"primary");
+    const read=button("Yönergeyi sesli oku",()=>{
+      if(!window.speechSynthesis||!window.SpeechSynthesisUtterance){message("Bu tarayıcı sesli okumayı desteklemiyor.",true);return;}
+      window.speechSynthesis.cancel();
+      const speech=new SpeechSynthesisUtterance("Fotoğraf olmadan da ilan oluşturabilirsin. Eşyanı ve kaybettiğin yeri yaz veya mikrofonla söyle. Önerilen alanları kontrol et ve kaydet.");
+      speech.lang="tr-TR";speech.rate=0.92;window.speechSynthesis.speak(speech);
+    });
+    attach(toolbar,mic,draft,read);attach(voice,transcript,toolbar);
+    const f=create("form",{id:"new-report",class:"form-grid"});
+    f.innerHTML=`<label>İlan türü<select name="reportType" required><option value="Lost">Kayıp eşya</option><option value="Found">Bulunan eşya</option></select></label><label>Kategori<input name="category" required minlength="2" maxlength="60" placeholder="Elektronik"></label><label>Başlık<input name="title" required minlength="3" maxlength="120" placeholder="Siyah kablosuz kulaklık"></label><label>Konum<input name="locationText" required minlength="3" maxlength="140" placeholder="Kütüphane giriş katı"></label><label>Renk<input name="color" maxlength="40" placeholder="Siyah"></label><label>Marka<input name="brand" maxlength="60" placeholder="Varsa"></label><label>Olay tarihi ve saati<input type="datetime-local" name="occurredAt" required></label><label class="full">Açıklama<textarea name="description" maxlength="2000" placeholder="Kimlik bilgisi, telefon, öğrenci numarası gibi özel bilgileri paylaşmayın."></textarea></label><div class="full"><button class="btn primary" type="submit">Gizlilik kontrolü ve ilanı kaydet</button></div>`;
+    f.elements.occurredAt.value=localDate(new Date());
+    f.addEventListener("submit",async event=>{
+      event.preventDefault();const b=f.querySelector("button[type=submit]");b.disabled=true;
+      try{
+        const v=formValues(f);const when=new Date(v.occurredAt);
+        if(Number.isNaN(when.getTime())||when.getTime()>Date.now()+86400000)throw new Error("Olay tarihi geçersiz.");
+        // Fail closed if the authenticated backend preflight endpoint is unavailable.
+        const check=await request("/api/v1/assistant/privacy-check",{method:"POST",body:{title:v.title,description:v.description,locationText:v.locationText}});
+        const result=window.KayipPrivacyGuard.summarize(check);
+        if(result.blocked)throw new Error("Hassas bilgi olasılığı: "+result.reasons.join("; ")+". Lütfen alanları düzenle; ilan kaydedilmedi.");
+        if(!confirm("Otomatik metin kontrolü tüm riskleri yakalayamaz. İlan başlığı, konum ve açıklamanda kişisel bilgi olmadığını kontrol ettin mi? Kaydedilsin mi?"))return;
+        const payload={reportType:v.reportType,category:v.category,title:v.title,description:v.description,color:v.color||null,brand:v.brand||null,locationText:v.locationText,occurredAt:when.toISOString()};
+        const created=await request("/api/v1/reports/",{method:"POST",body:payload});await goto("mine");
+        message(`İlan başarıyla kaydedildi: ${created.title}`);
+      }catch(e){message(e.message,true);}finally{b.disabled=false;}
+    });
+    attach(pan,voice,f,node("p","warning","Kişisel veriler kontrol edilmeli; yapay zekâ önerileri kesin bilgi değildir. Gizlilik kontrolü isteği yalnızca sunucuya gönderilir, yeni bir kayıt oluşturmaz."));el.append(pan);
+  }
+  function localDate(d){const off=d.getTimezoneOffset();return new Date(d.getTime()-off*60000).toISOString().slice(0,16);}
+  async function search(el){const pan=section("Görünür ilanları ara");const form=create("form",{class:"inline"});form.innerHTML=`<label>Başlık, kategori veya konumdan ara<input type="search" name="q" required minlength="2" maxlength="120" placeholder="Örn. kulaklık veya kütüphane"></label><button class="btn primary" type="submit">Ara</button>`;const results=create("div",{class:"stack"});form.addEventListener("submit",async(e)=>{e.preventDefault();clear(results);try{const q=formValues(form).q.trim();if(q.length<2)throw new Error("En az iki karakter girin.");const data=await request("/api/v1/search/reports?q="+encodeURIComponent(q)+"&limit=30");if(!data.length)results.append(empty("Aramana uygun başka bir kullanıcının görünür ilanı bulunamadı."));for(const item of data){const r=create("div",{class:"record"});const d=create("div");attach(d,node("h3","",item.title),badge(item.reportType),node("p","",`${val(item.category)} • ${val(item.locationText)} • ${dt(item.occurredAt)}`));r.append(d);const photoAction=button("Paylaşılan fotoğrafı gör",()=>window.KayipPhotoShare.viewShared({report:item,host:$("content"),loadPhoto:loadPrivateImage}));r.append(photoAction);results.append(r);}}catch(err){message(err.message,true);}});attach(pan,form,node("p","hint","Arama kendi ilanlarını göstermez. Diğer kullanıcıların özel ayrıntıları paylaşılmaz."));attach(el,pan,results);}
+  function claimInfoRow(title, value) {
+    const row = create("div", {class:"details-item"});
+    attach(row, node("strong", "", title), node("span", "", val(value)));
+    return row;
+  }
+  async function claimDetail(item, isReceived) {
+    if (state.page !== "claims") return;
+    const host = $("claim-detail");
+    clear(host);
+    host.hidden = false;
+    attach(host, node("h2", "", "Başvuru ayrıntıları"), node("p", "muted", "Bilgiler yalnızca bu başvurunun yetkili taraflarına gösterilir."));
+    const loading = node("p", "muted", "Ayrıntılar yükleniyor...");
+    host.append(loading);
+    host.scrollIntoView({block:"nearest",behavior:"smooth"});
+    try {
+      const data = await request(`/api/v1/claims/${encodeURIComponent(item.id)}`);
+      if (!host.isConnected || state.page !== "claims") return;
+      const ownReports = await request("/api/v1/reports/mine");
+      if (!host.isConnected || state.page !== "claims") return;
+      const ownId = isReceived ? data.foundReportId : data.lostReportId;
+      const ownReport = ownReports.find(x => x.id === ownId);
+      clear(host);
+      const details = create("div", {class:"details-grid"});
+      attach(details,
+        claimInfoRow("Talep numarası", data.id),
+        claimInfoRow("Durum", statusNames[data.status] || data.status),
+        claimInfoRow("Benim ilgili ilanım", ownReport?.title ?? (ownId || "—")),
+        claimInfoRow("Kayıp ilan numarası", data.lostReportId),
+        claimInfoRow("Bulunan ilan numarası", data.foundReportId),
+        claimInfoRow("Oluşturulma", dt(data.createdAtUtc)),
+        claimInfoRow("Karar tarihi", data.reviewedAtUtc ? dt(data.reviewedAtUtc) : "Henüz verilmedi"),
+        claimInfoRow("Teslim tarihi", data.deliveredAtUtc ? dt(data.deliveredAtUtc) : "Henüz yapılmadı")
+      );
+      attach(host, node("h2", "", "Başvuru ayrıntıları"), badge(data.status), details,
+        node("p", "warning", "Güvenlik nedeniyle karşı tarafın kişisel iletişim bilgileri bu ekranda açıklanmaz."),
+        button("Kapat", () => {clear(host);host.hidden = true;}));
+    } catch (error) {
+      if (host.isConnected) loading.textContent = "Ayrıntılar yüklenemedi: " + error.message;
+    }
+  }
+  async function deliverClaim(item) {
+    if (item.status !== "Approved") throw new Error("Yalnızca onaylanmış başvurular teslim edilebilir.");
+    if (!confirm("Bu işlem GERÇEK teslim kaydı oluşturacak, kayıp ve bulunan ilanları ÇÖZÜLDÜ durumuna geçirecek. Eşya fiziksel olarak gerçekten teslim edildi mi?")) return;
+    const word = prompt("Fiziksel teslimi onaylıyorsan TESLIM yaz. Deneme için gerçek teslim gerçekleşmediyse iptal et:", "");
+    if (word !== "TESLIM") {message("Teslim kaydedilmedi. Fiziksel teslim onayı gerekli."); return;}
+    await request(`/api/v1/claims/${encodeURIComponent(item.id)}/deliver`, {method:"POST"});
+    await goto("claims");
+    message("Teslim kaydedildi. Başvuru teslim edildi, ilgili ilanlar çözüldü durumuna geçti.");
+  }
+  async function claims(el) {
+    const [sent, received] = await Promise.all([
+      request("/api/v1/claims/mine"), request("/api/v1/claims/received")
+    ]);
+    state.sent = sent; state.received = received;
+    const details = create("section", {class:"panel claim-details", id:"claim-detail"});
+    details.hidden = true;
+    el.append(details);
+    for (const [heading, items, isReceived] of [
+      ["Gönderdiğim başvurular", sent, false],
+      ["Bulunan eşyalarım için gelen başvurular", received, true]
+    ]) {
+      const h=create("div", {class:"section-heading"});
+      h.append(node("h2", "", heading)); el.append(h);
+      if (!items.length) {el.append(empty("Bu bölümde henüz kayıt yok.")); continue;}
+      const list=create("div", {class:"stack"});
+      for (const c of items) {
+        const row=create("div", {class:"record"}), info=create("div"), actions=create("div", {class:"actions"});
+        attach(info,
+          node("h3", "", `Sahiplik talebi • ${c.id.slice(0,8)}`),
+          badge(c.status),
+          node("p", "", `Başvuru: ${dt(c.createdAtUtc)}`),
+          node("p", "muted", `Kayıp ilan: ${c.lostReportId.slice(0,8)} · Bulunan ilan: ${c.foundReportId.slice(0,8)}`)
+        );
+        actions.append(button("Detayları gör", () => claimDetail(c, isReceived)));
+        if (!isReceived && c.status === "Pending") actions.append(button("Talebi iptal et", async () => {
+          if (!confirm("Bekleyen sahiplik talebini iptal etmek istiyor musun?")) return;
+          await request(`/api/v1/claims/${encodeURIComponent(c.id)}/cancel`, {method:"POST"});
+          await goto("claims"); message("Talep iptal edildi.");
+        },"danger"));
+        if (isReceived && c.status === "Pending") {
+          actions.append(button("Reddet", async () => {
+            if (!confirm("Sahiplik talebini reddetmek istiyor musun?")) return;
+            await request(`/api/v1/claims/${encodeURIComponent(c.id)}/review`, {method:"POST",body:{decision:"Reject",ownershipVerified:false}});
+            await goto("claims"); message("Talep reddedildi.");
+          },"danger"));
+          actions.append(button("Doğrulamadan sonra onayla", async () => {
+            if (!confirm("Sahiplik GERÇEKTEN bağımsız ayırt edici kanıtlarla doğrulandı mı? Eşleşme puanı kanıt değildir.")) return;
+            await request(`/api/v1/claims/${encodeURIComponent(c.id)}/review`, {method:"POST",body:{decision:"Approve",ownershipVerified:true}});
+            await goto("claims"); message("Talep onaylandı. Teslim işlemi ayrı bir aşamadır.");
+          },"primary"));
+        }
+        if (isReceived && c.status === "Approved") {
+          actions.append(button("Teslimi tamamla", () => deliverClaim(c), "primary"));
+        }
+        attach(row,info,actions);list.append(row);
+      }
+      el.append(list);
+    }
+    el.append(node("p", "warning", "Sahiplik yalnızca gerçek ve bağımsız doğrulama sonrası onaylanmalıdır. Teslim kaydı sadece fiziksel teslim gerçekleştikten sonra oluşturulmalıdır."));
+  }
+  async function privacy(el) {
+    const sectionOne = section("Gizlilik ve izinler — hazırlık sürümü");
+    const intro = node("p", "muted", "Bu ekran, kişisel veri işleme bilgilendirmesinin taslak arayüzüdür. Henüz hukuken tamamlanmış aydınlatma metni veya kayıtlı onam sistemi değildir.");
+    const details = create("div", {class:"details-grid"});
+    attach(details,
+      claimInfoRow("Hesap verileri", "Ad, e-posta ve güvenli parola özeti"),
+      claimInfoRow("İlan verileri", "Açıklama, kategori, konum metni, tarih"),
+      claimInfoRow("Fotoğraflar", "Kullanıcı tarafından açıkça yüklenen dosyalar"),
+      claimInfoRow("Mesajlaşma / ses / harita", "Henüz canlı olmayan, ayrı izinleri planlanan özellikler"),
+      claimInfoRow("İsteğe bağlı AI", "Yerel fotoğraf tanıma; açıkça talep edildiğinde ve etkinleştirildiğinde")
+    );
+    const link=create("a", {href:"./gizlilik-taslagi.html",target:"_blank",rel:"noopener noreferrer",class:"btn secondary"},"Aydınlatma taslağını aç");
+    attach(sectionOne,intro,details,link,
+      node("p","warning","Onam tercihlerini kaydeden backend henüz eklenmedi. Bu ekranda rıza alınmaz; canlı kullanıcı verisi toplamadan önce gerçek veri sorumlusu, saklama süreleri ve hak başvurusu kanalları belirlenmelidir."));
+    el.append(sectionOne);
+  }
+  $("tab-login").addEventListener("click",()=>setAuth(false));$("tab-register").addEventListener("click",()=>setAuth(true));
+  $("login-form").addEventListener("submit",async e=>{e.preventDefault();const f=e.currentTarget;const b=f.querySelector("button[type=submit]");b.disabled=true;try{const v=formValues(f);await signin(v.email,v.password);}catch(err){message(err.message,true);}finally{b.disabled=false;}});
+  $("register-form").addEventListener("submit",async e=>{e.preventDefault();const f=e.currentTarget;const b=f.querySelector("button[type=submit]");b.disabled=true;try{const v=formValues(f);if(!confirm("Gerçek PostgreSQL veritabanına yeni bir hesap kaydedilecek. Devam edilsin mi?"))return;await request("/api/v1/auth/register",{method:"POST",body:v});await signin(v.email,v.password);message("Hesap oluşturuldu; giriş başarılı.");}catch(err){message(err.message,true);}finally{b.disabled=false;}});
+  $("logout").addEventListener("click",()=>{logout();hideMessage()});document.querySelectorAll("[data-page]").forEach(b=>b.addEventListener("click",()=>goto(b.dataset.page).catch(e=>message(e.message,true))));
+})();
