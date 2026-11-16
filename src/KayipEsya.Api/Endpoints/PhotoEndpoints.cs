@@ -27,9 +27,9 @@ public static class PhotoEndpoints
         photos.MapPost("/recognize", RecognizeAsync).RequireRateLimiting("local-ai");
         photos.MapPost("/privacy-check", PrivacyCheckAsync).RequireRateLimiting("local-ai");
         photos.MapGet("/similar", SimilarAsync);
-        photos.MapPost("/share/prepare", PrepareShareAsync).RequireRateLimiting("local-ai");
+        photos.MapPost("/share/prepare", PrepareShareAsync).RequireRateLimiting("photo-share");
         photos.MapGet("/share/preview", PreviewShareAsync);
-        photos.MapPost("/share/publish", PublishShareAsync).RequireRateLimiting("local-ai");
+        photos.MapPost("/share/publish", PublishShareAsync).RequireRateLimiting("photo-share");
         photos.MapPost("/share/revoke", RevokeShareAsync);
         photos.MapGet("/shared", GetSharedAsync);
         photos.MapDelete("/", DeleteAsync);
