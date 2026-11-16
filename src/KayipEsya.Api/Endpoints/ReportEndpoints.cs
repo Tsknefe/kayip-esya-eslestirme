@@ -16,6 +16,7 @@ public static class ReportEndpoints
             .RequireAuthorization();
         reports.MapPost("/", CreateAsync);
         reports.MapGet("/mine", MineAsync);
+        reports.MapPost("/category-suggestion", SuggestCategoryAsync).RequireRateLimiting("local-ai");
         reports.MapGet("/{id:guid}", GetAsync);
         reports.MapPatch("/{id:guid}/status", ChangeStatusAsync);
         reports.MapPatch("/{id:guid}/identity", UpdateIdentityAsync);
@@ -61,6 +62,26 @@ public static class ReportEndpoints
         ApiTelemetry.ReportsCreated.Add(1);
         await events.PublishChangedAsync(report.Id, ct);
         return Results.Created($"/api/v1/reports/{report.Id}", ReportResponse.From(report));
+    }
+
+    // Read-only advisory suggestion. Does not persist or mutate report fields.
+    private sealed record CategorySuggestionRequest(string? Title);
+
+    private static IResult SuggestCategoryAsync(
+        CategorySuggestionRequest req, ClaimsPrincipal principal)
+    {
+        if (!CurrentUser.TryGetId(principal, out _)) return Results.Unauthorized();
+        string title = (req.Title ?? "").Trim();
+        if (title.Length is < 3 or > 120)
+            return Results.BadRequest(new { message = "Baslik 3-120 karakter olmali." });
+        var safety = SensitiveContentGuard.Analyze(title, null, null);
+        if (safety.RequiresReview)
+            return Results.BadRequest(new
+            {
+                message = "Baslikta hassas bilgi olasiligi var; once duzeltin.",
+                warnings = safety.Warnings
+            });
+        return Results.Ok(CategoryCompatibility.SuggestFromTitle(title));
     }
 
     private static async Task<IResult> MineAsync(
@@ -201,12 +222,11 @@ public static class ReportEndpoints
             .ThenBy(r => r.Id)
             .Take(200).ToListAsync(ct);
 
-        string sourceCategory = MatchingService.Normalize(source.Category);
         var results = new List<HybridMatchResponse>();
         foreach (var candidate in candidates)
         {
             ct.ThrowIfCancellationRequested();
-            if (MatchingService.Normalize(candidate.Category) != sourceCategory)
+            if (!CategoryCompatibility.AreCompatible(source, candidate))
                 continue;
 
             double textScore = MatchingService.Similarity(source, candidate);
@@ -266,9 +286,8 @@ public static class ReportEndpoints
         bool partial = visible.Count > 200;
         var sample = visible.Take(200);
 
-        string normalizedCategory = MatchingService.Normalize(source.Category);
         var inCategory = sample
-            .Where(r => MatchingService.Normalize(r.Category) == normalizedCategory)
+            .Where(r => CategoryCompatibility.AreCompatible(source, r))
             .ToList();
 
         if (inCategory.Count == 0)
@@ -319,7 +338,7 @@ public static class ReportEndpoints
 
         // Scoped by both authenticated owner and source report. TTL limits stale matches.
         // The source ownership/status check above is always performed against the DB.
-        string key = $"matches:v1:{userId:N}:{id:N}:{minScore.ToString("R", CultureInfo.InvariantCulture)}:{limit}";
+        string key = $"matches:v2:{userId:N}:{id:N}:{minScore.ToString("R", CultureInfo.InvariantCulture)}:{limit}";
         var cached = await cache.TryGetAsync<List<MatchResponse>>(key, ct);
         if (cached is not null)
         {
@@ -340,7 +359,7 @@ public static class ReportEndpoints
                 r.OwnerId != userId && !r.IsHidden)
             .OrderByDescending(r => r.CreatedAtUtc).Take(500).ToListAsync(ct);
         var matches = candidates
-            .Where(c => MatchingService.Normalize(c.Category) == MatchingService.Normalize(source.Category))
+            .Where(c => CategoryCompatibility.AreCompatible(source, c))
             .Select(c => new MatchResponse(MatchingService.Similarity(source, c), MatchPreview.From(c)))
             .Where(m => m.Score >= minScore)
             .OrderByDescending(m => m.Score).Take(limit).ToList();
