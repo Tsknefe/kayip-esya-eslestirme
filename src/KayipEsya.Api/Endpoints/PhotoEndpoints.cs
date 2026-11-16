@@ -6,6 +6,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace KayipEsya.Api.Endpoints;
 
+public sealed record PrepareShareRequest(PhotoMaskRectangle[]? Rectangles);
+public sealed record PublishShareRequest(bool ConfirmManualReview);
+
 /// <summary>
 /// Authorized owner-only photo API. Image capture itself is the web/mobile
 /// client's responsibility; API receives a multipart field named "file".
@@ -24,6 +27,11 @@ public static class PhotoEndpoints
         photos.MapPost("/recognize", RecognizeAsync).RequireRateLimiting("local-ai");
         photos.MapPost("/privacy-check", PrivacyCheckAsync).RequireRateLimiting("local-ai");
         photos.MapGet("/similar", SimilarAsync);
+        photos.MapPost("/share/prepare", PrepareShareAsync).RequireRateLimiting("local-ai");
+        photos.MapGet("/share/preview", PreviewShareAsync);
+        photos.MapPost("/share/publish", PublishShareAsync).RequireRateLimiting("local-ai");
+        photos.MapPost("/share/revoke", RevokeShareAsync);
+        photos.MapGet("/shared", GetSharedAsync);
         photos.MapDelete("/", DeleteAsync);
         return app;
     }
@@ -301,11 +309,135 @@ public static class PhotoEndpoints
         });
     }
 
-    private static async Task<IResult> DeleteAsync(
-        Guid id, ClaimsPrincipal principal, AppDbContext db,
-        PhotoStorage storage, CancellationToken ct)
+
+    // A private, physically redacted JPEG is created. No publication takes place.
+    private static async Task<IResult> PrepareShareAsync(
+        Guid id, PrepareShareRequest request, ClaimsPrincipal principal,
+        AppDbContext db, PhotoShareService shares, CancellationToken ct)
     {
         if (!await IsOwnerAsync(id, principal, db, ct)) return Results.NotFound();
-        return storage.Delete(id) ? Results.NoContent() : Results.NotFound();
+        if (!PhotoShareService.ValidRegions(request.Rectangles))
+            return Results.BadRequest(new { message = "Maskeleme alanlari gecersiz (en fazla 24)." });
+        try
+        {
+            var result = await shares.PrepareAsync(id, request.Rectangles!, ct);
+            return Results.Ok(new
+            {
+                width = result.Width,
+                height = result.Height,
+                maskedAreas = result.MaskedAreas,
+                status = "private_draft",
+                note = "Maskeleme dogrudan JPEG piksellerine uygulandi. Fotograf HENUZ paylasilmadi."
+            });
+        }
+        catch (FileNotFoundException) { return Results.NotFound(); }
+        catch (ArgumentException)
+        {
+            return Results.BadRequest(new { message = "Gecersiz maskeleme koordinatlari." });
+        }
+        catch (InvalidDataException)
+        {
+            return Results.BadRequest(new { message = "Gecersiz veya cok buyuk fotograf." });
+        }
+    }
+
+    private static async Task<IResult> PreviewShareAsync(
+        Guid id, ClaimsPrincipal principal, AppDbContext db,
+        PhotoShareService shares, HttpContext context, CancellationToken ct)
+    {
+        if (!await IsOwnerAsync(id, principal, db, ct)) return Results.NotFound();
+        var bytes = await shares.ReadDraftAsync(id, ct);
+        if (bytes is null) return Results.NotFound();
+        context.Response.Headers.CacheControl = "no-store, private";
+        return Results.File(bytes, "image/jpeg");
+    }
+
+    // Explicit manual owner acknowledgement AND fresh model scan of exact draft bytes.
+    // Risky or unscannable photos are NOT published.
+    private static async Task<IResult> PublishShareAsync(
+        Guid id, PublishShareRequest request, ClaimsPrincipal principal,
+        AppDbContext db, PhotoShareService shares, LocalAiService ai,
+        CancellationToken ct)
+    {
+        if (!CurrentUser.TryGetId(principal, out Guid ownerId))
+            return Results.Unauthorized();
+
+        var report = await db.Reports.AsNoTracking().FirstOrDefaultAsync(
+            r => r.Id == id && r.OwnerId == ownerId, ct);
+        if (report is null) return Results.NotFound();
+
+        if (report.Status != ReportStatus.Active || report.IsHidden)
+            return Results.Conflict(new { message = "Yalnizca gorunur aktif ilanlar fotograf paylasabilir." });
+        if (!request.ConfirmManualReview)
+            return Results.BadRequest(new
+            { message = "Fotograf sahibi manuel inceleme onayi vermeli." });
+        if (!ai.Enabled)
+            return Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable,
+                title: "Fotograf paylasimi icin gizlilik modeli gerekli.");
+
+        var snapshot = await shares.ReadDraftAsync(id, ct);
+        if (snapshot is null) return Results.NotFound();
+
+        PhotoPrivacySafety.Assessment inspection;
+        try { inspection = await ai.ScanPrivacyAsync(snapshot, ct); }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (Exception)
+        {
+            return Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable,
+                title: "Gizlilik incelemesi basarisiz. Fotograf paylasilmadi.");
+        }
+
+        if (inspection.PotentialRiskDetected)
+            return Results.Conflict(new
+            {
+                message = "Olası hassas icerik algilandi. Maskele ve tekrar denetle.",
+                warnings = inspection.Warnings
+            });
+
+        // The scan above binds to the bytes, not just to a report ID.
+        if (!await shares.PublishIfUnchangedAsync(id, snapshot, ct))
+            return Results.Conflict(new { message = "Onizleme degisti; yeniden denetle." });
+
+        return Results.Ok(new
+        {
+            status = "shared",
+            sharedUrl = $"/api/v1/reports/{id}/photo/shared",
+            note = "Yalnizca giris yapan kullanicilar gorebilir. Modelin risk bulmamasi mutlak guvenlik garantisi degildir."
+        });
+    }
+
+    private static async Task<IResult> RevokeShareAsync(
+        Guid id, ClaimsPrincipal principal, AppDbContext db,
+        PhotoShareService shares, CancellationToken ct)
+    {
+        if (!await IsOwnerAsync(id, principal, db, ct)) return Results.NotFound();
+        await shares.RevokeAsync(id, ct);
+        return Results.NoContent();
+    }
+
+    // Published copy is never an original photo. Report visibility is checked
+    // on every request; unapproved drafts and hidden/resolved reports return 404.
+    private static async Task<IResult> GetSharedAsync(
+        Guid id, ClaimsPrincipal principal, AppDbContext db,
+        PhotoShareService shares, HttpContext context, CancellationToken ct)
+    {
+        if (!CurrentUser.TryGetId(principal, out _)) return Results.Unauthorized();
+        bool visible = await db.Reports.AsNoTracking().AnyAsync(
+            r => r.Id == id && r.Status == ReportStatus.Active && !r.IsHidden, ct);
+        if (!visible) return Results.NotFound();
+        var bytes = await shares.ReadSharedAsync(id, ct);
+        if (bytes is null) return Results.NotFound();
+        context.Response.Headers.CacheControl = "no-store, private";
+        return Results.File(bytes, "image/jpeg");
+    }
+
+    private static async Task<IResult> DeleteAsync(
+        Guid id, ClaimsPrincipal principal, AppDbContext db,
+        PhotoStorage storage, PhotoShareService shares, CancellationToken ct)
+    {
+        if (!await IsOwnerAsync(id, principal, db, ct)) return Results.NotFound();
+        if (!storage.Exists(id)) return Results.NotFound();
+        await shares.DeleteAllAsync(id, ct);
+        return Results.NoContent();
     }
 }
