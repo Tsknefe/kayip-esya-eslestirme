@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using System.Globalization;
 using KayipEsya.Api.Contracts;
 using KayipEsya.Api.Data;
 using KayipEsya.Api.Models;
@@ -17,12 +18,15 @@ public static class ReportEndpoints
         reports.MapGet("/mine", MineAsync);
         reports.MapGet("/{id:guid}", GetAsync);
         reports.MapPatch("/{id:guid}/status", ChangeStatusAsync);
+        reports.MapPatch("/{id:guid}/identity", UpdateIdentityAsync);
         reports.MapGet("/{id:guid}/matches", MatchesAsync).WithTags("Matches");
+        reports.MapGet("/{id:guid}/hybrid-matches", HybridMatchesAsync).WithTags("Matches");
         return app;
     }
 
     private static async Task<IResult> CreateAsync(
-        CreateReportRequest req, ClaimsPrincipal principal, AppDbContext db, CancellationToken ct)
+        CreateReportRequest req, ClaimsPrincipal principal, AppDbContext db,
+        RabbitMqReportPublisher events, CancellationToken ct)
     {
         if (!CurrentUser.TryGetId(principal, out Guid userId)) return Results.Unauthorized();
         string category = (req.Category ?? "").Trim();
@@ -37,6 +41,14 @@ public static class ReportEndpoints
             req.OccurredAt == default || req.OccurredAt > DateTimeOffset.UtcNow.AddDays(1))
             return Results.BadRequest(new { message = "Gecersiz esya kaydi. Alanlari kontrol edin." });
 
+        // Defense in depth: never trust a browser-only preflight.
+        var safety = SensitiveContentGuard.Analyze(title, description, location);
+        if (safety.RequiresReview)
+            return Results.BadRequest(new {
+                message = "Ilan metninde hassas bilgi olasiligi var. Alanlari duzeltin.",
+                warnings = safety.Warnings
+            });
+
         var report = new ItemReport
         {
             OwnerId = userId, ReportType = req.ReportType, Category = category,
@@ -45,6 +57,8 @@ public static class ReportEndpoints
         };
         db.Reports.Add(report);
         await db.SaveChangesAsync(ct);
+        ApiTelemetry.ReportsCreated.Add(1);
+        await events.PublishChangedAsync(report.Id, ct);
         return Results.Created($"/api/v1/reports/{report.Id}", ReportResponse.From(report));
     }
 
@@ -66,9 +80,79 @@ public static class ReportEndpoints
         return report is null ? Results.NotFound() : Results.Ok(ReportResponse.From(report));
     }
 
+    // Owner-controlled correction of user-entered title and brand only.
+    // The vision model never writes these fields. Optimistic comparison prevents
+    // overwriting a newer edit from another tab. Existing claims are protected.
+    private static async Task<IResult> UpdateIdentityAsync(
+        Guid id, UpdateReportIdentityRequest request, ClaimsPrincipal principal,
+        AppDbContext db, RabbitMqReportPublisher events, CancellationToken ct)
+    {
+        if (!CurrentUser.TryGetId(principal, out Guid ownerId))
+            return Results.Unauthorized();
+
+        var report = await db.Reports.AsNoTracking()
+            .FirstOrDefaultAsync(r => r.Id == id && r.OwnerId == ownerId, ct);
+        if (report is null) return Results.NotFound();
+        if (report.Status != ReportStatus.Active || report.IsHidden)
+            return Results.Conflict(new
+            { message = "Yalnizca aktif ve gorunur ilanlar duzenlenebilir." });
+
+        string title = (request.Title ?? "").Trim();
+        string? brand = string.IsNullOrWhiteSpace(request.Brand)
+            ? null : request.Brand.Trim();
+        if (title.Length is < 3 or > 120 || brand?.Length > 60 ||
+            request.ExpectedTitle is null ||
+            request.ExpectedTitle.Length > 120 ||
+            request.ExpectedBrand?.Length > 60)
+            return Results.BadRequest(new { message = "Baslik veya marka alani gecersiz." });
+
+        var textSafety = SensitiveContentGuard.Analyze(title, brand, null);
+        if (textSafety.RequiresReview)
+            return Results.BadRequest(new
+            { message = "Baslik veya marka alaninda hassas bilgi olasiligi var.",
+              warnings = textSafety.Warnings });
+
+        var titleBrand = ReportBrandConsistency.Inspect(title, brand);
+        if (titleBrand.RequiresCorrection)
+            return Results.BadRequest(new
+            { message = "Baslik ve marka alani tutarsiz. Ikisini birlikte duzeltin.",
+              brandConsistency = titleBrand });
+
+        bool claimInProgress = await db.OwnershipClaims.AsNoTracking().AnyAsync(
+            claim => (claim.LostReportId == id || claim.FoundReportId == id) &&
+                (claim.Status == OwnershipClaimStatus.Pending ||
+                 claim.Status == OwnershipClaimStatus.Approved), ct);
+        if (claimInProgress)
+            return Results.Conflict(new
+            { message = "Bekleyen veya onayli sahiplik basvurusu olan ilan duzenlenemez." });
+
+        // Atomically compare original values. No partial title-only update.
+        int changed = await db.Reports
+            .Where(r => r.Id == id && r.OwnerId == ownerId &&
+                r.Status == ReportStatus.Active && !r.IsHidden &&
+                r.Title == request.ExpectedTitle && r.Brand == request.ExpectedBrand)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(r => r.Title, title)
+                .SetProperty(r => r.Brand, brand), ct);
+        if (changed != 1)
+            return Results.Conflict(new
+            { message = "Ilan baska bir oturumda degisti. Sayfayi yenileyip tekrar dene." });
+
+        // Refresh response without exposing other users' report internals.
+        var updated = await db.Reports.AsNoTracking()
+            .FirstAsync(r => r.Id == id && r.OwnerId == ownerId, ct);
+        await events.PublishChangedAsync(id, ct);
+        return Results.Ok(new
+        {
+            report = ReportResponse.From(updated),
+            brandConsistency = ReportBrandConsistency.Inspect(updated.Title, updated.Brand),
+            note = "Ilani yalnizca sahibi duzeltti. Fotoğraftaki marka yapay zeka tarafindan dogrulanmis sayilmaz."
+        });
+    }
+
     private static async Task<IResult> ChangeStatusAsync(
         Guid id, UpdateReportStatusRequest request, ClaimsPrincipal principal,
-        AppDbContext db, CancellationToken ct)
+        AppDbContext db, RabbitMqReportPublisher events, CancellationToken ct)
     {
         if (!CurrentUser.TryGetId(principal, out Guid userId)) return Results.Unauthorized();
         if (!Enum.IsDefined(request.Status)) return Results.BadRequest();
@@ -76,12 +160,76 @@ public static class ReportEndpoints
         if (report is null) return Results.NotFound();
         report.Status = request.Status;
         await db.SaveChangesAsync(ct);
+        await events.PublishChangedAsync(report.Id, ct);
         return Results.Ok(ReportResponse.From(report));
     }
 
+    /// <summary>
+    /// Explainable text + photo matching, independent from Redis so photo
+    /// uploads/deletions are never hidden behind a stale cached result.
+    /// Candidate images remain private; only score components are exposed.
+    /// </summary>
+    private static async Task<IResult> HybridMatchesAsync(
+        Guid id, ClaimsPrincipal principal, AppDbContext db, PhotoStorage storage,
+        CancellationToken ct, double minScore = 0.45, int limit = 10)
+    {
+        if (!CurrentUser.TryGetId(principal, out Guid userId))
+            return Results.Unauthorized();
+        if (!double.IsFinite(minScore) || minScore is < 0.45 or > 1 ||
+            limit is < 1 or > 20)
+            return Results.BadRequest(new
+            { message = "minScore 0.45-1, limit 1-20 olmali." });
+
+        var source = await db.Reports.AsNoTracking().FirstOrDefaultAsync(
+            r => r.Id == id && r.OwnerId == userId, ct);
+        if (source is null) return Results.NotFound();
+        if (source.Status != ReportStatus.Active || source.IsHidden)
+            return Results.Ok(Array.Empty<HybridMatchResponse>());
+
+        var sourceImage = PhotoSimilarity.TryFingerprint(storage.FullPath(source.Id));
+        if (sourceImage is not null && !PhotoSimilarity.HasUsableTexture(sourceImage))
+            sourceImage = null;
+
+        var opposite = source.ReportType == ReportType.Lost
+            ? ReportType.Found : ReportType.Lost;
+        // Pilot-scale bounded scan; later store image fingerprints in a search index.
+        var candidates = await db.Reports.AsNoTracking()
+            .Where(r => r.ReportType == opposite &&
+                r.Status == ReportStatus.Active && !r.IsHidden && r.OwnerId != userId)
+            .OrderByDescending(r => r.CreatedAtUtc)
+            .Take(200).ToListAsync(ct);
+
+        string sourceCategory = MatchingService.Normalize(source.Category);
+        var results = new List<HybridMatchResponse>();
+        foreach (var candidate in candidates)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (MatchingService.Normalize(candidate.Category) != sourceCategory)
+                continue;
+
+            double textScore = MatchingService.Similarity(source, candidate);
+            double? imageScore = null;
+            if (sourceImage is not null)
+            {
+                var candidateImage = PhotoSimilarity.TryFingerprint(
+                    storage.FullPath(candidate.Id));
+                if (candidateImage is not null &&
+                    PhotoSimilarity.HasUsableTexture(candidateImage))
+                    imageScore = PhotoSimilarity.Score(sourceImage, candidateImage);
+            }
+            var score = HybridMatchingService.Combine(textScore, imageScore);
+            if (score.Score >= minScore)
+                results.Add(new HybridMatchResponse(score.Score, score.TextScore,
+                    score.ImageScore, score.PhotoUsed, MatchPreview.From(candidate)));
+        }
+        return Results.Ok(results
+            .OrderByDescending(x => x.Score).ThenBy(x => x.Candidate.Id)
+            .Take(limit).ToArray());
+    }
+
     private static async Task<IResult> MatchesAsync(
-        Guid id, ClaimsPrincipal principal, AppDbContext db, CancellationToken ct,
-        double minScore = 0.45, int limit = 10)
+        Guid id, ClaimsPrincipal principal, AppDbContext db, MatchCache cache,
+        CancellationToken ct, double minScore = 0.45, int limit = 10)
     {
         if (!CurrentUser.TryGetId(principal, out Guid userId)) return Results.Unauthorized();
         if (minScore is < 0.45 or > 1 || limit is < 1 or > 50)
@@ -89,17 +237,36 @@ public static class ReportEndpoints
         var source = await db.Reports.AsNoTracking()
             .FirstOrDefaultAsync(r => r.Id == id && r.OwnerId == userId, ct);
         if (source is null) return Results.NotFound();
-        if (source.Status != ReportStatus.Active) return Results.Ok(Array.Empty<MatchResponse>());
+        if (source.Status != ReportStatus.Active || source.IsHidden) return Results.Ok(Array.Empty<MatchResponse>());
+
+        // Scoped by both authenticated owner and source report. TTL limits stale matches.
+        // The source ownership/status check above is always performed against the DB.
+        string key = $"matches:v1:{userId:N}:{id:N}:{minScore.ToString("R", CultureInfo.InvariantCulture)}:{limit}";
+        var cached = await cache.TryGetAsync<List<MatchResponse>>(key, ct);
+        if (cached is not null)
+        {
+            // A report can be hidden or resolved after the cache entry was made.
+            // The authoritative database is checked before returning any preview.
+            var candidateIds = cached.Select(c => c.Candidate.Id).Distinct().ToArray();
+            var visibleIds = await db.Reports.AsNoTracking()
+                .Where(r => candidateIds.Contains(r.Id) &&
+                    r.Status == ReportStatus.Active && !r.IsHidden && r.OwnerId != userId)
+                .Select(r => r.Id).ToListAsync(ct);
+            var allowed = visibleIds.ToHashSet();
+            return Results.Ok(cached.Where(c => allowed.Contains(c.Candidate.Id)).ToArray());
+        }
+
         var opposite = source.ReportType == ReportType.Lost ? ReportType.Found : ReportType.Lost;
         var candidates = await db.Reports.AsNoTracking()
             .Where(r => r.ReportType == opposite && r.Status == ReportStatus.Active &&
-                r.OwnerId != userId)
+                r.OwnerId != userId && !r.IsHidden)
             .OrderByDescending(r => r.CreatedAtUtc).Take(500).ToListAsync(ct);
         var matches = candidates
             .Where(c => MatchingService.Normalize(c.Category) == MatchingService.Normalize(source.Category))
             .Select(c => new MatchResponse(MatchingService.Similarity(source, c), MatchPreview.From(c)))
             .Where(m => m.Score >= minScore)
             .OrderByDescending(m => m.Score).Take(limit).ToList();
+        await cache.TrySetAsync(key, matches, ct);
         return Results.Ok(matches);
     }
 }

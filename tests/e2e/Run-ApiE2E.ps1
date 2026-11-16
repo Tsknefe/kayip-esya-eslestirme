@@ -1,0 +1,628 @@
+﻿# Kayip Esya - automated API end-to-end smoke tests.
+# Windows PowerShell 5.1 / PowerShell 7; .NET 10. No extra NuGet packages.
+# Uses a disposable SQLite database. Does not alter the project's real database.
+param(
+    [string]$RepoRoot = (Join-Path $env:USERPROFILE 'Desktop\kayip-esya-eslestirme')
+)
+
+$ErrorActionPreference = 'Stop'
+$script:checks = 0
+$script:appProcess = $null
+$script:testSucceeded = $false
+$script:tempDirectory = Join-Path ([IO.Path]::GetTempPath()) ('KayipEsya-E2E-' + [Guid]::NewGuid().ToString('N'))
+$oldConnection = [Environment]::GetEnvironmentVariable('ConnectionStrings__Default', 'Process')
+$oldAspEnv = [Environment]::GetEnvironmentVariable('ASPNETCORE_ENVIRONMENT', 'Process')
+$oldDotnetEnv = [Environment]::GetEnvironmentVariable('DOTNET_ENVIRONMENT', 'Process')
+$oldJwtSecret = [Environment]::GetEnvironmentVariable('Jwt__Secret', 'Process')
+# Always isolate the child test API from a developer's live PostgreSQL / workers.
+$script:extraEnv = @{}
+foreach ($name in @('Database__Provider','Redis__Enabled','RabbitMq__Enabled',
+    'Elasticsearch__Enabled','Observability__Enabled','PhotoStorage__Root',
+    'LocalAi__Enabled','LocalAi__BaseUrl')) {
+    $script:extraEnv[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
+}
+
+
+function Check([string]$Label, [bool]$Condition) {
+    if (-not $Condition) { throw "TEST FAILED: $Label" }
+    $script:checks++
+    Write-Host ('  [OK] ' + $Label) -ForegroundColor Green
+}
+
+function Send-Api([string]$Method, [string]$Path, [object]$Payload = $null, [string]$Token = '') {
+    $headers = @{}
+    if ($Token) { $headers['Authorization'] = 'Bearer ' + $Token }
+    $request = @{
+        Uri = $script:baseUrl + $Path
+        Method = $Method
+        Headers = $headers
+        UseBasicParsing = $true
+        TimeoutSec = 15
+        ErrorAction = 'Stop'
+    }
+    if ($null -ne $Payload) {
+        # Windows PowerShell 5.1 may encode a string request body as ANSI.
+        # Always send JSON bytes as UTF-8 (including Turkish letters).
+        $request['ContentType'] = 'application/json; charset=utf-8'
+        $json = ConvertTo-Json -InputObject $Payload -Depth 8 -Compress
+        $request['Body'] = [System.Text.UTF8Encoding]::new($false).GetBytes($json)
+    }
+    try {
+        $response = Invoke-WebRequest @request
+        $data = $null
+        if ($response.Content) { $data = ConvertFrom-Json -InputObject $response.Content }
+        return [pscustomobject]@{ Status = [int]$response.StatusCode; Data = $data }
+    }
+    catch {
+        # Windows PowerShell 5.1 represents 4xx/5xx as WebException.
+        $webResponse = $_.Exception.Response
+        if ($null -eq $webResponse) { throw }
+        $errorBody = ''
+        try {
+            $stream = $webResponse.GetResponseStream()
+            if ($null -ne $stream) {
+                $reader = New-Object System.IO.StreamReader($stream)
+                try { $errorBody = $reader.ReadToEnd() }
+                finally { $reader.Dispose() }
+            }
+        } catch { }
+        return [pscustomobject]@{
+            Status = [int]$webResponse.StatusCode
+            Data = $null
+            ErrorBody = $errorBody
+        }
+    }
+}
+
+function Expect-Status([string]$Label, [object]$Response, [int]$Expected) {
+    if ($Response.Status -ne $Expected) {
+        throw ("TEST FAILED: $Label (expected HTTP $Expected, got HTTP $($Response.Status)). " +
+            $(if ($Response.ErrorBody) { "API response: $($Response.ErrorBody)" } else { '' }))
+    }
+    Check "$Label (HTTP $Expected)" $true
+}
+
+function Register-And-Login([string]$Email, [string]$DisplayName) {
+    $register = Send-Api 'POST' '/api/v1/auth/register' @{
+        email = $Email; displayName = $DisplayName; password = 'Demo123456!'
+    }
+    Expect-Status "Register $DisplayName" $register 201
+    $login = Send-Api 'POST' '/api/v1/auth/token' @{
+        email = $Email; password = 'Demo123456!'
+    }
+    Expect-Status "Login $DisplayName" $login 200
+    Check "JWT $DisplayName" (-not [string]::IsNullOrWhiteSpace($login.Data.accessToken))
+    return [string]$login.Data.accessToken
+}
+
+function Make-Report([string]$Kind, [string]$Token, [string]$Title) {
+    $now = [DateTimeOffset]::UtcNow.AddMinutes(-20).ToString('o')
+    $result = Send-Api 'POST' '/api/v1/reports/' @{
+        reportType = $Kind
+        category = 'Kulaklik'
+        title = $Title
+        description = 'Test kaydi, gercek esya degil'
+        color = 'Siyah'
+        brand = 'Sony'
+        locationText = 'Kutuphane A Blok'
+        occurredAt = $now
+    } $Token
+    Expect-Status "Create $Kind report" $result 201
+    Check "Report ID $Kind" (-not [string]::IsNullOrWhiteSpace($result.Data.id))
+    return [string]$result.Data.id
+}
+
+try {
+    $RepoRoot = [IO.Path]::GetFullPath($RepoRoot)
+    $projectDir = Join-Path $RepoRoot 'src\KayipEsya.Api'
+    $slnx = Join-Path $RepoRoot 'KayipEsya.slnx'
+    $apiDll = Join-Path $projectDir 'bin\Debug\net10.0\KayipEsya.Api.dll'
+    if (-not (Test-Path $slnx)) { throw "Solution file not found: $slnx" }
+
+    New-Item -ItemType Directory -Path $script:tempDirectory -Force | Out-Null
+    $databaseFile = Join-Path $script:tempDirectory 'e2e.db'
+    $stdout = Join-Path $script:tempDirectory 'api.stdout.log'
+    $stderr = Join-Path $script:tempDirectory 'api.stderr.log'
+
+    Write-Host '1) Building the solution...' -ForegroundColor Cyan
+    & dotnet build $slnx --configuration Debug --nologo -v:q
+    if ($LASTEXITCODE -ne 0) { throw 'Build failed. Tests did not start.' }
+    if (-not (Test-Path $apiDll)) { throw "API assembly not found: $apiDll" }
+    Write-Host '1b) Running the existing .NET unit tests...' -ForegroundColor Cyan
+    & dotnet test --solution $slnx --no-build
+    if ($LASTEXITCODE -ne 0) { throw 'Existing unit tests failed.' }
+
+    # Select a free loopback port; keep existing running APIs untouched.
+    $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
+    $listener.Start()
+    $port = $listener.LocalEndpoint.Port
+    $listener.Stop()
+    $script:baseUrl = "http://127.0.0.1:$port"
+
+    # Only the launched child process inherits the temporary database settings.
+    $env:ConnectionStrings__Default = 'Data Source=' + $databaseFile
+    $env:Database__Provider = 'Sqlite'
+    $env:Redis__Enabled = 'false'
+    $env:RabbitMq__Enabled = 'false'
+    $env:Elasticsearch__Enabled = 'false'
+    $env:Observability__Enabled = 'false'
+    $env:LocalAi__Enabled = 'false'
+    $env:PhotoStorage__Root = Join-Path $script:tempDirectory 'photos'
+    $env:ASPNETCORE_ENVIRONMENT = 'Development'
+    $env:DOTNET_ENVIRONMENT = 'Development'
+    # Create an ephemeral JWT signing secret only for the E2E child process.
+    $randomKey = New-Object byte[] 48
+    $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    try { $rng.GetBytes($randomKey) } finally { $rng.Dispose() }
+    $env:Jwt__Secret = [Convert]::ToBase64String($randomKey)
+
+    Write-Host '2) Starting a separate API with a temporary SQLite database...' -ForegroundColor Cyan
+    $dotnetExe = (Get-Command dotnet -ErrorAction Stop).Source
+    $arguments = '"' + $apiDll + '" --urls ' + $script:baseUrl
+    $script:appProcess = Start-Process -FilePath $dotnetExe -ArgumentList $arguments `
+        -WorkingDirectory $projectDir -PassThru -WindowStyle Hidden `
+        -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+
+    # Do not leave modified environment variables in Visual Studio's terminal.
+    [Environment]::SetEnvironmentVariable('ConnectionStrings__Default', $oldConnection, 'Process')
+    [Environment]::SetEnvironmentVariable('ASPNETCORE_ENVIRONMENT', $oldAspEnv, 'Process')
+    [Environment]::SetEnvironmentVariable('DOTNET_ENVIRONMENT', $oldDotnetEnv, 'Process')
+    [Environment]::SetEnvironmentVariable('Jwt__Secret', $oldJwtSecret, 'Process')
+    foreach ($name in $script:extraEnv.Keys) {
+        [Environment]::SetEnvironmentVariable($name, $script:extraEnv[$name], 'Process')
+    }
+
+    $ready = $false
+    for ($attempt = 0; $attempt -lt 50; $attempt++) {
+        if ($script:appProcess.HasExited) { break }
+        try {
+            $health = Invoke-WebRequest -Uri ($script:baseUrl + '/health') -UseBasicParsing -TimeoutSec 2 -ErrorAction Stop
+            if ($health.StatusCode -eq 200 -and $health.Content -match 'kayip-esya-api') {
+                $ready = $true
+                break
+            }
+        } catch { }
+        Start-Sleep -Milliseconds 300
+    }
+    if (-not $ready) { throw ('API did not start. See logs in ' + $script:tempDirectory) }
+    Check 'Temporary API /health' $ready
+    Check 'Temporary SQLite database was created' (Test-Path $databaseFile)
+
+    Write-Host '3) Running real HTTP end-to-end scenarios...' -ForegroundColor Cyan
+    $unauthorized = Send-Api 'GET' '/api/v1/claims/mine'
+    Expect-Status 'Anonymous claims access is blocked' $unauthorized 401
+
+    $suffix = [Guid]::NewGuid().ToString('N').Substring(0, 12)
+    $a = Register-And-Login "lost-$suffix@example.com" 'LostOwner'
+    $b = Register-And-Login "found-$suffix@example.com" 'FoundOwner'
+    $c = Register-And-Login "stranger-$suffix@example.com" 'Stranger'
+
+    # Admin API: unauthenticated and regular accounts must never see global data.
+    $noAdminToken = Send-Api 'GET' '/api/v1/admin/summary'
+    Expect-Status 'Anonymous admin dashboard is blocked' $noAdminToken 401
+    $notAnAdmin = Send-Api 'GET' '/api/v1/admin/summary' $null $a
+    Expect-Status 'Regular user cannot view admin dashboard' $notAnAdmin 403
+    $privateUserList = Send-Api 'GET' '/api/v1/admin/users' $null $b
+    Expect-Status 'Regular user cannot enumerate admin user list' $privateUserList 403
+    $privateReportList = Send-Api 'GET' '/api/v1/admin/reports' $null $c
+    Expect-Status 'Regular user cannot enumerate all reports' $privateReportList 403
+    $privateClaimList = Send-Api 'GET' '/api/v1/admin/claims' $null $a
+    Expect-Status 'Regular user cannot enumerate all claims' $privateClaimList 403
+
+    # Privacy preflight must require authentication and never disclose raw findings.
+    $privacyAnon = Send-Api 'POST' '/api/v1/assistant/privacy-check' @{
+        title = 'Kulaklik'; description = 'Bana mail at'; locationText = 'Kutuphane'
+    }
+    Expect-Status 'Anonymous privacy preflight denied' $privacyAnon 401
+
+    $privacyReview = Send-Api 'POST' '/api/v1/assistant/privacy-check' @{
+        title = 'Kulaklik'; description = 'ada.ornek@example.com'; locationText = 'Kutuphane'
+    } $a
+    Expect-Status 'Privacy preflight accepts authorized user' $privacyReview 200
+    Check 'Privacy preflight flags email' ($privacyReview.Data.requiresReview -eq $true)
+    Check 'Privacy preflight never echoes email' (
+        ($privacyReview.Data | ConvertTo-Json -Depth 8) -notmatch 'ada.ornek@example.com'
+    )
+
+    $publicLeak = Send-Api 'POST' '/api/v1/reports/' @{
+        reportType = 'Lost'; category = 'Elektronik'; title = 'Kayip kulaklik';
+        description = 'Bana 0532 123 45 67 uzerinden ulasin'; color = 'Siyah';
+        brand = 'Samsung'; locationText = 'Kutuphane';
+        occurredAt = ([DateTimeOffset]::UtcNow.AddMinutes(-15).ToString('o'))
+    } $a
+    Expect-Status 'Public report with personal contact is rejected' $publicLeak 400
+    Check 'Rejected report response omits raw phone' ($publicLeak.ErrorBody -notmatch '0532 123')
+    $postRejectMine = Send-Api 'GET' '/api/v1/reports/mine' $null $a
+    Expect-Status 'Own reports remain readable after rejected create' $postRejectMine 200
+    Check 'Rejected personal-data report was not stored' (@($postRejectMine.Data).Count -eq 0)
+
+    $lostId = Make-Report 'Lost' $a 'Siyah Sony kablosuz kulaklik'
+    $foundId = Make-Report 'Found' $b 'Siyah Sony kablosuz kulaklik'
+
+    # Deterministic chatbot API: authenticated, no third-party AI provider.
+    $guideNoAuth = Send-Api 'POST' '/api/v1/assistant/message' @{ text = 'bildirimlerim' }
+    Expect-Status 'Anonymous assistant access is blocked' $guideNoAuth 401
+
+    $guide = Send-Api 'POST' '/api/v1/assistant/message' @{ text = 'bildirimlerim' } $a
+    Expect-Status 'Assistant replies with authorized report count' $guide 200
+    Check 'Assistant intent is my_reports' ($guide.Data.intent -eq 'my_reports')
+    Check 'Assistant has speech-ready text' ($guide.Data.spokenText -eq $guide.Data.reply)
+    Check 'Assistant response includes report count' ($guide.Data.reply -match '1')
+
+    $noAiAccess = Send-Api 'POST' '/api/v1/assistant/ai-message' @{
+        text = 'Cuzdanimi kaybettim'
+    }
+    Expect-Status 'Anonymous AI assistant access is blocked' $noAiAccess 401
+    $aiFallback = Send-Api 'POST' '/api/v1/assistant/ai-message' @{
+        text = 'Kulakligimi kaybettim'
+    } $a
+    Expect-Status 'Optional AI assistant provides safe fallback' $aiFallback 200
+    Check 'AI disabled falls back to rules with aiUsed=false' ($aiFallback.Data.aiUsed -eq $false)
+
+    # Voice-to-draft: speech recognition occurs on the frontend; API parses text only.
+    $draftNoAuth = Send-Api 'POST' '/api/v1/assistant/draft' @{
+        text = 'Siyah Sony kulakligimi kutuphanede kaybettim'
+    }
+    Expect-Status 'Anonymous voice draft access is blocked' $draftNoAuth 401
+    $draft = Send-Api 'POST' '/api/v1/assistant/draft' @{
+        text = 'Siyah Sony kulaklığımı kütüphanede kaybettim'
+    } $a
+    Expect-Status 'Owner receives a speech-transcript draft' $draft 200
+    Check 'Voice draft suggests lost report' ($draft.Data.reportType -eq 'Lost')
+    Check 'Voice draft suggests headphone category' ($draft.Data.category -eq 'Kulaklık')
+    Check 'Voice draft leaves date for user confirmation' (@($draft.Data.missingFields) -contains 'OccurredAt')
+
+    # Multipart photo upload to a disposable private folder, not real user data.
+    $png = [Convert]::FromBase64String('iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAKklEQVR4nGNkYPgvKvoaEzEwMLx+LYqJWJiZ/2JFDAwMWMVHNYxqGDoaAG4s+eCjPflPAAAAAElFTkSuQmCC')
+    $boundary = '----KayipEsyaTest-' + [Guid]::NewGuid().ToString('N')
+    $head = [Text.Encoding]::ASCII.GetBytes("--$boundary`r`nContent-Disposition: form-data; name=`"file`"; filename=`"test.png`"`r`nContent-Type: image/png`r`n`r`n")
+    $tail = [Text.Encoding]::ASCII.GetBytes("`r`n--$boundary--`r`n")
+    $photoBody = New-Object byte[] ($head.Length + $png.Length + $tail.Length)
+    [Array]::Copy($head, 0, $photoBody, 0, $head.Length)
+    [Array]::Copy($png, 0, $photoBody, $head.Length, $png.Length)
+    [Array]::Copy($tail, 0, $photoBody, $head.Length + $png.Length, $tail.Length)
+    $authA = @{ Authorization = 'Bearer ' + $a }
+    # Step 33.10: secure correction of title and brand; no AI auto-writes.
+    $editEndpoint = "/api/v1/reports/$lostId/identity"
+    $unauthorizedIdentity = Send-Api 'PATCH' $editEndpoint @{
+        title = 'Siyah JBL kablosuz kulaklik'; brand = 'JBL'
+        expectedTitle = 'Siyah Sony kablosuz kulaklik'; expectedBrand = 'Sony'
+    } $b
+    Expect-Status 'Other user cannot edit title and brand' $unauthorizedIdentity 404
+
+    $conflictingIdentity = Send-Api 'PATCH' $editEndpoint @{
+        title = 'Siyah Samsung kablosuz kulaklik'; brand = 'JBL'
+        expectedTitle = 'Siyah Sony kablosuz kulaklik'; expectedBrand = 'Sony'
+    } $a
+    Expect-Status 'Samsung title with JBL brand rejected' $conflictingIdentity 400
+
+    $unsafeIdentity = Send-Api 'PATCH' $editEndpoint @{
+        title = 'Siyah JBL kablosuz kulaklik'; brand = 'info@example.com'
+        expectedTitle = 'Siyah Sony kablosuz kulaklik'; expectedBrand = 'Sony'
+    } $a
+    Expect-Status 'Sensitive contact in brand rejected' $unsafeIdentity 400
+    Check 'Unsafe brand response contains no raw email' (
+        $unsafeIdentity.ErrorBody -notmatch 'info@example.com'
+    )
+
+    $correctedIdentity = Send-Api 'PATCH' $editEndpoint @{
+        title = 'Siyah JBL kablosuz kulaklik'; brand = 'JBL'
+        expectedTitle = 'Siyah Sony kablosuz kulaklik'; expectedBrand = 'Sony'
+    } $a
+    Expect-Status 'Owner corrects both title and brand' $correctedIdentity 200
+    Check 'Correction updates both fields atomically' (
+        $correctedIdentity.Data.report.title -eq 'Siyah JBL kablosuz kulaklik' -and
+        $correctedIdentity.Data.report.brand -eq 'JBL' -and
+        $correctedIdentity.Data.brandConsistency.status -eq 'match'
+    )
+
+    $staleEdit = Send-Api 'PATCH' $editEndpoint @{
+        title = 'Siyah Samsung kablosuz kulaklik'; brand = 'Samsung'
+        expectedTitle = 'Siyah Sony kablosuz kulaklik'; expectedBrand = 'Sony'
+    } $a
+    Expect-Status 'Stale browser edit cannot overwrite newer values' $staleEdit 409
+
+    $restoredIdentity = Send-Api 'PATCH' $editEndpoint @{
+        title = 'Siyah Sony kablosuz kulaklik'; brand = 'Sony'
+        expectedTitle = 'Siyah JBL kablosuz kulaklik'; expectedBrand = 'JBL'
+    } $a
+    Expect-Status 'Owner restores known test title and brand' $restoredIdentity 200
+
+    $photoBase = "/api/v1/reports/$lostId/photo"
+    try {
+        $uploadResponse = Invoke-WebRequest -Uri ($script:baseUrl + $photoBase + '/?autoRecognize=true') -Method Post `
+            -Headers $authA -ContentType "multipart/form-data; boundary=$boundary" `
+            -Body $photoBody -UseBasicParsing -TimeoutSec 15
+    }
+    catch {
+        # Surface the API's diagnostic response when Windows PowerShell treats
+        # an expected HTTP 4xx/5xx result as an exception.
+        $serverMessage = ''
+        $response = $_.Exception.Response
+        if ($null -ne $response) {
+            $stream = $response.GetResponseStream()
+            if ($null -ne $stream) {
+                $reader = New-Object System.IO.StreamReader($stream)
+                try { $serverMessage = $reader.ReadToEnd() }
+                finally { $reader.Dispose() }
+            }
+        }
+        throw ("Photo upload failed: " + $_.Exception.Message +
+            $(if ($serverMessage) { " | API response: $serverMessage" } else { '' }))
+    }
+    Check 'Owner uploads a photo (HTTP 201)' ($uploadResponse.StatusCode -eq 201)
+    $autoUpload = ConvertFrom-Json -InputObject $uploadResponse.Content
+    Check 'Optional auto recognition reports disabled model safely' ($autoUpload.aiStatus -eq 'disabled')
+    Check 'Disabled auto recognition cannot modify stored report' ($null -eq $autoUpload.aiSuggestion)
+
+
+    # Shared photos are private-by-default. The owner must explicitly
+    # create a redacted draft and approve publication after privacy scanning.
+    $anonShared = Send-Api 'GET' ($photoBase + '/shared')
+    Expect-Status 'Anonymous cannot view shared image' $anonShared 401
+    $outsiderDraft = Send-Api 'GET' ($photoBase + '/share/preview') $null $c
+    Expect-Status 'Outsider cannot view private masked draft' $outsiderDraft 404
+    $outsiderPrepare = Send-Api 'POST' ($photoBase + '/share/prepare') @{
+        rectangles = @(@{ x = 0.1; y = 0.1; width = 0.5; height = 0.5 })
+    } $c
+    Expect-Status 'Outsider cannot prepare another user image' $outsiderPrepare 404
+    $unpublished = Send-Api 'GET' ($photoBase + '/shared') $null $b
+    Expect-Status 'No photo is shared before explicit approval' $unpublished 404
+
+    $invalidMasks = Send-Api 'POST' ($photoBase + '/share/prepare') @{
+        rectangles = @(@{ x = 0.9; y = 0.2; width = 0.4; height = 0.3 })
+    } $a
+    Expect-Status 'Out-of-bounds masking is rejected' $invalidMasks 400
+
+    $draft = Send-Api 'POST' ($photoBase + '/share/prepare') @{
+        rectangles = @(@{ x = 0.12; y = 0.12; width = 0.45; height = 0.35 })
+    } $a
+    Expect-Status 'Owner prepares private masked image' $draft 200
+    Check 'Masking is physically prepared, not published' (
+        $draft.Data.status -eq 'private_draft' -and $draft.Data.maskedAreas -eq 1
+    )
+    $stillPrivate = Send-Api 'GET' ($photoBase + '/shared') $null $b
+    Expect-Status 'Prepared draft is still inaccessible to outsider' $stillPrivate 404
+    $previewResponse = Invoke-WebRequest -Uri ($script:baseUrl + $photoBase + '/share/preview') `
+        -Headers $authA -UseBasicParsing -TimeoutSec 15
+    Check 'Owner downloads redacted preview (HTTP 200)' ($previewResponse.StatusCode -eq 200)
+
+    $withoutApproval = Send-Api 'POST' ($photoBase + '/share/publish') @{
+        confirmManualReview = $false
+    } $a
+    Expect-Status 'Publish requires explicit manual approval' $withoutApproval 400
+    $missingAi = Send-Api 'POST' ($photoBase + '/share/publish') @{
+        confirmManualReview = $true
+    } $a
+    Expect-Status 'Publish cannot bypass disabled privacy model' $missingAi 503
+    $notShared = Send-Api 'GET' ($photoBase + '/shared') $null $b
+    Expect-Status 'Failed privacy scan never publishes image' $notShared 404
+
+    $outsiderRevoke = Send-Api 'POST' ($photoBase + '/share/revoke') $null $b
+    Expect-Status 'Outsider cannot revoke owner publication' $outsiderRevoke 404
+    $ownerRevoke = Send-Api 'POST' ($photoBase + '/share/revoke') $null $a
+    Expect-Status 'Owner can revoke photo sharing' $ownerRevoke 204
+
+    $outsiderPhoto = Send-Api 'GET' $photoBase $null $c
+    Expect-Status 'Other user cannot retrieve private photo' $outsiderPhoto 404
+
+    $ownerPhoto = Invoke-WebRequest -Uri ($script:baseUrl + $photoBase + '/') `
+        -Headers $authA -UseBasicParsing -TimeoutSec 15
+    Check 'Owner can download reencoded JPEG' ($ownerPhoto.StatusCode -eq 200)
+    $thumbnail = Invoke-WebRequest -Uri ($script:baseUrl + $photoBase + '/thumbnail') `
+        -Headers $authA -UseBasicParsing -TimeoutSec 15
+    Check 'Owner can download thumbnail' ($thumbnail.StatusCode -eq 200)
+
+    $analysisForbidden = Send-Api 'GET' ($photoBase + '/analyze') $null $c
+    Expect-Status 'Other user cannot analyze private photo' $analysisForbidden 404
+    $analysis = Send-Api 'GET' ($photoBase + '/analyze') $null $a
+    Expect-Status 'Owner analyzes private photo' $analysis 200
+    Check 'Color analysis returns a reviewable suggestion' (
+        -not [string]::IsNullOrWhiteSpace($analysis.Data.suggestedColor) -and
+        [double]$analysis.Data.sampleShare -gt 0)
+
+    # The privacy endpoint cannot be used to inspect another user's photo.
+    $anonPrivacy = Send-Api 'POST' ($photoBase + '/privacy-check')
+    Expect-Status 'Anonymous photo privacy scan denied' $anonPrivacy 401
+    $strangerPrivacy = Send-Api 'POST' ($photoBase + '/privacy-check') $null $c
+    Expect-Status 'Stranger cannot inspect photo privacy' $strangerPrivacy 404
+    $disabledPrivacy = Send-Api 'POST' ($photoBase + '/privacy-check') $null $a
+    Expect-Status 'Disabled privacy model fails closed' $disabledPrivacy 503
+    Check 'Disabled privacy scan response never includes photo text' (
+        $disabledPrivacy.ErrorBody -notmatch 'secret|token|password'
+    )
+
+    $privateRecognize = Send-Api 'POST' ($photoBase + '/recognize') $null $c
+    Expect-Status 'Unrelated user cannot invoke vision model on photo' $privateRecognize 404
+    $disabledRecognize = Send-Api 'POST' ($photoBase + '/recognize') $null $a
+    Expect-Status 'Disabled learned model returns 503 without touching photo' $disabledRecognize 503
+    $otherBrandFocus = Send-Api 'POST' ($photoBase + '/brand-focus') @{
+        x = 0.1; y = 0.1; width = 0.5; height = 0.5
+    } $c
+    Expect-Status 'Unrelated user cannot inspect private brand logo' $otherBrandFocus 404
+    $disabledBrandFocus = Send-Api 'POST' ($photoBase + '/brand-focus') @{
+        x = 0.1; y = 0.1; width = 0.5; height = 0.5
+    } $a
+    Expect-Status 'Brand focus never bypasses disabled local model' $disabledBrandFocus 503
+
+
+    # Privacy-preserving visual comparison: use the SAME textured image
+    # on an opposite-type report owned by the other test user.
+    $foundPhotoBase = "/api/v1/reports/$foundId/photo"
+    $authB = @{ Authorization = 'Bearer ' + $b }
+    $uploadFound = Invoke-WebRequest -Uri ($script:baseUrl + $foundPhotoBase + '/') `
+        -Method Post -Headers $authB -ContentType "multipart/form-data; boundary=$boundary" `
+        -Body $photoBody -UseBasicParsing -TimeoutSec 15
+    Check 'Second user uploads same textured photo' ($uploadFound.StatusCode -eq 201)
+
+    $visualUnauthorized = Send-Api 'GET' ($photoBase + '/similar') $null $c
+    Expect-Status 'Other user cannot query private photo similarity' $visualUnauthorized 404
+
+    $visual = Send-Api 'GET' ($photoBase + '/similar?minSimilarity=0.8&limit=5') $null $a
+    Expect-Status 'Owner requests visual match candidates' $visual 200
+    $visualFound = @($visual.Data.matches) | Where-Object { $_.reportId -eq $foundId }
+    Check 'Identical photo from opposite-type report is suggested' (@($visualFound).Count -eq 1)
+    Check 'Identical photo visual score is high' (
+        @($visualFound).Count -eq 1 -and [double]$visualFound[0].similarity -ge 0.95)
+
+    # Hybrid matching should expose both score components, not candidate photos.
+    $hybridNoAccess = Send-Api 'GET' ("/api/v1/reports/$lostId/hybrid-matches") $null $c
+    Expect-Status 'Stranger cannot query hybrid matches' $hybridNoAccess 404
+    $hybrid = Send-Api 'GET' ("/api/v1/reports/$lostId/hybrid-matches?minScore=0.45&limit=5") $null $a
+    Expect-Status 'Owner gets ranked hybrid matches' $hybrid 200
+    $hybridFound = @($hybrid.Data) | Where-Object { $_.candidate.id -eq $foundId }
+    Check 'Hybrid matching finds opposite-type report' (@($hybridFound).Count -eq 1)
+    Check 'Hybrid matching used image evidence' (
+        @($hybridFound).Count -eq 1 -and $hybridFound[0].photoUsed -eq $true -and
+        [double]$hybridFound[0].imageScore -ge 0.95)
+
+    $deletedPhoto = Send-Api 'DELETE' $photoBase $null $a
+    Expect-Status 'Owner deletes private photo' $deletedPhoto 204
+
+    # Deleting the source photo must immediately restore text-only scoring.
+    $withoutPhoto = Send-Api 'GET' ("/api/v1/reports/$lostId/hybrid-matches") $null $a
+    Expect-Status 'Hybrid matching still works without photo' $withoutPhoto 200
+    $textFallback = @($withoutPhoto.Data) | Where-Object { $_.candidate.id -eq $foundId }
+    Check 'Hybrid matching falls back to text-only score' (
+        @($textFallback).Count -eq 1 -and $textFallback[0].photoUsed -eq $false -and
+        $null -eq $textFallback[0].imageScore -and
+        [double]$textFallback[0].score -eq [double]$textFallback[0].textScore)
+
+    $matches = Send-Api 'GET' ("/api/v1/reports/$lostId/matches?minScore=0.45&limit=10") $null $a
+    Expect-Status 'Matching endpoint' $matches 200
+    $matchFound = @($matches.Data) | Where-Object { $_.candidate.id -eq $foundId }
+    Check 'Found item appears among matches' (@($matchFound).Count -ge 1)
+
+    $claimPayload = @{ lostReportId = $lostId; foundReportId = $foundId }
+    $forbiddenClaim = Send-Api 'POST' '/api/v1/claims/' $claimPayload $c
+    Expect-Status 'Stranger cannot claim another user lost report' $forbiddenClaim 404
+
+    $newClaim = Send-Api 'POST' '/api/v1/claims/' $claimPayload $a
+    Expect-Status 'Create valid claim' $newClaim 201
+    $claimId = [string]$newClaim.Data.id
+    Check 'Created claim has Pending status' ($newClaim.Data.status -eq 'Pending')
+    $lockedIdentity = Send-Api 'PATCH' $editEndpoint @{
+        title = 'Siyah JBL kablosuz kulaklik'; brand = 'JBL'
+        expectedTitle = 'Siyah Sony kablosuz kulaklik'; expectedBrand = 'Sony'
+    } $a
+    Expect-Status 'Pending ownership claim locks report identity edit' $lockedIdentity 409
+
+
+    $duplicate = Send-Api 'POST' '/api/v1/claims/' $claimPayload $a
+    Expect-Status 'Duplicate claim is blocked' $duplicate 409
+
+    $invisible = Send-Api 'GET' ("/api/v1/claims/$claimId") $null $c
+    Expect-Status 'Stranger cannot read claim' $invisible 404
+
+    $mine = Send-Api 'GET' '/api/v1/claims/mine' $null $a
+    Expect-Status 'Claimant sees own claims' $mine 200
+    Check 'Own claim appears' (@(@($mine.Data) | Where-Object { $_.id -eq $claimId }).Count -ge 1)
+
+    $received = Send-Api 'GET' '/api/v1/claims/received' $null $b
+    Expect-Status 'Finder sees received claims' $received 200
+    Check 'Received claim appears' (@(@($received.Data) | Where-Object { $_.id -eq $claimId }).Count -ge 1)
+
+    $premature = Send-Api 'POST' ("/api/v1/claims/$claimId/deliver") $null $b
+    Expect-Status 'Delivery before approval is blocked' $premature 409
+
+    $wrongReviewer = Send-Api 'POST' ("/api/v1/claims/$claimId/review") @{
+        decision = 'Approve'; ownershipVerified = $true
+    } $a
+    Expect-Status 'Claimant cannot approve own claim' $wrongReviewer 404
+
+    $notVerified = Send-Api 'POST' ("/api/v1/claims/$claimId/review") @{
+        decision = 'Approve'; ownershipVerified = $false
+    } $b
+    Expect-Status 'Approval without verification is blocked' $notVerified 400
+
+    $approved = Send-Api 'POST' ("/api/v1/claims/$claimId/review") @{
+        decision = 'Approve'; ownershipVerified = $true
+    } $b
+    Expect-Status 'Finder approves verified claim' $approved 200
+    Check 'Claim becomes Approved' ($approved.Data.status -eq 'Approved')
+
+    $reviewAgain = Send-Api 'POST' ("/api/v1/claims/$claimId/review") @{
+        decision = 'Reject'; ownershipVerified = $false
+    } $b
+    Expect-Status 'Second review is blocked' $reviewAgain 409
+
+    $cancelAfterApprove = Send-Api 'POST' ("/api/v1/claims/$claimId/cancel") $null $a
+    Expect-Status 'Cannot cancel approved claim' $cancelAfterApprove 409
+
+    $delivered = Send-Api 'POST' ("/api/v1/claims/$claimId/deliver") $null $b
+    Expect-Status 'Deliver approved item' $delivered 200
+    Check 'Claim becomes Delivered' ($delivered.Data.status -eq 'Delivered')
+
+    $lostAfter = Send-Api 'GET' ("/api/v1/reports/$lostId") $null $a
+    $foundAfter = Send-Api 'GET' ("/api/v1/reports/$foundId") $null $b
+    Check 'Lost report becomes Resolved' ($lostAfter.Data.status -eq 'Resolved')
+    Check 'Found report becomes Resolved' ($foundAfter.Data.status -eq 'Resolved')
+
+    $deliverTwice = Send-Api 'POST' ("/api/v1/claims/$claimId/deliver") $null $b
+    Expect-Status 'Double delivery is blocked' $deliverTwice 409
+
+    $claimAfterResolution = Send-Api 'POST' '/api/v1/claims/' $claimPayload $a
+    Expect-Status 'Claim on resolved report is blocked' $claimAfterResolution 400
+
+    # Test a separate cancellation path.
+    $lostCancel = Make-Report 'Lost' $a 'Sony ikinci kulaklik'
+    $foundCancel = Make-Report 'Found' $b 'Sony ikinci kulaklik'
+    $claimCancel = Send-Api 'POST' '/api/v1/claims/' @{
+        lostReportId = $lostCancel; foundReportId = $foundCancel
+    } $a
+    Expect-Status 'Create claim for cancellation' $claimCancel 201
+    $cancelId = [string]$claimCancel.Data.id
+    $cancelled = Send-Api 'POST' ("/api/v1/claims/$cancelId/cancel") $null $a
+    Expect-Status 'Claimant cancels pending claim' $cancelled 200
+    Check 'Claim becomes Cancelled' ($cancelled.Data.status -eq 'Cancelled')
+    $reviewCancelled = Send-Api 'POST' ("/api/v1/claims/$cancelId/review") @{
+        decision = 'Approve'; ownershipVerified = $true
+    } $b
+    Expect-Status 'Cancelled claim cannot be reviewed' $reviewCancelled 409
+
+    # Test rejection on a third, independent report pair.
+    $lostReject = Make-Report 'Lost' $a 'Sony ucuncu kulaklik'
+    $foundReject = Make-Report 'Found' $b 'Sony ucuncu kulaklik'
+    $claimReject = Send-Api 'POST' '/api/v1/claims/' @{
+        lostReportId = $lostReject; foundReportId = $foundReject
+    } $a
+    Expect-Status 'Create claim for rejection' $claimReject 201
+    $rejectId = [string]$claimReject.Data.id
+    $rejected = Send-Api 'POST' ("/api/v1/claims/$rejectId/review") @{
+        decision = 'Reject'; ownershipVerified = $false
+    } $b
+    Expect-Status 'Finder rejects claim' $rejected 200
+    Check 'Claim becomes Rejected' ($rejected.Data.status -eq 'Rejected')
+
+    Write-Host ''
+    Write-Host "SUCCESS: $script:checks automated HTTP/database checks passed." -ForegroundColor Green
+    Write-Host 'The production/development SQLite database was not touched.' -ForegroundColor Green
+    $script:testSucceeded = $true
+}
+catch {
+    Write-Host ''
+    Write-Host ('AUTOMATED TEST FAILED: ' + $_.Exception.Message) -ForegroundColor Red
+    Write-Host ('Diagnostic logs: ' + $script:tempDirectory) -ForegroundColor Yellow
+    throw
+}
+finally {
+    if ($null -ne $script:appProcess) {
+        try {
+            if (-not $script:appProcess.HasExited) {
+                Stop-Process -Id $script:appProcess.Id -Force -ErrorAction SilentlyContinue
+                $null = $script:appProcess.WaitForExit(3000)
+            }
+        } catch { }
+        $script:appProcess.Dispose()
+    }
+    [Environment]::SetEnvironmentVariable('ConnectionStrings__Default', $oldConnection, 'Process')
+    [Environment]::SetEnvironmentVariable('ASPNETCORE_ENVIRONMENT', $oldAspEnv, 'Process')
+    [Environment]::SetEnvironmentVariable('DOTNET_ENVIRONMENT', $oldDotnetEnv, 'Process')
+    [Environment]::SetEnvironmentVariable('Jwt__Secret', $oldJwtSecret, 'Process')
+    foreach ($name in $script:extraEnv.Keys) {
+        [Environment]::SetEnvironmentVariable($name, $script:extraEnv[$name], 'Process')
+    }
+    if ($script:testSucceeded) {
+        Remove-Item -Path $script:tempDirectory -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}

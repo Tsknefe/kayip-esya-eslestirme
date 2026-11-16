@@ -9,6 +9,7 @@ public sealed class AppUser
     public string Email { get; set; } = "";
     public string DisplayName { get; set; } = "";
     public string PasswordHash { get; set; } = "";
+    public UserRole Role { get; set; } = UserRole.User;
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
     public ICollection<ItemReport> Reports { get; set; } = new List<ItemReport>();
 }
@@ -20,6 +21,8 @@ public sealed class ItemReport
     public AppUser Owner { get; set; } = null!;
     public ReportType ReportType { get; set; }
     public ReportStatus Status { get; set; } = ReportStatus.Active;
+    // Administrative visibility is independent of the user's report lifecycle.
+    public bool IsHidden { get; set; } = false;
     public string Category { get; set; } = "";
     public string Title { get; set; } = "";
     public string Description { get; set; } = "";
