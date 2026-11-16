@@ -148,6 +148,19 @@ builder.Services.AddRateLimiter(options =>
                 QueueLimit = 0,
                 AutoReplenishment = true
             }));
+    // Focused brand checks use the same bounded inference semaphore as other
+    // Ollama calls, but have a separate small request budget.
+    options.AddPolicy("photo-brand", context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: context.User.FindFirst("sub")?.Value ??
+                context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 2,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            }));
     // Photo preparation/publication has its own bounded allowance so it does
     // not consume the separate local-AI assistant / recognition quota.
     options.AddPolicy("photo-share", context =>
