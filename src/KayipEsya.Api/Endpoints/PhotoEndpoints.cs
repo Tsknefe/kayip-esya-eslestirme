@@ -22,6 +22,7 @@ public static class PhotoEndpoints
         photos.MapGet("/thumbnail", ThumbnailAsync);
         photos.MapGet("/analyze", AnalyzeAsync);
         photos.MapPost("/recognize", RecognizeAsync).RequireRateLimiting("local-ai");
+        photos.MapPost("/privacy-check", PrivacyCheckAsync).RequireRateLimiting("local-ai");
         photos.MapGet("/similar", SimilarAsync);
         photos.MapDelete("/", DeleteAsync);
         return app;
@@ -182,6 +183,41 @@ public static class PhotoEndpoints
             // or internal connection details to clients.
             return Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable,
                 title: "Local vision model is unavailable.");
+        }
+    }
+
+    // Private, owner-only privacy preflight. No model output is stored.
+    // A successful response is NOT permission to publish or evidence of safety.
+    private static async Task<IResult> PrivacyCheckAsync(
+        Guid id, ClaimsPrincipal principal, AppDbContext db,
+        PhotoStorage storage, LocalAiService ai, CancellationToken ct)
+    {
+        if (!CurrentUser.TryGetId(principal, out Guid userId))
+            return Results.Unauthorized();
+        if (!await db.Reports.AsNoTracking().AnyAsync(
+                r => r.Id == id && r.OwnerId == userId, ct))
+            return Results.NotFound();
+        if (!ai.Enabled)
+            return Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable,
+                title: "Local privacy vision check is unavailable.");
+
+        string path = storage.FullPath(id);
+        if (!File.Exists(path)) return Results.NotFound();
+        try
+        {
+            var bytes = await File.ReadAllBytesAsync(path, ct);
+            var assessment = await ai.ScanPrivacyAsync(bytes, ct);
+            return Results.Ok(assessment);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            // Fail closed. Do not leak images, internal paths or model responses.
+            return Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable,
+                title: "Local privacy vision check is unavailable.");
         }
     }
 
