@@ -272,6 +272,10 @@
       if (requestedTitle.length < 3 || requestedTitle.length > 120) {
         throw new Error("Önce 3-120 karakterlik bir ilan başlığı gir.");
       }
+      // Discard any previous apply button before requesting a new preview.
+      categoryHint.querySelectorAll("button").forEach(b => {
+        if (b !== categoryButton) b.remove();
+      });
       categoryButton.disabled = true;
       categoryHintText.textContent = "Kategori önerisi kontrol ediliyor...";
       try {
