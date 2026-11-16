@@ -282,6 +282,52 @@ try {
     [Array]::Copy($png, 0, $photoBody, $head.Length, $png.Length)
     [Array]::Copy($tail, 0, $photoBody, $head.Length + $png.Length, $tail.Length)
     $authA = @{ Authorization = 'Bearer ' + $a }
+    # Step 33.10: secure correction of title and brand; no AI auto-writes.
+    $editEndpoint = "/api/v1/reports/$lostId/identity"
+    $unauthorizedIdentity = Send-Api 'PATCH' $editEndpoint @{
+        title = 'Siyah JBL kablosuz kulaklik'; brand = 'JBL'
+        expectedTitle = 'Siyah Sony kablosuz kulaklik'; expectedBrand = 'Sony'
+    } $b
+    Expect-Status 'Other user cannot edit title and brand' $unauthorizedIdentity 404
+
+    $conflictingIdentity = Send-Api 'PATCH' $editEndpoint @{
+        title = 'Siyah Samsung kablosuz kulaklik'; brand = 'JBL'
+        expectedTitle = 'Siyah Sony kablosuz kulaklik'; expectedBrand = 'Sony'
+    } $a
+    Expect-Status 'Samsung title with JBL brand rejected' $conflictingIdentity 400
+
+    $unsafeIdentity = Send-Api 'PATCH' $editEndpoint @{
+        title = 'Siyah JBL kablosuz kulaklik'; brand = 'info@example.com'
+        expectedTitle = 'Siyah Sony kablosuz kulaklik'; expectedBrand = 'Sony'
+    } $a
+    Expect-Status 'Sensitive contact in brand rejected' $unsafeIdentity 400
+    Check 'Unsafe brand response contains no raw email' (
+        $unsafeIdentity.ErrorBody -notmatch 'info@example.com'
+    )
+
+    $correctedIdentity = Send-Api 'PATCH' $editEndpoint @{
+        title = 'Siyah JBL kablosuz kulaklik'; brand = 'JBL'
+        expectedTitle = 'Siyah Sony kablosuz kulaklik'; expectedBrand = 'Sony'
+    } $a
+    Expect-Status 'Owner corrects both title and brand' $correctedIdentity 200
+    Check 'Correction updates both fields atomically' (
+        $correctedIdentity.Data.report.title -eq 'Siyah JBL kablosuz kulaklik' -and
+        $correctedIdentity.Data.report.brand -eq 'JBL' -and
+        $correctedIdentity.Data.brandConsistency.status -eq 'match'
+    )
+
+    $staleEdit = Send-Api 'PATCH' $editEndpoint @{
+        title = 'Siyah Samsung kablosuz kulaklik'; brand = 'Samsung'
+        expectedTitle = 'Siyah Sony kablosuz kulaklik'; expectedBrand = 'Sony'
+    } $a
+    Expect-Status 'Stale browser edit cannot overwrite newer values' $staleEdit 409
+
+    $restoredIdentity = Send-Api 'PATCH' $editEndpoint @{
+        title = 'Siyah Sony kablosuz kulaklik'; brand = 'Sony'
+        expectedTitle = 'Siyah JBL kablosuz kulaklik'; expectedBrand = 'JBL'
+    } $a
+    Expect-Status 'Owner restores known test title and brand' $restoredIdentity 200
+
     $photoBase = "/api/v1/reports/$lostId/photo"
     try {
         $uploadResponse = Invoke-WebRequest -Uri ($script:baseUrl + $photoBase + '/?autoRecognize=true') -Method Post `
@@ -446,6 +492,12 @@ try {
     Expect-Status 'Create valid claim' $newClaim 201
     $claimId = [string]$newClaim.Data.id
     Check 'Created claim has Pending status' ($newClaim.Data.status -eq 'Pending')
+    $lockedIdentity = Send-Api 'PATCH' $editEndpoint @{
+        title = 'Siyah JBL kablosuz kulaklik'; brand = 'JBL'
+        expectedTitle = 'Siyah Sony kablosuz kulaklik'; expectedBrand = 'Sony'
+    } $a
+    Expect-Status 'Pending ownership claim locks report identity edit' $lockedIdentity 409
+
 
     $duplicate = Send-Api 'POST' '/api/v1/claims/' $claimPayload $a
     Expect-Status 'Duplicate claim is blocked' $duplicate 409
