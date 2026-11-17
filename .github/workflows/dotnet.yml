@@ -18,6 +18,8 @@ jobs:
         run: dotnet build tools/PhotoMatchBenchmark/PhotoMatchBenchmark.csproj --configuration Release
       - name: Verify synthetic benchmark, data isolation and path safety
         run: python3 tests/e2e/Run-PhotoBenchmarkSmoke.py
+      - name: Verify optional consented photo dataset preparation
+        run: python3 tests/e2e/Run-PhotoDatasetPrepareTests.py
 
   api-e2e:
     runs-on: windows-latest
