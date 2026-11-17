@@ -554,6 +554,78 @@ try {
     Expect-Status 'Create valid claim' $newClaim 201
     $claimId = [string]$newClaim.Data.id
     Check 'Created claim has Pending status' ($newClaim.Data.status -eq 'Pending')
+
+    # Step 33.18: claim-scoped, private text conversation with explicit review.
+    $chatUrl = "/api/v1/claims/$claimId/messages/"
+    $chatNoAuth = Send-Api 'GET' $chatUrl
+    Expect-Status 'Messages require JWT' $chatNoAuth 401
+    $chatStranger = Send-Api 'GET' $chatUrl $null $c
+    Expect-Status 'Third account cannot read private chat' $chatStranger 404
+    $chatStrangerWrite = Send-Api 'POST' $chatUrl @{
+        body = 'Test erisimi'; privacyReviewed = $true
+    } $c
+    Expect-Status 'Third account cannot write private chat' $chatStrangerWrite 404
+
+    $chatNotReviewed = Send-Api 'POST' $chatUrl @{
+        body = 'Ayirt edici bir ozelligi aciklayabilir misiniz'
+        privacyReviewed = $false
+    } $a
+    Expect-Status 'Message requires privacy checkbox' $chatNotReviewed 400
+
+    $chatWithEmail = Send-Api 'POST' $chatUrl @{
+        body = 'Bana test@example.com yazin'
+        privacyReviewed = $true
+    } $a
+    Expect-Status 'Message with email is rejected server side' $chatWithEmail 400
+    Check 'Email not echoed by message privacy rejection' (
+        $chatWithEmail.ErrorBody -notmatch 'test@example.com'
+    )
+    $chatWithPhone = Send-Api 'POST' $chatUrl @{
+        body = 'Numaram 05551234567'
+        privacyReviewed = $true
+    } $b
+    Expect-Status 'Message with phone is rejected server side' $chatWithPhone 400
+    Check 'Phone not echoed by message privacy rejection' (
+        $chatWithPhone.ErrorBody -notmatch '05551234567'
+    )
+    $chatBlank = Send-Api 'POST' $chatUrl @{
+        body = ' '; privacyReviewed = $true
+    } $a
+    Expect-Status 'Blank message cannot be stored' $chatBlank 400
+    $chatTooLong = Send-Api 'POST' $chatUrl @{
+        body = ('x' * 501); privacyReviewed = $true
+    } $a
+    Expect-Status 'Oversized messages are rejected' $chatTooLong 400
+
+    $firstMessage = Send-Api 'POST' $chatUrl @{
+        body = 'Test: Siyah kulakligin ayirt edici ozelligi nedir?'
+        privacyReviewed = $true
+    } $a
+    Expect-Status 'Requester sends private message' $firstMessage 201
+    Check 'Requester message has no public profile data' (
+        $firstMessage.Data.senderRole -eq 'requester' -and
+        $firstMessage.Data.body -like 'Test:*' -and
+        ($firstMessage.Data | ConvertTo-Json -Depth 4) -notmatch
+            'email|passwordHash|displayName|senderId'
+    )
+    $replyMessage = Send-Api 'POST' $chatUrl @{
+        body = 'Test: Logo ve kulak pedi rengini tarif edin.'
+        privacyReviewed = $true
+    } $b
+    Expect-Status 'Finder responds on existing claim' $replyMessage 201
+    Check 'Finder message role is limited to finder' ($replyMessage.Data.senderRole -eq 'finder')
+    $fromRequester = Send-Api 'GET' $chatUrl $null $a
+    $fromFinder = Send-Api 'GET' $chatUrl $null $b
+    Expect-Status 'Requester can view conversation' $fromRequester 200
+    Expect-Status 'Finder can view same conversation' $fromFinder 200
+    Check 'Both accounts see two plain text messages in order' (
+        @($fromRequester.Data.messages).Count -eq 2 -and
+        @($fromFinder.Data.messages).Count -eq 2 -and
+        $fromRequester.Data.messages[0].senderRole -eq 'requester' -and
+        $fromFinder.Data.messages[1].senderRole -eq 'finder' -and
+        $fromRequester.Data.canSend -eq $true
+    )
+
     $lockedIdentity = Send-Api 'PATCH' $editEndpoint @{
         title = 'Siyah JBL kablosuz kulaklik'; brand = 'JBL'
         expectedTitle = 'Siyah Sony kablosuz kulaklik'; expectedBrand = 'Sony'
@@ -593,6 +665,10 @@ try {
     } $b
     Expect-Status 'Finder approves verified claim' $approved 200
     Check 'Claim becomes Approved' ($approved.Data.status -eq 'Approved')
+    $approvedMessage = Send-Api 'POST' $chatUrl @{
+        body = 'Test: Bagimsiz inceleme tamamlandi.'; privacyReviewed = $true
+    } $b
+    Expect-Status 'Approved but undelivered claim permits messaging' $approvedMessage 201
 
     $reviewAgain = Send-Api 'POST' ("/api/v1/claims/$claimId/review") @{
         decision = 'Reject'; ownershipVerified = $false
@@ -605,6 +681,16 @@ try {
     $delivered = Send-Api 'POST' ("/api/v1/claims/$claimId/deliver") $null $b
     Expect-Status 'Deliver approved item' $delivered 200
     Check 'Claim becomes Delivered' ($delivered.Data.status -eq 'Delivered')
+    $chatAfterDelivery = Send-Api 'POST' $chatUrl @{
+        body = 'Test: Teslimden sonra mesaj atilamaz'; privacyReviewed = $true
+    } $a
+    Expect-Status 'No messages after delivery' $chatAfterDelivery 409
+    $readOldConversation = Send-Api 'GET' $chatUrl $null $a
+    Expect-Status 'Participants can read delivered conversation history' $readOldConversation 200
+    Check 'Delivered conversation is read only' (
+        $readOldConversation.Data.canSend -eq $false -and
+        @($readOldConversation.Data.messages).Count -eq 3
+    )
     $inactiveExplain = Send-Api 'GET' $explainUrl $null $a
     Expect-Status 'Resolved report returns safe inactive explanation' $inactiveExplain 200
     Check 'No matching attempt on resolved report' (
@@ -633,6 +719,10 @@ try {
     $cancelled = Send-Api 'POST' ("/api/v1/claims/$cancelId/cancel") $null $a
     Expect-Status 'Claimant cancels pending claim' $cancelled 200
     Check 'Claim becomes Cancelled' ($cancelled.Data.status -eq 'Cancelled')
+    $cancelledChat = Send-Api 'POST' ("/api/v1/claims/$cancelId/messages/") @{
+        body = 'Test: Iptalden sonra mesaj'; privacyReviewed = $true
+    } $a
+    Expect-Status 'Cancelled claim disallows new messages' $cancelledChat 409
     $reviewCancelled = Send-Api 'POST' ("/api/v1/claims/$cancelId/review") @{
         decision = 'Approve'; ownershipVerified = $true
     } $b
@@ -651,6 +741,10 @@ try {
     } $b
     Expect-Status 'Finder rejects claim' $rejected 200
     Check 'Claim becomes Rejected' ($rejected.Data.status -eq 'Rejected')
+    $rejectedChat = Send-Api 'POST' ("/api/v1/claims/$rejectId/messages/") @{
+        body = 'Test: Retten sonra mesaj'; privacyReviewed = $true
+    } $b
+    Expect-Status 'Rejected claim disallows new messages' $rejectedChat 409
 
     # Step 33.12 - use a disposable SQLite database to demonstrate the
     # legacy broad Electronics vs specific Headphones category bridge.
@@ -737,6 +831,19 @@ try {
     Check 'Category explanation sees at least one compatible match' (
         $explanation.Data.code -eq 'matches_available'
     )
+
+
+    # A text/hybrid match with Electronik vs Kulaklik must ALSO be claimable.
+    $bridgeClaim = Send-Api 'POST' '/api/v1/claims/' @{
+        lostReportId = $legacyLost.Data.id
+        foundReportId = $legacyFound.Data.id
+    } $a
+    Expect-Status 'Compatible broad-specific category allows ownership claim' $bridgeClaim 201
+    $wrongTypeClaim = Send-Api 'POST' '/api/v1/claims/' @{
+        lostReportId = $legacyLost.Data.id
+        foundReportId = $unrelatedFound.Data.id
+    } $a
+    Expect-Status 'Phone candidate cannot be claimed as headphones' $wrongTypeClaim 400
 
     $hintAfter = Send-Api 'GET' ("/api/v1/reports/$sampleId") $null $a
     Check 'Category recommendation did not mutate saved report' (
