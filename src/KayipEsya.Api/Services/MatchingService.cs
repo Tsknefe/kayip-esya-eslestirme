@@ -25,7 +25,7 @@ public static class MatchingService
     public static double Similarity(ItemReport left, ItemReport right)
     {
         if (left.ReportType == right.ReportType ||
-            Normalize(left.Category) != Normalize(right.Category)) return 0;
+            !CategoryCompatibility.AreCompatible(left, right)) return 0;
 
         double timeHours = Math.Abs((left.OccurredAtUtc - right.OccurredAtUtc).TotalHours);
         double time = Math.Max(0, 1 - timeHours / (7 * 24));
