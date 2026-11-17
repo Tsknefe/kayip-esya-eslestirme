@@ -1,0 +1,40 @@
+{
+  "pairs": [
+    {
+      "pairId": "dev-001",
+      "split": "development",
+      "leftObjectId": "dev-headphone-01",
+      "rightObjectId": "dev-headphone-01",
+      "samePhysicalObject": true,
+      "leftImage": "dev/first-angle.jpg",
+      "rightImage": "dev/second-angle.jpg"
+    },
+    {
+      "pairId": "dev-002",
+      "split": "development",
+      "leftObjectId": "dev-headphone-01",
+      "rightObjectId": "dev-headphone-02",
+      "samePhysicalObject": false,
+      "leftImage": "dev/first-angle.jpg",
+      "rightImage": "dev/different-headphone.jpg"
+    },
+    {
+      "pairId": "hold-001",
+      "split": "holdout",
+      "leftObjectId": "hold-headphone-01",
+      "rightObjectId": "hold-headphone-01",
+      "samePhysicalObject": true,
+      "leftImage": "hold/first-angle.jpg",
+      "rightImage": "hold/second-angle.jpg"
+    },
+    {
+      "pairId": "hold-002",
+      "split": "holdout",
+      "leftObjectId": "hold-headphone-01",
+      "rightObjectId": "hold-headphone-02",
+      "samePhysicalObject": false,
+      "leftImage": "hold/first-angle.jpg",
+      "rightImage": "hold/different-headphone.jpg"
+    }
+  ]
+}
