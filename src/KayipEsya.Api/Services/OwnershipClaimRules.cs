@@ -15,7 +15,7 @@ public static class OwnershipClaimRules
         lost.Id != found.Id &&
         lost.OwnerId == requesterId &&
         found.OwnerId != requesterId &&
-        MatchingService.Normalize(lost.Category) == MatchingService.Normalize(found.Category) &&
+        CategoryCompatibility.AreCompatible(lost, found) &&
         MatchingService.Similarity(lost, found) >= MinimumMatchScore;
 
     public static bool CanReview(OwnershipClaim claim, Guid reviewerId) =>
