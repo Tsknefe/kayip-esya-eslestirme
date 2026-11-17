@@ -41,6 +41,14 @@ internal static class Program
         var manifestFile = Path.GetFullPath(args[1]);
         var root = Path.GetFullPath(args[3]);
         var output = Path.GetFullPath(args[5]);
+        var relativeOutput = Path.GetRelativePath(root, output);
+        if (Path.GetExtension(output).ToLowerInvariant() != ".json" ||
+            string.Equals(output, manifestFile, StringComparison.OrdinalIgnoreCase) ||
+            Path.IsPathRooted(relativeOutput) ||
+            relativeOutput == ".." ||
+            relativeOutput.StartsWith(".." + Path.DirectorySeparatorChar,
+                StringComparison.Ordinal))
+            throw new InvalidDataException("Unsafe output destination.");
         if (!Directory.Exists(root) || !File.Exists(manifestFile))
             throw new InvalidDataException("Missing offline dataset.");
         var file = new FileInfo(manifestFile);
