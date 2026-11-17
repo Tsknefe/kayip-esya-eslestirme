@@ -71,6 +71,14 @@ public sealed class ClaimConversationRulesTests
     }
 
     [Fact]
+    public void UnloadedReportRelationshipsFailClosed()
+    {
+        var claim = new OwnershipClaim { RequesterId = Guid.NewGuid() };
+        Assert.False(ClaimConversationRules.CanRead(claim, claim.RequesterId));
+        Assert.False(ClaimConversationRules.CanSend(claim, claim.RequesterId));
+    }
+
+    [Fact]
     public void FakedClaimantOrSameOwnerPairIsDenied()
     {
         var (claim, requester, finder, _) = Setup();
