@@ -1028,6 +1028,132 @@ finally:
     )
 
     Write-Host 'Parallel quota check completed.' -ForegroundColor Green
+
+    Write-Host '5) Testing concurrent cancellation and message...' -ForegroundColor Cyan
+
+    $raceLost = Make-Report 'Lost' $a 'Sony siyah kulaklik race test'
+    $raceFound = Make-Report 'Found' $b 'Sony siyah kulaklik race test'
+
+    $raceClaim = Send-Api 'POST' '/api/v1/claims/' @{
+        lostReportId = $raceLost
+        foundReportId = $raceFound
+    } $a
+
+    Expect-Status 'Create isolated race claim' $raceClaim 201
+
+    $raceId = [string]$raceClaim.Data.id
+
+    $raceClient = [System.Net.Http.HttpClient]::new()
+    $cancelReq = $null
+    $messageReq = $null
+    $cancelRes = $null
+    $messageRes = $null
+
+    try {
+        $cancelReq = [System.Net.Http.HttpRequestMessage]::new(
+            [System.Net.Http.HttpMethod]::Post,
+            "$script:baseUrl/api/v1/claims/$raceId/cancel"
+        )
+
+        $messageReq = [System.Net.Http.HttpRequestMessage]::new(
+            [System.Net.Http.HttpMethod]::Post,
+            "$script:baseUrl/api/v1/claims/$raceId/messages/"
+        )
+
+        $cancelReq.Headers.Authorization =
+            [System.Net.Http.Headers.AuthenticationHeaderValue]::new(
+                'Bearer', $a
+            )
+
+        $messageReq.Headers.Authorization =
+            [System.Net.Http.Headers.AuthenticationHeaderValue]::new(
+                'Bearer', $b
+            )
+
+        $messageReq.Content = [System.Net.Http.StringContent]::new(
+            '{"body":"Race test private message","privacyReviewed":true}',
+            [Text.Encoding]::UTF8,
+            'application/json'
+        )
+
+        $cancelTask = $raceClient.SendAsync($cancelReq)
+        $messageTask = $raceClient.SendAsync($messageReq)
+
+        $cancelRes = $cancelTask.GetAwaiter().GetResult()
+        $messageRes = $messageTask.GetAwaiter().GetResult()
+
+        $cancelCode = [int]$cancelRes.StatusCode
+        $messageCode = [int]$messageRes.StatusCode
+
+        Write-Host "Concurrent cancel HTTP: $cancelCode"
+        Write-Host "Concurrent message HTTP: $messageCode"
+
+        Check 'Cancellation succeeds in race' (
+            $cancelCode -eq 200
+        )
+
+        Check 'Racing message is accepted or rejected by claim state' (
+            $messageCode -eq 201 -or $messageCode -eq 409
+        )
+    }
+    finally {
+        if ($null -ne $cancelRes) { $cancelRes.Dispose() }
+        if ($null -ne $messageRes) { $messageRes.Dispose() }
+        if ($null -ne $cancelReq) { $cancelReq.Dispose() }
+        if ($null -ne $messageReq) { $messageReq.Dispose() }
+        $raceClient.Dispose()
+    }
+
+    $raceState = Send-Api 'GET' "/api/v1/claims/$raceId" $null $a
+
+    Expect-Status 'Race claim remains accessible to owner' $raceState 200
+
+    Check 'Race finishes with Cancelled status' (
+        $raceState.Data.status -eq 'Cancelled'
+    )
+
+    $raceHistory = Send-Api 'GET' (
+        "/api/v1/claims/$raceId/messages/"
+    ) $null $b
+
+    Expect-Status 'Finder reads cancelled race history' $raceHistory 200
+
+    Check 'Cancelled race conversation is read only' (
+        $raceHistory.Data.canSend -eq $false
+    )
+
+    $raceCount = & python $countScript $databaseFile $raceId
+
+    if ($LASTEXITCODE -ne 0) {
+        throw 'Race message database count failed.'
+    }
+
+    $expectedCount = if ($messageCode -eq 201) { 1 } else { 0 }
+
+    Write-Host "Race stored messages: $raceCount"
+
+    Check 'Race message persistence matches HTTP result' (
+        [int]$raceCount -eq $expectedCount
+    )
+
+    $sendAfterCancel = Send-Api 'POST' (
+        "/api/v1/claims/$raceId/messages/"
+    ) @{
+        body = 'Message after cancellation'
+        privacyReviewed = $true
+    } $b
+
+    Expect-Status 'New message after race cancellation blocked' `
+        $sendAfterCancel 409
+
+    $cancelTwice = Send-Api 'POST' (
+        "/api/v1/claims/$raceId/cancel"
+    ) $null $a
+
+    Expect-Status 'Repeated race cancellation blocked' `
+        $cancelTwice 409
+
+    Write-Host 'Concurrent cancellation test completed.' -ForegroundColor Green
     Write-Host "SUCCESS: $script:checks automated HTTP/database checks passed." -ForegroundColor Green
     Write-Host 'The production/development SQLite database was not touched.' -ForegroundColor Green
     $script:testSucceeded = $true

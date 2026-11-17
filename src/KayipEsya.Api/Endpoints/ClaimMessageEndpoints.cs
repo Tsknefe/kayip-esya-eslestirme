@@ -43,28 +43,44 @@ public static class ClaimMessageEndpoints
         if (!CurrentUser.TryGetId(principal, out Guid userId))
             return Results.Unauthorized();
 
-        // Do not expose claim existence or participants to unrelated users.
-        var claim = await db.OwnershipClaims.AsNoTracking()
-            .Include(x => x.LostReport).Include(x => x.FoundReport)
-            .FirstOrDefaultAsync(x => x.Id == id &&
-                (x.RequesterId == userId || x.FoundReport.OwnerId == userId), ct);
-        if (claim is null || !OwnershipClaimRules.CanReadMessages(claim, userId) ||
-            claim.LostReport.IsHidden || claim.FoundReport.IsHidden)
+        // A single SQL statement reads authorization state and messages
+        // from one consistent database snapshot.
+        var conversation = await db.OwnershipClaims.AsNoTracking()
+            .Include(x => x.LostReport)
+            .Include(x => x.FoundReport)
+            .Where(x => x.Id == id &&
+                (x.RequesterId == userId ||
+                 x.FoundReport.OwnerId == userId))
+            .Select(x => new
+            {
+                Claim = x,
+                Messages = db.ClaimMessages.AsNoTracking()
+                    .Where(m => m.OwnershipClaimId == x.Id)
+                    .OrderBy(m => m.CreatedAtUtc)
+                    .ThenBy(m => m.Id)
+                    .Take(MaxMessagesPerClaim)
+                    .ToList()
+            })
+            .AsSingleQuery()
+            .FirstOrDefaultAsync(ct);
+
+        if (conversation is null ||
+            !OwnershipClaimRules.CanReadMessages(
+                conversation.Claim, userId))
             return Results.NotFound();
 
-        var messages = await db.ClaimMessages.AsNoTracking()
-            .Where(x => x.OwnershipClaimId == id)
-            .OrderBy(x => x.CreatedAtUtc).ThenBy(x => x.Id)
-            .Take(MaxMessagesPerClaim)
-            .ToListAsync(ct);
+        var claim = conversation.Claim;
+
         return Results.Ok(new
         {
             claimId = id,
-            canSend = OwnershipClaimRules.CanSendMessages(claim, userId),
-            messages = messages.Select(m => ClaimMessageResponse.From(m, claim.RequesterId))
+            canSend = OwnershipClaimRules.CanSendMessages(
+                claim, userId),
+            messages = conversation.Messages.Select(
+                m => ClaimMessageResponse.From(
+                    m, claim.RequesterId))
         });
     }
-
     private static async Task<IResult> SendAsync(
         Guid id, SendClaimMessageRequest request, ClaimsPrincipal principal,
         AppDbContext db, CancellationToken ct)
