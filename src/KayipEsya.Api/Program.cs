@@ -187,6 +187,19 @@ builder.Services.AddRateLimiter(options =>
                 QueueLimit = 0,
                 AutoReplenishment = true
             }));
+    // Private claim messages have a small per-user quota, independently
+    // of image or assistant inference budgets.
+    options.AddPolicy("claim-messages", context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: context.User.FindFirst("sub")?.Value ??
+                context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 6,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            }));
     options.AddPolicy("moderation", context =>
         RateLimitPartition.GetFixedWindowLimiter(
             partitionKey: context.User.FindFirst("sub")?.Value ??
@@ -288,6 +301,7 @@ app.MapGet("/health", () => Results.Ok(new { status = "ok", service = "kayip-esy
 app.MapAuthEndpoints();
 app.MapReportEndpoints();
 app.MapOwnershipClaimEndpoints();
+app.MapClaimMessageEndpoints();
 app.MapSearchEndpoints();
 app.MapPhotoEndpoints();
 app.MapAssistantEndpoints();
