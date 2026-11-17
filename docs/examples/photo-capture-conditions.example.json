@@ -1,0 +1,78 @@
+{
+  "photos": [
+    {
+      "image": "development/headphones/dev-item-01/view-01.jpg",
+      "session": "dev-session-01",
+      "angle": "front",
+      "lighting": "daylight",
+      "background": "plain"
+    },
+    {
+      "image": "development/headphones/dev-item-01/view-02.jpg",
+      "session": "dev-session-02",
+      "angle": "side",
+      "lighting": "indoor",
+      "background": "cluttered"
+    },
+    {
+      "image": "development/headphones/dev-item-02/view-01.jpg",
+      "session": "dev-session-03",
+      "angle": "front",
+      "lighting": "daylight",
+      "background": "plain"
+    },
+    {
+      "image": "development/headphones/dev-item-02/view-02.jpg",
+      "session": "dev-session-04",
+      "angle": "side",
+      "lighting": "indoor",
+      "background": "cluttered"
+    },
+    {
+      "image": "holdout/headphones/hol-item-01/view-01.jpg",
+      "session": "hol-session-01",
+      "angle": "front",
+      "lighting": "daylight",
+      "background": "plain"
+    },
+    {
+      "image": "holdout/headphones/hol-item-01/view-02.jpg",
+      "session": "hol-session-02",
+      "angle": "side",
+      "lighting": "indoor",
+      "background": "cluttered"
+    },
+    {
+      "image": "holdout/headphones/hol-item-02/view-01.jpg",
+      "session": "hol-session-03",
+      "angle": "front",
+      "lighting": "daylight",
+      "background": "plain"
+    },
+    {
+      "image": "holdout/headphones/hol-item-02/view-02.jpg",
+      "session": "hol-session-04",
+      "angle": "side",
+      "lighting": "indoor",
+      "background": "cluttered"
+    }
+  ],
+  "objects": [
+    {
+      "objectId": "dev-item-01",
+      "appearanceGroup": "black-overear"
+    },
+    {
+      "objectId": "dev-item-02",
+      "appearanceGroup": "black-overear"
+    },
+    {
+      "objectId": "hol-item-01",
+      "appearanceGroup": "black-overear"
+    },
+    {
+      "objectId": "hol-item-02",
+      "appearanceGroup": "black-overear"
+    }
+  ]
+}
