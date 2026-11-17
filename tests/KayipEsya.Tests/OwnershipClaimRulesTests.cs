@@ -68,6 +68,48 @@ public class OwnershipClaimRulesTests
     }
 
     [Fact]
+    public void BroadElectronicsHeadphoneMatchCanSubmitOwnershipClaim()
+    {
+        var (lost, found) = Pair();
+        lost.Category = "Elektronik";
+        lost.Title = "Siyah JBL Kulaklık";
+        lost.Brand = "JBL";
+        found.Category = "Kulaklık";
+        found.Title = "Siyah JBL Kulaklık Bulundu";
+        found.Brand = "JBL";
+        Assert.True(CategoryCompatibility.AreCompatible(lost, found));
+        Assert.True(MatchingService.Similarity(lost, found) >=
+            OwnershipClaimRules.MinimumMatchScore);
+        Assert.True(OwnershipClaimRules.CanCreate(lost, found, _lostOwner));
+        Assert.False(OwnershipClaimRules.CanCreate(lost, found, _foundOwner));
+    }
+
+    [Fact]
+    public void BroadElectronicsDoesNotPermitDifferentPhysicalItemTypes()
+    {
+        var (lost, found) = Pair();
+        lost.Category = "Elektronik";
+        lost.Title = "Siyah telefon";
+        lost.Brand = "JBL";
+        found.Category = "Kulaklık";
+        found.Title = "Siyah kulaklık";
+        found.Brand = "JBL";
+        Assert.False(CategoryCompatibility.AreCompatible(lost, found));
+        Assert.False(OwnershipClaimRules.CanCreate(lost, found, _lostOwner));
+    }
+
+    [Fact]
+    public void VagueBroadCategoryCannotBypassClaimAccessRule()
+    {
+        var (lost, found) = Pair();
+        lost.Category = "Elektronik";
+        lost.Title = "Siyah elektronik cihaz";
+        found.Category = "Kulaklık";
+        found.Title = "Siyah kulaklık";
+        Assert.False(OwnershipClaimRules.CanCreate(lost, found, _lostOwner));
+    }
+
+    [Fact]
     public void LowScoreCannotBeClaimed()
     {
         var (lost, found) = Pair();

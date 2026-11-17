@@ -738,6 +738,34 @@ try {
         $explanation.Data.code -eq 'matches_available'
     )
 
+    # Step 33.18 - the category bridge in matching MUST also allow
+    # the requester to submit a real Pending claim. No review/delivery occurs.
+    $broadClaimPayload = @{
+        lostReportId = $sampleId
+        foundReportId = [string]$legacyFound.Data.id
+    }
+    $broadClaimStranger = Send-Api 'POST' '/api/v1/claims/' $broadClaimPayload $c
+    Expect-Status 'Unrelated account cannot claim broad-specific JBL pair' $broadClaimStranger 404
+
+    $broadClaimResult = Send-Api 'POST' '/api/v1/claims/' $broadClaimPayload $a
+    Expect-Status 'JBL Electronics to Headphones claim can be submitted' $broadClaimResult 201
+    Check 'Cross-category claim remains Pending without auto-approval' (
+        $broadClaimResult.Data.status -eq 'Pending'
+    )
+    $broadClaimId = [string]$broadClaimResult.Data.id
+    $claimAccessByOutsider = Send-Api 'GET' ("/api/v1/claims/$broadClaimId") $null $c
+    Expect-Status 'Unrelated account cannot read cross-category ownership claim' $claimAccessByOutsider 404
+    $claimAccessByFinder = Send-Api 'GET' ("/api/v1/claims/$broadClaimId") $null $b
+    Expect-Status 'Finder can inspect pending claim' $claimAccessByFinder 200
+    $broadClaimAgain = Send-Api 'POST' '/api/v1/claims/' $broadClaimPayload $a
+    Expect-Status 'Cross-category claim duplicate is blocked' $broadClaimAgain 409
+
+    $phoneClaim = Send-Api 'POST' '/api/v1/claims/' @{
+        lostReportId = $sampleId
+        foundReportId = [string]$unrelatedFound.Data.id
+    } $a
+    Expect-Status 'JBL headphone cannot claim electronics phone' $phoneClaim 400
+
     $hintAfter = Send-Api 'GET' ("/api/v1/reports/$sampleId") $null $a
     Check 'Category recommendation did not mutate saved report' (
         $hintAfter.Data.category -eq 'Kulaklik'
