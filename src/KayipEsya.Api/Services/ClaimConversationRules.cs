@@ -11,6 +11,7 @@ public static class ClaimConversationRules
 {
     private static bool IsParticipant(OwnershipClaim claim, Guid userId) =>
         userId != Guid.Empty &&
+        claim.LostReport is not null && claim.FoundReport is not null &&
         claim.RequesterId != Guid.Empty &&
         claim.RequesterId != claim.FoundReport.OwnerId &&
         (claim.RequesterId == userId || claim.FoundReport.OwnerId == userId);
