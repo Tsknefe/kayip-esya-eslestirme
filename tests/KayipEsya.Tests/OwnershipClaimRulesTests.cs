@@ -37,6 +37,71 @@ public class OwnershipClaimRulesTests
     }
 
     [Fact]
+    public void CategoryCompatibleHeadphonesCanCreateAClaim()
+    {
+        var (lost, found) = Pair();
+        found.Category = "Elektronik";
+        found.Title = "Siyah kablosuz kulaklik bulundu";
+        Assert.True(OwnershipClaimRules.CanCreate(lost, found, _lostOwner));
+    }
+
+    [Fact]
+    public void GenericElectronicsWithoutItemEvidenceCannotCreateAClaim()
+    {
+        var (lost, found) = Pair();
+        found.Category = "Elektronik";
+        found.Title = "Bilinmeyen elektronik cihaz bulundu";
+        Assert.False(OwnershipClaimRules.CanCreate(lost, found, _lostOwner));
+    }
+
+    [Fact]
+    public void PrivateMessagesRequireClaimMembershipAndActiveClaim()
+    {
+        var (lost, found) = Pair();
+        var claim = new OwnershipClaim
+        {
+            RequesterId = _lostOwner,
+            LostReport = lost,
+            FoundReport = found,
+            Status = OwnershipClaimStatus.Pending
+        };
+        Assert.True(OwnershipClaimRules.CanSendMessages(claim, _lostOwner));
+        Assert.True(OwnershipClaimRules.CanSendMessages(claim, _foundOwner));
+        Assert.False(OwnershipClaimRules.CanReadMessages(claim, Guid.NewGuid()));
+        Assert.False(OwnershipClaimRules.CanSendMessages(claim, Guid.NewGuid()));
+        claim.Status = OwnershipClaimStatus.Approved;
+        Assert.True(OwnershipClaimRules.CanSendMessages(claim, _foundOwner));
+        foreach (var status in new[] { OwnershipClaimStatus.Rejected,
+                 OwnershipClaimStatus.Cancelled, OwnershipClaimStatus.Delivered })
+        {
+            claim.Status = status;
+            Assert.True(OwnershipClaimRules.CanReadMessages(claim, _lostOwner));
+            Assert.False(OwnershipClaimRules.CanSendMessages(claim, _lostOwner));
+            Assert.False(OwnershipClaimRules.CanSendMessages(claim, _foundOwner));
+        }
+    }
+
+    [Fact]
+    public void PrivateMessagesCloseOnHiddenOrResolvedReports()
+    {
+        var (lost, found) = Pair();
+        var claim = new OwnershipClaim
+        {
+            RequesterId = _lostOwner,
+            LostReport = lost,
+            FoundReport = found
+        };
+        found.IsHidden = true;
+        Assert.False(OwnershipClaimRules.CanSendMessages(claim, _lostOwner));
+        found.IsHidden = false;
+        lost.IsHidden = true;
+        Assert.False(OwnershipClaimRules.CanSendMessages(claim, _foundOwner));
+        lost.IsHidden = false;
+        lost.Status = ReportStatus.Resolved;
+        Assert.False(OwnershipClaimRules.CanSendMessages(claim, _lostOwner));
+    }
+
+    [Fact]
     public void StrangerCannotClaim()
     {
         var (lost, found) = Pair();
