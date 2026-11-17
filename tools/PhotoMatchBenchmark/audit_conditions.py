@@ -129,8 +129,9 @@ def inspect(root):
             raise DatasetError("Unknown or duplicate image annotation.")
         if not isinstance(p["session"], str) or not LABEL.fullmatch(p["session"]):
             raise DatasetError("Session must be a non-sensitive pseudonymous slug.")
-        if (p["angle"] not in ANGLE or p["lighting"] not in LIGHTING
-                or p["background"] not in BACKGROUND):
+        if (not isinstance(p["angle"], str) or p["angle"] not in ANGLE
+                or not isinstance(p["lighting"], str) or p["lighting"] not in LIGHTING
+                or not isinstance(p["background"], str) or p["background"] not in BACKGROUND):
             raise DatasetError("Unknown capture condition.")
         photo_tags[rel] = p
     if set(photo_tags) != set(images):
@@ -151,6 +152,7 @@ def inspect(root):
         raise DatasetError("Missing appearance group annotations.")
 
     pair_ids = set()
+    photo_pair_keys = set()
     counters = {s: Counter() for s in SPLITS}
     for p in pairs:
         if not isinstance(p, dict) or set(p) != {
@@ -170,6 +172,10 @@ def inspect(root):
                 not isinstance(truth, bool) or truth != (li == ri)):
             raise DatasetError("Inconsistent pair identity.")
         pair_ids.add(pid)
+        photo_pair = tuple(sorted((left, right)))
+        if photo_pair in photo_pair_keys:
+            raise DatasetError("Repeated or reversed pair of the same images.")
+        photo_pair_keys.add(photo_pair)
         a, b = images[left], images[right]
         if a[0] != split or b[0] != split or a[2] != li or b[2] != ri:
             raise DatasetError("Pair does not match physical-object inventory.")
