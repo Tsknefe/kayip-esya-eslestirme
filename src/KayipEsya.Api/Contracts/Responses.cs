@@ -32,4 +32,5 @@ public sealed record HybridMatchResponse(
     double TextScore,
     double? ImageScore,
     bool PhotoUsed,
-    MatchPreview Candidate);
+    MatchPreview Candidate,
+    string PhotoReviewCode);
