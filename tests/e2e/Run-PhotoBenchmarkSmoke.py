@@ -76,12 +76,12 @@ def main():
             pair("hold-different","holdout","hold-A","hold-B","h1a","h2a")
         ]
 
-        def run(items):
+        def run(items, target=output):
             manifest.write_text(json.dumps({"pairs":items}), encoding="utf-8")
             return subprocess.run(
                 ["dotnet","run","--project",str(PROJECT),"--",
                  "--manifest",str(manifest),"--root",str(folder),
-                 "--output",str(output)],
+                 "--output",str(target)],
                 cwd=REPO, capture_output=True, text=True, timeout=150
             )
 
@@ -109,7 +109,11 @@ def main():
         traversal = [dict(p) for p in pairs]
         traversal[0]["rightImage"] = "../outside.png"
         assert run(traversal).returncode != 0, "Path traversal accepted"
-        print("PASS: offline aggregate benchmark, no sample leakage, duplicate-photo and traversal guards")
+
+        assert run(pairs, manifest).returncode != 0, "Overwriting manifest accepted"
+        assert run(pairs, folder.parent / "escaped-aggregate.json").returncode != 0, "Output escape accepted"
+
+        print("PASS: offline benchmark, no object leakage, duplicate photos, unsafe input or output paths")
 
 
 if __name__ == "__main__":
