@@ -114,7 +114,27 @@ internal static class Program
         var bytes = JsonSerializer.SerializeToUtf8Bytes(result,
             new JsonSerializerOptions(JsonSerializerDefaults.Web)
             { WriteIndented = true });
-        Directory.CreateDirectory(Path.GetDirectoryName(output)!);
+        // Do not follow directory links or an existing linked output file.
+        string outputParent = Path.GetDirectoryName(output)!;
+        if (File.Exists(output) &&
+            (File.GetAttributes(output) & FileAttributes.ReparsePoint) != 0)
+            throw new InvalidDataException("Linked output file.");
+        var parentRelative = Path.GetRelativePath(root, outputParent);
+        string outputComponent = root;
+        if ((File.GetAttributes(outputComponent) & FileAttributes.ReparsePoint) != 0)
+            throw new InvalidDataException("Linked output root.");
+        if (parentRelative != ".")
+        {
+            foreach (var component in parentRelative.Split(
+                new[] { '/', '\\' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                outputComponent = Path.Combine(outputComponent, component);
+                if (Directory.Exists(outputComponent) &&
+                    (File.GetAttributes(outputComponent) & FileAttributes.ReparsePoint) != 0)
+                    throw new InvalidDataException("Linked output directory.");
+            }
+        }
+        Directory.CreateDirectory(outputParent);
         File.WriteAllBytes(output, bytes);
         Console.WriteLine("Aggregate offline benchmark completed. " +
             $"Pairs scored: {scores.Count}; excluded: {excluded}; " +
