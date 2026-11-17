@@ -138,6 +138,27 @@ class CaptureAuditTests(unittest.TestCase):
         with self.assertRaises(audit_conditions.DatasetError):
             self.run_audit("--dry-run")
 
+    def test_reversed_duplicate_photo_pair_does_not_inflate_counts(self):
+        self.make()
+        path = self.root / "manifest.json"
+        data = json.loads(path.read_text())
+        repeated = dict(data["pairs"][0])
+        repeated["pairId"] = "duplicate-reversed-01"
+        repeated["leftImage"], repeated["rightImage"] = (
+            repeated["rightImage"], repeated["leftImage"])
+        data["pairs"].append(repeated)
+        path.write_text(json.dumps(data), encoding="utf-8")
+        with self.assertRaises(audit_conditions.DatasetError):
+            self.run_audit("--dry-run")
+
+    def test_malformed_capture_condition_type_is_rejected(self):
+        self.make()
+        x = self.metadata()
+        x["photos"][0]["lighting"] = ["daylight"]
+        self.save(x["photos"], x["objects"])
+        with self.assertRaises(audit_conditions.DatasetError):
+            self.run_audit("--dry-run")
+
     def test_overlapping_capture_session_between_splits_is_flagged(self):
         self.make()
         data = self.metadata()
