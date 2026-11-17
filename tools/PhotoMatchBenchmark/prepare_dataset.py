@@ -64,7 +64,10 @@ def _photo(path: Path, seen_hashes: set[str]) -> str:
         if b"Exif\x00\x00" in start or b"eXIf" in start:
             raise DatasetError("EXIF metadata detected; remove it before using photos.")
         stream.seek(0)
-        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        hasher = hashlib.sha256()
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            hasher.update(block)
+        digest = hasher.hexdigest()
     if digest in seen_hashes:
         raise DatasetError("Repeated photo bytes found; take a distinct photograph.")
     seen_hashes.add(digest)
