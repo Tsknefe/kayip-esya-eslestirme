@@ -20,6 +20,8 @@ jobs:
         run: python3 tests/e2e/Run-PhotoBenchmarkSmoke.py
       - name: Verify optional consented photo dataset preparation
         run: python3 tests/e2e/Run-PhotoDatasetPrepareTests.py
+      - name: Audit synthetic capture diversity and negative-pair quality
+        run: python3 tests/e2e/Run-PhotoDatasetAuditTests.py
 
   api-e2e:
     runs-on: windows-latest
