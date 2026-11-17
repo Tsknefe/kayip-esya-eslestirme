@@ -19,3 +19,16 @@
 
 /* Step 33.10 — accessible optional brand focus */
 .brand-focus-panel{margin:0 0 24px;border-color:#c9d9ef}.brand-focus-canvas{display:block;max-width:100%;height:auto;border:2px solid #d2e0ee;border-radius:11px;margin:18px auto;touch-action:none}.brand-focus-fields{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}.brand-focus-fields input{min-width:0}.brand-focus-feedback{border-radius:9px;padding:12px;background:#edf5fd;color:#264b6f;line-height:1.55}@media(max-width:680px){.brand-focus-fields{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Step 33.18: plain-text claim conversation; no personal identity disclosures. */
+.conversation-thread{display:flex;flex-direction:column;gap:12px;max-height:380px;overflow-y:auto;margin:14px 0 20px;padding:14px;background:#f5f8fc;border:1px solid #dce6f0;border-radius:12px}
+.conversation-message{max-width:min(90%,600px);align-self:flex-start;background:white;border:1px solid #d5e2ee;border-radius:12px;padding:12px;overflow-wrap:anywhere}
+.conversation-message.own{align-self:flex-end;background:#e3f0fa;border-color:#b9d6e8}
+.conversation-message strong{font-size:12px;color:#17436b}
+.conversation-message p{margin:7px 0;font-size:14px;color:#273f59;white-space:pre-wrap}
+.conversation-message small{display:block;font-size:11px}
+.conversation-form{display:grid;gap:12px;margin:12px 0 22px}
+.conversation-form textarea{min-height:75px}
+.conversation-form button{justify-self:start}
+.conversation-confirm{display:flex;gap:10px;align-items:flex-start;line-height:1.5}
+.conversation-confirm input{width:auto;flex:none;margin-top:4px}
