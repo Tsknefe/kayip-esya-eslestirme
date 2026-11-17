@@ -176,6 +176,35 @@ namespace KayipEsya.Api.Data.Migrations
                     b.ToTable("ReportVisibilityAudits");
                 });
 
+            modelBuilder.Entity("KayipEsya.Api.Models.ClaimMessage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("OwnershipClaimId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("SenderId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OwnershipClaimId", "CreatedAtUtc");
+
+                    b.HasIndex("SenderId");
+
+                    b.ToTable("ClaimMessages");
+                });
+
             modelBuilder.Entity("KayipEsya.Api.Models.ItemReport", b =>
                 {
                     b.Property<Guid>("Id")
@@ -281,6 +310,25 @@ namespace KayipEsya.Api.Data.Migrations
                     b.HasIndex("RequesterId", "Status");
 
                     b.ToTable("OwnershipClaims");
+                });
+
+            modelBuilder.Entity("KayipEsya.Api.Models.ClaimMessage", b =>
+                {
+                    b.HasOne("KayipEsya.Api.Models.OwnershipClaim", "OwnershipClaim")
+                        .WithMany()
+                        .HasForeignKey("OwnershipClaimId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("KayipEsya.Api.Models.AppUser", "Sender")
+                        .WithMany()
+                        .HasForeignKey("SenderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("OwnershipClaim");
+
+                    b.Navigation("Sender");
                 });
 
             modelBuilder.Entity("KayipEsya.Api.Models.ItemReport", b =>

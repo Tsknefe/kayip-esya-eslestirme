@@ -17,6 +17,7 @@ public class AppDbContext : DbContext
     public DbSet<ItemReport> Reports => Set<ItemReport>();
     public DbSet<OwnershipClaim> OwnershipClaims
     => Set<OwnershipClaim>();
+    public DbSet<ClaimMessage> ClaimMessages => Set<ClaimMessage>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -75,6 +76,19 @@ public class AppDbContext : DbContext
                 .WithMany(x => x.Reports)
                 .HasForeignKey(x => x.OwnerId)
                 .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<ClaimMessage>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Body).HasMaxLength(500).IsRequired();
+            e.HasIndex(x => new { x.OwnershipClaimId, x.CreatedAtUtc });
+            e.HasOne(x => x.OwnershipClaim).WithMany()
+                .HasForeignKey(x => x.OwnershipClaimId)
+                .OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Sender).WithMany()
+                .HasForeignKey(x => x.SenderId)
+                .OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<OwnershipClaim>(e =>

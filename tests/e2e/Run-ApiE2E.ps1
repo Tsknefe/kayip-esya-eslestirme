@@ -554,6 +554,78 @@ try {
     Expect-Status 'Create valid claim' $newClaim 201
     $claimId = [string]$newClaim.Data.id
     Check 'Created claim has Pending status' ($newClaim.Data.status -eq 'Pending')
+
+    # Step 33.18: claim-scoped, private text conversation with explicit review.
+    $chatUrl = "/api/v1/claims/$claimId/messages/"
+    $chatNoAuth = Send-Api 'GET' $chatUrl
+    Expect-Status 'Messages require JWT' $chatNoAuth 401
+    $chatStranger = Send-Api 'GET' $chatUrl $null $c
+    Expect-Status 'Third account cannot read private chat' $chatStranger 404
+    $chatStrangerWrite = Send-Api 'POST' $chatUrl @{
+        body = 'Test erisimi'; privacyReviewed = $true
+    } $c
+    Expect-Status 'Third account cannot write private chat' $chatStrangerWrite 404
+
+    $chatNotReviewed = Send-Api 'POST' $chatUrl @{
+        body = 'Ayirt edici bir ozelligi aciklayabilir misiniz'
+        privacyReviewed = $false
+    } $a
+    Expect-Status 'Message requires privacy checkbox' $chatNotReviewed 400
+
+    $chatWithEmail = Send-Api 'POST' $chatUrl @{
+        body = 'Bana test@example.com yazin'
+        privacyReviewed = $true
+    } $a
+    Expect-Status 'Message with email is rejected server side' $chatWithEmail 400
+    Check 'Email not echoed by message privacy rejection' (
+        $chatWithEmail.ErrorBody -notmatch 'test@example.com'
+    )
+    $chatWithPhone = Send-Api 'POST' $chatUrl @{
+        body = 'Numaram 05551234567'
+        privacyReviewed = $true
+    } $b
+    Expect-Status 'Message with phone is rejected server side' $chatWithPhone 400
+    Check 'Phone not echoed by message privacy rejection' (
+        $chatWithPhone.ErrorBody -notmatch '05551234567'
+    )
+    $chatBlank = Send-Api 'POST' $chatUrl @{
+        body = ' '; privacyReviewed = $true
+    } $a
+    Expect-Status 'Blank message cannot be stored' $chatBlank 400
+    $chatTooLong = Send-Api 'POST' $chatUrl @{
+        body = ('x' * 501); privacyReviewed = $true
+    } $a
+    Expect-Status 'Oversized messages are rejected' $chatTooLong 400
+
+    $firstMessage = Send-Api 'POST' $chatUrl @{
+        body = 'Test: Siyah kulakligin ayirt edici ozelligi nedir?'
+        privacyReviewed = $true
+    } $a
+    Expect-Status 'Requester sends private message' $firstMessage 201
+    Check 'Requester message has no public profile data' (
+        $firstMessage.Data.senderRole -eq 'requester' -and
+        $firstMessage.Data.body -like 'Test:*' -and
+        ($firstMessage.Data | ConvertTo-Json -Depth 4) -notmatch
+            'email|passwordHash|displayName|senderId'
+    )
+    $replyMessage = Send-Api 'POST' $chatUrl @{
+        body = 'Test: Logo ve kulak pedi rengini tarif edin.'
+        privacyReviewed = $true
+    } $b
+    Expect-Status 'Finder responds on existing claim' $replyMessage 201
+    Check 'Finder message role is limited to finder' ($replyMessage.Data.senderRole -eq 'finder')
+    $fromRequester = Send-Api 'GET' $chatUrl $null $a
+    $fromFinder = Send-Api 'GET' $chatUrl $null $b
+    Expect-Status 'Requester can view conversation' $fromRequester 200
+    Expect-Status 'Finder can view same conversation' $fromFinder 200
+    Check 'Both accounts see two plain text messages in order' (
+        @($fromRequester.Data.messages).Count -eq 2 -and
+        @($fromFinder.Data.messages).Count -eq 2 -and
+        $fromRequester.Data.messages[0].senderRole -eq 'requester' -and
+        $fromFinder.Data.messages[1].senderRole -eq 'finder' -and
+        $fromRequester.Data.canSend -eq $true
+    )
+
     $lockedIdentity = Send-Api 'PATCH' $editEndpoint @{
         title = 'Siyah JBL kablosuz kulaklik'; brand = 'JBL'
         expectedTitle = 'Siyah Sony kablosuz kulaklik'; expectedBrand = 'Sony'
@@ -593,6 +665,10 @@ try {
     } $b
     Expect-Status 'Finder approves verified claim' $approved 200
     Check 'Claim becomes Approved' ($approved.Data.status -eq 'Approved')
+    $approvedMessage = Send-Api 'POST' $chatUrl @{
+        body = 'Test: Bagimsiz inceleme tamamlandi.'; privacyReviewed = $true
+    } $b
+    Expect-Status 'Approved but undelivered claim permits messaging' $approvedMessage 201
 
     $reviewAgain = Send-Api 'POST' ("/api/v1/claims/$claimId/review") @{
         decision = 'Reject'; ownershipVerified = $false
@@ -605,6 +681,16 @@ try {
     $delivered = Send-Api 'POST' ("/api/v1/claims/$claimId/deliver") $null $b
     Expect-Status 'Deliver approved item' $delivered 200
     Check 'Claim becomes Delivered' ($delivered.Data.status -eq 'Delivered')
+    $chatAfterDelivery = Send-Api 'POST' $chatUrl @{
+        body = 'Test: Teslimden sonra mesaj atilamaz'; privacyReviewed = $true
+    } $a
+    Expect-Status 'No messages after delivery' $chatAfterDelivery 409
+    $readOldConversation = Send-Api 'GET' $chatUrl $null $a
+    Expect-Status 'Participants can read delivered conversation history' $readOldConversation 200
+    Check 'Delivered conversation is read only' (
+        $readOldConversation.Data.canSend -eq $false -and
+        @($readOldConversation.Data.messages).Count -eq 3
+    )
     $inactiveExplain = Send-Api 'GET' $explainUrl $null $a
     Expect-Status 'Resolved report returns safe inactive explanation' $inactiveExplain 200
     Check 'No matching attempt on resolved report' (
@@ -633,6 +719,10 @@ try {
     $cancelled = Send-Api 'POST' ("/api/v1/claims/$cancelId/cancel") $null $a
     Expect-Status 'Claimant cancels pending claim' $cancelled 200
     Check 'Claim becomes Cancelled' ($cancelled.Data.status -eq 'Cancelled')
+    $cancelledChat = Send-Api 'POST' ("/api/v1/claims/$cancelId/messages/") @{
+        body = 'Test: Iptalden sonra mesaj'; privacyReviewed = $true
+    } $a
+    Expect-Status 'Cancelled claim disallows new messages' $cancelledChat 409
     $reviewCancelled = Send-Api 'POST' ("/api/v1/claims/$cancelId/review") @{
         decision = 'Approve'; ownershipVerified = $true
     } $b
@@ -651,6 +741,10 @@ try {
     } $b
     Expect-Status 'Finder rejects claim' $rejected 200
     Check 'Claim becomes Rejected' ($rejected.Data.status -eq 'Rejected')
+    $rejectedChat = Send-Api 'POST' ("/api/v1/claims/$rejectId/messages/") @{
+        body = 'Test: Retten sonra mesaj'; privacyReviewed = $true
+    } $b
+    Expect-Status 'Rejected claim disallows new messages' $rejectedChat 409
 
     # Step 33.12 - use a disposable SQLite database to demonstrate the
     # legacy broad Electronics vs specific Headphones category bridge.
@@ -772,6 +866,168 @@ try {
     )
 
     Write-Host ''
+    # Step 33.18.2: quota race at 99 messages.
+    # Disposable SQLite database only.
+    Write-Host '4) Testing simultaneous message quota...' -ForegroundColor Cyan
+
+    $quotaLost = Make-Report 'Lost' $a 'Siyah Sony kablosuz kulaklik'
+    $quotaFound = Make-Report 'Found' $b 'Siyah Sony kablosuz kulaklik'
+
+    $quotaClaim = Send-Api 'POST' '/api/v1/claims/' @{
+        lostReportId = $quotaLost
+        foundReportId = $quotaFound
+    } $a
+
+    Expect-Status 'Create isolated quota claim' $quotaClaim 201
+
+    $quotaId = [string]$quotaClaim.Data.id
+
+    $seedPython = @"
+import sqlite3, sys, uuid, datetime
+
+connection = sqlite3.connect(sys.argv[1], timeout=10)
+
+try:
+    row = connection.execute(
+        'SELECT "Id", "RequesterId" FROM "OwnershipClaims" WHERE "Id" = ? COLLATE NOCASE',
+        (sys.argv[2],)
+    ).fetchone()
+
+    if row is None:
+        raise RuntimeError("Quota test claim not found")
+
+    count = connection.execute(
+        'SELECT COUNT(*) FROM "ClaimMessages" WHERE "OwnershipClaimId" = ?',
+        (row[0],)
+    ).fetchone()[0]
+
+    if count != 0:
+        raise RuntimeError("Quota test claim is not empty")
+
+    now = datetime.datetime.now(datetime.timezone.utc).strftime(
+        "%Y-%m-%d %H:%M:%S.%f"
+    )
+
+    rows = [
+        (
+            str(uuid.uuid4()).upper(),
+            row[0],
+            row[1],
+            "Synthetic fixture message %03d" % i,
+            now
+        )
+        for i in range(99)
+    ]
+
+    connection.executemany(
+        'INSERT INTO "ClaimMessages" ("Id","OwnershipClaimId","SenderId","Body","CreatedAtUtc") VALUES (?,?,?,?,?)',
+        rows
+    )
+    connection.commit()
+    print("Seeded 99 synthetic messages")
+
+finally:
+    connection.close()
+"@
+
+    $seedScript = Join-Path $script:tempDirectory 'seed-quota.py'
+    [IO.File]::WriteAllText(
+        $seedScript,
+        $seedPython,
+        [Text.UTF8Encoding]::new($false)
+    )
+
+    & python $seedScript $databaseFile $quotaId
+
+    if ($LASTEXITCODE -ne 0) {
+        throw 'Synthetic quota fixture failed.'
+    }
+
+    Add-Type -AssemblyName System.Net.Http
+
+    $uri = "$script:baseUrl/api/v1/claims/$quotaId/messages/"
+
+    $clientA = [System.Net.Http.HttpClient]::new()
+    $clientB = [System.Net.Http.HttpClient]::new()
+    $reqA = $null
+    $reqB = $null
+    $resA = $null
+    $resB = $null
+
+    try {
+        $reqA = [System.Net.Http.HttpRequestMessage]::new(
+            [System.Net.Http.HttpMethod]::Post, $uri
+        )
+        $reqB = [System.Net.Http.HttpRequestMessage]::new(
+            [System.Net.Http.HttpMethod]::Post, $uri
+        )
+
+        $reqA.Headers.Authorization =
+            [System.Net.Http.Headers.AuthenticationHeaderValue]::new('Bearer', $a)
+
+        $reqB.Headers.Authorization =
+            [System.Net.Http.Headers.AuthenticationHeaderValue]::new('Bearer', $b)
+
+        $reqA.Content = [System.Net.Http.StringContent]::new(
+            '{"body":"Quota test message A","privacyReviewed":true}',
+            [Text.Encoding]::UTF8, 'application/json'
+        )
+
+        $reqB.Content = [System.Net.Http.StringContent]::new(
+            '{"body":"Quota test message B","privacyReviewed":true}',
+            [Text.Encoding]::UTF8, 'application/json'
+        )
+
+        $taskA = $clientA.SendAsync($reqA)
+        $taskB = $clientB.SendAsync($reqB)
+
+        $resA = $taskA.GetAwaiter().GetResult()
+        $resB = $taskB.GetAwaiter().GetResult()
+
+        $codes = @(
+            [int]$resA.StatusCode
+            [int]$resB.StatusCode
+        ) | Sort-Object
+
+        Write-Host "Parallel HTTP results: $($codes -join ', ')" -ForegroundColor Cyan
+
+        Check 'Exactly one parallel send accepted' (
+            $codes.Count -eq 2 -and
+            $codes[0] -eq 201 -and
+            $codes[1] -eq 409
+        )
+    }
+    finally {
+        if ($null -ne $resA) { $resA.Dispose() }
+        if ($null -ne $resB) { $resB.Dispose() }
+        if ($null -ne $reqA) { $reqA.Dispose() }
+        if ($null -ne $reqB) { $reqB.Dispose() }
+        $clientA.Dispose()
+        $clientB.Dispose()
+    }
+
+    $countPython = 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); n=c.execute("SELECT COUNT(*) FROM ClaimMessages WHERE OwnershipClaimId=(SELECT Id FROM OwnershipClaims WHERE Id=? COLLATE NOCASE)",(sys.argv[2],)).fetchone()[0]; print(n); c.close()'
+
+    $countScript = Join-Path $script:tempDirectory 'count-quota.py'
+    [IO.File]::WriteAllText(
+        $countScript,
+        $countPython,
+        [Text.UTF8Encoding]::new($false)
+    )
+
+    $finalCount = & python $countScript $databaseFile $quotaId
+
+    if ($LASTEXITCODE -ne 0) {
+        throw 'Quota database count failed.'
+    }
+
+    Write-Host "Final stored message count: $finalCount" -ForegroundColor Cyan
+
+    Check 'Database contains exactly 100 messages' (
+        [int]$finalCount -eq 100
+    )
+
+    Write-Host 'Parallel quota check completed.' -ForegroundColor Green
     Write-Host "SUCCESS: $script:checks automated HTTP/database checks passed." -ForegroundColor Green
     Write-Host 'The production/development SQLite database was not touched.' -ForegroundColor Green
     $script:testSucceeded = $true

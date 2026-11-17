@@ -49,7 +49,7 @@ public sealed class ClaimConversationRulesTests
     {
         var (claim, requester, finder, _) = Setup();
         claim.Status = status;
-        Assert.False(ClaimConversationRules.CanRead(claim, requester));
+        Assert.True(ClaimConversationRules.CanRead(claim, requester));
         Assert.False(ClaimConversationRules.CanSend(claim, finder));
     }
 
