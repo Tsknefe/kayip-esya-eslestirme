@@ -3,6 +3,7 @@
 import importlib.util
 import io
 import json
+import subprocess
 import struct
 import tempfile
 import unittest
@@ -86,6 +87,25 @@ class PreparationTests(unittest.TestCase):
             if not p["samePhysicalObject"]:
                 self.assertEqual(p["leftImage"].split("/")[1],
                                  p["rightImage"].split("/")[1])
+
+    def test_generated_manifest_runs_existing_offline_benchmark(self):
+        self.make_dataset(count=2, views=3)
+        self.run_builder("--confirm-permissions")
+        repo = MODULE_PATH.parents[2]
+        output = self.root / "benchmark-aggregate.json"
+        result = subprocess.run([
+            "dotnet", "run", "--project",
+            str(repo / "tools/PhotoMatchBenchmark/PhotoMatchBenchmark.csproj"),
+            "--", "--manifest", str(self.root / "manifest.json"),
+            "--root", str(self.root), "--output", str(output),
+        ], cwd=repo, capture_output=True, text=True, timeout=150)
+        self.assertEqual(0, result.returncode, result.stderr)
+        data = json.loads(output.read_text(encoding="utf-8"))
+        self.assertEqual(data["scoredPairs"], 10)
+        self.assertEqual(data["evaluation"]["status"],
+                         "insufficient_development_data")
+        self.assertNotIn("dev-item", output.read_text(encoding="utf-8"))
+        self.assertNotIn(str(self.root), output.read_text(encoding="utf-8"))
 
     def test_dry_run_never_creates_manifest(self):
         self.make_dataset()
