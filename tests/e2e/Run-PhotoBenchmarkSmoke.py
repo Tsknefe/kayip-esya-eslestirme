@@ -113,6 +113,15 @@ def main():
         assert run(pairs, manifest).returncode != 0, "Overwriting manifest accepted"
         assert run(pairs, folder.parent / "escaped-aggregate.json").returncode != 0, "Output escape accepted"
 
+        link = folder / "output-link"
+        try:
+            link.symlink_to(folder, target_is_directory=True)
+        except OSError:
+            # Windows may disable symlink creation for ordinary user accounts.
+            pass
+        else:
+            assert run(pairs, link / "aggregate.json").returncode != 0, "Linked output accepted"
+
         print("PASS: offline benchmark, no object leakage, duplicate photos, unsafe input or output paths")
 
 
