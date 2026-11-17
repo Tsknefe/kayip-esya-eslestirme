@@ -204,6 +204,14 @@
             node("p", "", `${val(result.candidate.category)} • ${val(result.candidate.color)} • ${val(result.candidate.locationText)}`));
           if (hybrid) {
             attach(info, node("p", "muted", `Metin: ${pct(result.textScore)} · Görsel: ${result.photoUsed ? pct(result.imageScore) : "kullanılmadı"}`));
+            try {
+              if (!window.KayipPhotoEvidence) throw new Error("Missing safe review helper.");
+              const review = window.KayipPhotoEvidence.summarize(result);
+              attach(info, node("p", review.warning ? "warning" : "hint", review.text));
+            } catch {
+              attach(info, node("p", "warning",
+                "Görsel inceleme bilgisi doğrulanamadı. Eşleşme puanını sahiplik veya nesne kimliği kanıtı saymayın."));
+            }
           }
           if (report.reportType === "Lost" && result.candidate.reportType === "Found") {
             acts.append(button("Sahiplik talebi oluştur", () => createClaim(report.id, result.candidate.id), "primary"));

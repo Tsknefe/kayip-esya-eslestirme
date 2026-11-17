@@ -473,6 +473,21 @@ try {
         -Body $photoBody -UseBasicParsing -TimeoutSec 15
     Check 'Second user uploads same textured photo' ($uploadFound.StatusCode -eq 201)
 
+    # Negative pair: the second finder creates a separately labelled synthetic
+    # report with matching textual features but a *different* generated pattern.
+    # These temporary files and database entries never touch the user's JBL data.
+    $negativeFoundId = Make-Report 'Found' $b 'Siyah Sony kablosuz kulaklik'
+    $negativePath = "/api/v1/reports/$negativeFoundId/photo"
+    $negativePng = [Convert]::FromBase64String('iVBORw0KGgoAAAANSUhEUgAAALQAAACgCAIAAAAq6NHoAAABL0lEQVR42u3SsQkAMAwDQSv776zs4CKkuOuNwHzazlaS9a3d/3fPgDgQB+JAHIgDcSAOxIE4EAeIA3EgDsSBOBAH4kAciANxgDgQB+JAHIgDcSAOxIE4EAfi8ALEgTgQB+JAHIgDcSAOxIE4QByIA3EgDsSBOBAH4kAciAPEgTgQB+JAHIgDcSAOxIE4QByIA3EgDsSBOBAH4kAciANxgDgQB+JAHIgDcSAOxIE4EAeIA3EgDsSBOBAH4kAciANxgDgQB+JAHIgDcSAOxIE4EAfiAHEgDsSBOBAH4kAciANxIA4QB+JAHIgDcSAOxIE4EAfiAHEgDsSBOBAH4kAciANxIA7EAeJAHIgDcSAOxIE4EAfiQBwgDsSBOBAH4kAciANxIA7EAeJAHIgDcfDIBZkzED3dLI4hAAAAAElFTkSuQmCC')
+    $negativeBody = New-Object byte[] ($head.Length + $negativePng.Length + $tail.Length)
+    [Array]::Copy($head, 0, $negativeBody, 0, $head.Length)
+    [Array]::Copy($negativePng, 0, $negativeBody, $head.Length, $negativePng.Length)
+    [Array]::Copy($tail, 0, $negativeBody, $head.Length + $negativePng.Length, $tail.Length)
+    $negativeUpload = Invoke-WebRequest -Uri ($script:baseUrl + $negativePath + '/') `
+        -Method Post -Headers $authB -ContentType "multipart/form-data; boundary=$boundary" `
+        -Body $negativeBody -UseBasicParsing -TimeoutSec 15
+    Check 'Distinct synthetic photo uploaded on separate test report' ($negativeUpload.StatusCode -eq 201)
+
     $visualUnauthorized = Send-Api 'GET' ($photoBase + '/similar') $null $c
     Expect-Status 'Other user cannot query private photo similarity' $visualUnauthorized 404
 
@@ -493,6 +508,26 @@ try {
     Check 'Hybrid matching used image evidence' (
         @($hybridFound).Count -eq 1 -and $hybridFound[0].photoUsed -eq $true -and
         [double]$hybridFound[0].imageScore -ge 0.95)
+
+    Check 'Matching identical photos still never establishes ownership' (
+        @($hybridFound).Count -eq 1 -and
+        $hybridFound[0].photoReviewCode -eq 'visual_unverified'
+    )
+    $negativeMatch = @($hybrid.Data) | Where-Object { $_.candidate.id -eq $negativeFoundId }
+    Check 'Different generated image still receives a numerically high ranking' (
+        @($negativeMatch).Count -eq 1 -and
+        [double]$negativeMatch[0].score -ge 0.65
+    )
+    Check 'Text and different image discrepancy explicitly requires manual review' (
+        @($negativeMatch).Count -eq 1 -and
+        $negativeMatch[0].photoUsed -eq $true -and
+        [double]$negativeMatch[0].imageScore -lt [double]$negativeMatch[0].textScore - 0.2 -and
+        $negativeMatch[0].photoReviewCode -eq 'visual_below_text'
+    )
+    Check 'Visual warning cannot expose another user personal or private photo data' (
+        ($negativeMatch[0] | ConvertTo-Json -Depth 7) -notmatch
+            'ownerId|passwordHash|imageBytes|email'
+    )
 
     $deletedPhoto = Send-Api 'DELETE' $photoBase $null $a
     Expect-Status 'Owner deletes private photo' $deletedPhoto 204

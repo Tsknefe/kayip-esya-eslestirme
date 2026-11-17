@@ -242,7 +242,8 @@ public static class ReportEndpoints
             var score = HybridMatchingService.Combine(textScore, imageScore);
             if (score.Score >= minScore)
                 results.Add(new HybridMatchResponse(score.Score, score.TextScore,
-                    score.ImageScore, score.PhotoUsed, MatchPreview.From(candidate)));
+                    score.ImageScore, score.PhotoUsed, MatchPreview.From(candidate),
+                    PhotoEvidenceReview.Classify(score.TextScore, score.ImageScore)));
         }
         return Results.Ok(results
             .OrderByDescending(x => x.Score).ThenBy(x => x.Candidate.Id)
