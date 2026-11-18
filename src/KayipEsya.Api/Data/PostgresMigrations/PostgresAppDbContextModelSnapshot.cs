@@ -306,6 +306,38 @@ namespace KayipEsya.Api.Data.PostgresMigrations
                     b.ToTable("PickupLocations", (string)null);
                 });
 
+            modelBuilder.Entity("KayipEsya.Api.Models.PickupLocationAuditLog", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Action")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("ActorId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("OccurredAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("PickupLocationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("TargetUserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ActorId", "OccurredAtUtc");
+
+                    b.HasIndex("PickupLocationId", "OccurredAtUtc");
+
+                    b.HasIndex("TargetUserId", "OccurredAtUtc");
+
+                    b.ToTable("PickupLocationAuditLogs", (string)null);
+                });
+
             modelBuilder.Entity("KayipEsya.Api.Models.PickupLocationStaff", b =>
                 {
                     b.Property<Guid>("Id")

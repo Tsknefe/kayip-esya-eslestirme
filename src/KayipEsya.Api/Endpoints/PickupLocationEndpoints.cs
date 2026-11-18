@@ -141,6 +141,10 @@ public static class PickupLocationEndpoints
 
             // A revoked assignment can only be reactivated
             // through a new privileged administrator request.
+            // State change and audit insert must succeed together.
+            await using var reactivationTx =
+                await db.Database.BeginTransactionAsync(ct);
+
             int reactivated = await db.PickupLocationStaff
                 .Where(x =>
                     x.Id == existing.Id &&
@@ -156,6 +160,16 @@ public static class PickupLocationEndpoints
                 {
                     message = "Atama durumu eszamanli degisti."
                 });
+
+            AddAudit(
+                db,
+                actorId,
+                id,
+                PickupLocationAuditAction.StaffReactivated,
+                userId);
+
+            await db.SaveChangesAsync(ct);
+            await reactivationTx.CommitAsync(ct);
 
             return Results.Ok(new
             {
@@ -176,17 +190,35 @@ public static class PickupLocationEndpoints
 
         db.PickupLocationStaff.Add(assignment);
 
+        // EF Core writes assignment and audit in one SaveChanges
+        // transaction. Neither record may survive alone.
+        AddAudit(
+            db,
+            actorId,
+            id,
+            PickupLocationAuditAction.StaffAssigned,
+            userId);
+
         try
         {
             await db.SaveChangesAsync(ct);
         }
         catch (DbUpdateException)
         {
-            // Includes the unique (PickupLocationId, UserId)
-            // constraint when two administrators assign concurrently.
+            // Do not mistake an audit persistence failure for
+            // a duplicate staff assignment.
+            bool duplicate = await db.PickupLocationStaff
+                .AsNoTracking()
+                .AnyAsync(x =>
+                    x.PickupLocationId == id &&
+                    x.UserId == userId, ct);
+
+            if (!duplicate)
+                throw;
+
             return Results.Conflict(new
             {
-                message = "Gorevli atamasi tamamlanamadi veya zaten mevcut."
+                message = "Bu kullanici icin gorevli atamasi zaten mevcut."
             });
         }
 
@@ -211,11 +243,17 @@ public static class PickupLocationEndpoints
                 principal, db, configuration, ct))
             return Results.Forbid();
 
+        if (!CurrentUser.TryGetId(principal, out Guid actorId))
+            return Results.Forbid();
+
         if (id == Guid.Empty || userId == Guid.Empty)
             return Results.BadRequest();
 
         // Revocation remains possible even if the pickup point
         // has already been deactivated.
+        await using var auditTx =
+            await db.Database.BeginTransactionAsync(ct);
+
         int changed = await db.PickupLocationStaff
             .Where(x =>
                 x.PickupLocationId == id &&
@@ -239,6 +277,16 @@ public static class PickupLocationEndpoints
                 })
                 : Results.NotFound();
         }
+
+        AddAudit(
+            db,
+            actorId,
+            id,
+            PickupLocationAuditAction.StaffRevoked,
+            userId);
+
+        await db.SaveChangesAsync(ct);
+        await auditTx.CommitAsync(ct);
 
         return Results.Ok(new
         {
@@ -283,6 +331,9 @@ public static class PickupLocationEndpoints
                 principal, db, configuration, ct))
             return Results.Forbid();
 
+        if (!CurrentUser.TryGetId(principal, out Guid actorId))
+            return Results.Forbid();
+
         var location = await db.PickupLocations.AsNoTracking()
             .FirstOrDefaultAsync(x => x.Id == id, ct);
 
@@ -304,6 +355,11 @@ public static class PickupLocationEndpoints
 
         // Conditional update prevents overwriting another administrator's
         // concurrent publication change.
+        // ExecuteUpdate does not save a tracked audit entry.
+        // Both changes therefore require one explicit transaction.
+        await using var auditTx =
+            await db.Database.BeginTransactionAsync(ct);
+
         int changed = await db.PickupLocations
             .Where(x => x.Id == id &&
                 x.IsVerified == location.IsVerified &&
@@ -317,6 +373,15 @@ public static class PickupLocationEndpoints
             {
                 message = "Teslim noktasi durumu eszamanli degisti."
             });
+
+        AddAudit(
+            db,
+            actorId,
+            id,
+            PickupLocationAuditAction.Approved);
+
+        await db.SaveChangesAsync(ct);
+        await auditTx.CommitAsync(ct);
 
         return Results.Ok(new
         {
@@ -338,11 +403,17 @@ public static class PickupLocationEndpoints
                 principal, db, configuration, ct))
             return Results.Forbid();
 
+        if (!CurrentUser.TryGetId(principal, out Guid actorId))
+            return Results.Forbid();
+
         var exists = await db.PickupLocations.AsNoTracking()
             .AnyAsync(x => x.Id == id, ct);
 
         if (!exists)
             return Results.NotFound();
+
+        await using var auditTx =
+            await db.Database.BeginTransactionAsync(ct);
 
         int changed = await db.PickupLocations
             .Where(x => x.Id == id && x.IsActive)
@@ -356,12 +427,44 @@ public static class PickupLocationEndpoints
             });
 
         // Verification is retained; publication is disabled.
+        AddAudit(
+            db,
+            actorId,
+            id,
+            PickupLocationAuditAction.Deactivated);
+
+        await db.SaveChangesAsync(ct);
+        await auditTx.CommitAsync(ct);
+
         return Results.Ok(new
         {
             id,
             isActive = false,
             message = "Teslim noktasi yayindan kaldirildi."
         });
+    }
+
+    private static void AddAudit(
+        AppDbContext db,
+        Guid actorId,
+        Guid pickupLocationId,
+        PickupLocationAuditAction action,
+        Guid? targetUserId = null)
+    {
+        var entry = new PickupLocationAuditLog
+        {
+            ActorId = actorId,
+            PickupLocationId = pickupLocationId,
+            TargetUserId = targetUserId,
+            Action = action,
+            OccurredAtUtc = DateTime.UtcNow
+        };
+
+        if (!PickupLocationAuditRules.IsWellFormed(entry))
+            throw new InvalidOperationException(
+                "Invalid pickup location audit entry.");
+
+        db.PickupLocationAuditLogs.Add(entry);
     }
 
     private static async Task<IResult> ListAsync(
@@ -464,6 +567,15 @@ public static class PickupLocationEndpoints
             });
 
         db.PickupLocations.Add(location);
+
+        // Both rows are inserted by the same EF Core SaveChanges
+        // transaction. A failed audit insert rolls back creation.
+        AddAudit(
+            db,
+            actorId,
+            location.Id,
+            PickupLocationAuditAction.Created);
+
         await db.SaveChangesAsync(ct);
 
         return Results.Json(new

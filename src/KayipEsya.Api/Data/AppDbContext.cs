@@ -12,6 +12,8 @@ public class AppDbContext : DbContext
 
     public DbSet<AppUser> Users => Set<AppUser>();
     public DbSet<AdminAuditLog> AdminAuditLogs => Set<AdminAuditLog>();
+    public DbSet<PickupLocationAuditLog> PickupLocationAuditLogs
+        => Set<PickupLocationAuditLog>();
     public DbSet<ModerationCase> ModerationCases => Set<ModerationCase>();
     public DbSet<ReportVisibilityAudit> ReportVisibilityAudits => Set<ReportVisibilityAudit>();
     public DbSet<ItemReport> Reports => Set<ItemReport>();
@@ -32,6 +34,37 @@ public class AppDbContext : DbContext
             e.Property(x => x.Role).HasConversion<int>().HasDefaultValue(UserRole.User);
         });
 
+        // Audit history keeps identifiers, not cascade-deleted relations.
+        modelBuilder.Entity<PickupLocationAuditLog>(e =>
+        {
+            e.ToTable("PickupLocationAuditLogs");
+            e.HasKey(x => x.Id);
+
+            e.Property(x => x.Action)
+                .HasConversion<int>()
+                .IsRequired();
+
+            e.Property(x => x.OccurredAtUtc)
+                .IsRequired();
+
+            e.HasIndex(x => new
+            {
+                x.PickupLocationId,
+                x.OccurredAtUtc
+            });
+
+            e.HasIndex(x => new
+            {
+                x.ActorId,
+                x.OccurredAtUtc
+            });
+
+            e.HasIndex(x => new
+            {
+                x.TargetUserId,
+                x.OccurredAtUtc
+            });
+        });
         modelBuilder.Entity<AdminAuditLog>(e =>
         {
             e.HasKey(x => x.Id);
