@@ -19,3 +19,21 @@
 
 /* Step 33.10 — accessible optional brand focus */
 .brand-focus-panel{margin:0 0 24px;border-color:#c9d9ef}.brand-focus-canvas{display:block;max-width:100%;height:auto;border:2px solid #d2e0ee;border-radius:11px;margin:18px auto;touch-action:none}.brand-focus-fields{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}.brand-focus-fields input{min-width:0}.brand-focus-feedback{border-radius:9px;padding:12px;background:#edf5fd;color:#264b6f;line-height:1.55}@media(max-width:680px){.brand-focus-fields{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Step 34.7: approved, public campus pickup locations only. */
+.campus-map{height:420px;width:100%;border:1px solid #c8d9e8;border-radius:13px;margin:16px 0;overflow:hidden}
+.campus-map-list{display:grid;gap:10px;margin-top:16px}
+.campus-map-item{border:1px solid #d7e4f1;border-radius:12px;padding:13px;background:#f8fbff}
+.campus-map-item h3{margin:0 0 7px;font-size:16px}
+.campus-map-item p{margin:5px 0;color:#48657e;line-height:1.5;font-size:13px}
+.campus-map-legend{color:#264e7e;background:#e9f3ff;border:1px solid #c9e0fc;border-radius:10px;padding:12px;margin:14px 0}
+.campus-map-caption{font-size:12px;color:#63788a;line-height:1.6}
+.campus-map-pin{display:inline-block;width:12px;height:12px;border-radius:100%;background:#237ad0;border:2px solid #174c87;margin-right:7px}
+@media(max-width:780px){.campus-map{height:320px}}
+/* Step 34.7.3: visible approximate lost/found pins and opt-in location picker */
+.campus-map-legend{display:flex;gap:16px;flex-wrap:wrap;align-items:center}
+.map-key{display:inline-flex;align-items:center;gap:5px;font-size:13px;font-weight:700}
+.map-key-blue{color:#195c9d}.map-key-red{color:#a62d3d}.map-key-green{color:#1a7954}
+.report-map-edit{border-color:#aecbe6;margin-bottom:18px}
+.report-location-choice{background:#f6f9fd;border:1px solid #c9ddec;border-radius:12px;padding:14px;margin-bottom:18px}
+.report-location-choice .btn,.report-map-edit .btn{margin:6px 8px 6px 0}

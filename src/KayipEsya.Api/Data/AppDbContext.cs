@@ -106,6 +106,9 @@ public class AppDbContext : DbContext
             e.Property(x => x.Color).HasMaxLength(40);
             e.Property(x => x.Brand).HasMaxLength(60);
             e.Property(x => x.LocationText).HasMaxLength(140).IsRequired();
+            // Null pairs are legitimate legacy reports. Coordinates are rounded in API.
+            e.Property(x => x.Latitude);
+            e.Property(x => x.Longitude);
             e.HasOne(x => x.Owner)
                 .WithMany(x => x.Reports)
                 .HasForeignKey(x => x.OwnerId)

@@ -8,13 +8,15 @@ public sealed record TokenResponse(string AccessToken, string TokenType = "Beare
 public sealed record ReportResponse(
     Guid Id, ReportType ReportType, ReportStatus Status, string Category, string Title,
     string Description, string? Color, string? Brand, string LocationText,
-    DateTimeOffset OccurredAt, DateTimeOffset CreatedAt, bool IsHidden = false)
+    DateTimeOffset OccurredAt, DateTimeOffset CreatedAt, bool IsHidden = false,
+    double? Latitude = null, double? Longitude = null)
 {
     public static ReportResponse From(ItemReport report) => new(
         report.Id, report.ReportType, report.Status, report.Category, report.Title,
         report.Description, report.Color, report.Brand, report.LocationText,
         new DateTimeOffset(DateTime.SpecifyKind(report.OccurredAtUtc, DateTimeKind.Utc)),
-        new DateTimeOffset(DateTime.SpecifyKind(report.CreatedAtUtc, DateTimeKind.Utc)), report.IsHidden);
+        new DateTimeOffset(DateTime.SpecifyKind(report.CreatedAtUtc, DateTimeKind.Utc)),
+        report.IsHidden, report.Latitude, report.Longitude);
 }
 public sealed record MatchPreview(
     Guid Id, ReportType ReportType, string Category, string Title,
@@ -34,3 +36,13 @@ public sealed record HybridMatchResponse(
     bool PhotoUsed,
     MatchPreview Candidate,
     string PhotoReviewCode);
+
+// Intentionally excludes owner identity, contact information, descriptions and hidden records.
+public sealed record ReportMapPin(
+    Guid Id, ReportType ReportType, string Title, string LocationText,
+    double Latitude, double Longitude)
+{
+    public static ReportMapPin From(ItemReport r) => new(
+        r.Id, r.ReportType, r.Title, r.LocationText,
+        r.Latitude!.Value, r.Longitude!.Value);
+}

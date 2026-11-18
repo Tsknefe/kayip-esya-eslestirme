@@ -12,7 +12,9 @@ public sealed record CreateReportRequest(
     string? Color,
     string? Brand,
     string LocationText,
-    DateTimeOffset OccurredAt);
+    DateTimeOffset OccurredAt,
+    double? Latitude = null,
+    double? Longitude = null);
 public sealed record UpdateReportStatusRequest(ReportStatus Status);
 
 public sealed record UpdateReportIdentityRequest(
@@ -20,3 +22,5 @@ public sealed record UpdateReportIdentityRequest(
     string? Brand,
     string? ExpectedTitle,
     string? ExpectedBrand);
+
+public sealed record UpdateReportMapLocationRequest(double? Latitude, double? Longitude);

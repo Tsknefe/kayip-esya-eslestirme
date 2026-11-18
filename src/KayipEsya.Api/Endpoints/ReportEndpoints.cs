@@ -16,6 +16,8 @@ public static class ReportEndpoints
             .RequireAuthorization();
         reports.MapPost("/", CreateAsync);
         reports.MapGet("/mine", MineAsync);
+        reports.MapGet("/map-pins", MapPinsAsync);
+        reports.MapPatch("/{id:guid}/map-location", UpdateMapLocationAsync);
         reports.MapPost("/category-suggestion", SuggestCategoryAsync).RequireRateLimiting("category-suggestion");
         reports.MapGet("/{id:guid}", GetAsync);
         reports.MapPatch("/{id:guid}/status", ChangeStatusAsync);
@@ -43,6 +45,10 @@ public static class ReportEndpoints
             req.OccurredAt == default || req.OccurredAt > DateTimeOffset.UtcNow.AddDays(1))
             return Results.BadRequest(new { message = "Gecersiz esya kaydi. Alanlari kontrol edin." });
 
+        if (!ReportMapCoordinateRules.TryNormalize(req.Latitude, req.Longitude,
+            out var latitude, out var longitude))
+            return Results.BadRequest(new { message = "Harita koordinatlari gecersiz." });
+
         // Defense in depth: never trust a browser-only preflight.
         var safety = SensitiveContentGuard.Analyze(title, description, location);
         if (safety.RequiresReview)
@@ -55,13 +61,56 @@ public static class ReportEndpoints
         {
             OwnerId = userId, ReportType = req.ReportType, Category = category,
             Title = title, Description = description, Color = color, Brand = brand,
-            LocationText = location, OccurredAtUtc = req.OccurredAt.UtcDateTime
+            LocationText = location, OccurredAtUtc = req.OccurredAt.UtcDateTime,
+            Latitude = latitude, Longitude = longitude
         };
         db.Reports.Add(report);
         await db.SaveChangesAsync(ct);
         ApiTelemetry.ReportsCreated.Add(1);
         await events.PublishChangedAsync(report.Id, ct);
         return Results.Created($"/api/v1/reports/{report.Id}", ReportResponse.From(report));
+    }
+
+    // Authenticated, bounded public map overview. Never send owner/contact or hidden reports.
+    private static async Task<IResult> MapPinsAsync(
+        ClaimsPrincipal principal, AppDbContext db, CancellationToken ct)
+    {
+        if (!CurrentUser.TryGetId(principal, out _)) return Results.Unauthorized();
+        var visible = await db.Reports.AsNoTracking()
+            .Where(r => r.Status == ReportStatus.Active && !r.IsHidden &&
+                        r.Latitude != null && r.Longitude != null)
+            .OrderByDescending(r => r.CreatedAtUtc).ThenBy(r => r.Id)
+            .Take(200).ToListAsync(ct);
+        return Results.Ok(visible.Select(ReportMapPin.From));
+    }
+
+    // Owner-only update or removal. Coordinates are approximate, opt-in, and nullable.
+    private static async Task<IResult> UpdateMapLocationAsync(
+        Guid id, UpdateReportMapLocationRequest req,
+        ClaimsPrincipal principal, AppDbContext db,
+        RabbitMqReportPublisher events, CancellationToken ct)
+    {
+        if (!CurrentUser.TryGetId(principal, out Guid ownerId))
+            return Results.Unauthorized();
+        var exists = await db.Reports.AsNoTracking()
+            .AnyAsync(r => r.Id == id && r.OwnerId == ownerId, ct);
+        if (!exists) return Results.NotFound();
+        if (!ReportMapCoordinateRules.TryNormalize(req.Latitude, req.Longitude,
+            out var latitude, out var longitude))
+            return Results.BadRequest(new { message = "Harita koordinatlari gecersiz." });
+
+        int changed = await db.Reports
+            .Where(r => r.Id == id && r.OwnerId == ownerId &&
+                r.Status == ReportStatus.Active && !r.IsHidden)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(r => r.Latitude, latitude)
+                .SetProperty(r => r.Longitude, longitude), ct);
+        if (changed != 1) return Results.Conflict(new
+        { message = "Yalnizca aktif ve gorunur ilanlarin konumu degistirilebilir." });
+        var updated = await db.Reports.AsNoTracking()
+            .FirstAsync(r => r.Id == id && r.OwnerId == ownerId, ct);
+        await events.PublishChangedAsync(id, ct);
+        return Results.Ok(ReportResponse.From(updated));
     }
 
     // Read-only advisory suggestion. Does not persist or mutate report fields.
