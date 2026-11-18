@@ -291,6 +291,7 @@ app.MapOwnershipClaimEndpoints();
 app.MapSearchEndpoints();
 app.MapPhotoEndpoints();
 app.MapAssistantEndpoints();
+app.MapPickupLocationEndpoints();
 app.MapAdminEndpoints();
 app.MapModerationEndpoints();
 app.Run();
