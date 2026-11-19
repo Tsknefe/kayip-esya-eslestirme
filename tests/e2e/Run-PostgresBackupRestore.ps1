@@ -111,13 +111,20 @@ try{
  if($LASTEXITCODE -ne 0){throw ('Scratch container failed: '+($runResult|Out-String))}
  $script:scratchStarted=$true
  Verify 'Isolated restore container created' $true
+ # postgres:17 entrypoint has a temporary postmaster during initdb; a single
+ # pg_isready can pass just before the server shuts down/restarts.
+ # Confirm four consecutive successful SQL queries before pg_restore.
  $ready=$false
+ $stableProbes=0
  for($i=0;$i -lt 100;$i++){
-  & docker exec $script:scratchContainer pg_isready -U 'ketest' -d 'ketest' *> $null
-  if($LASTEXITCODE -eq 0){$ready=$true;break}
-  Start-Sleep -Milliseconds 300
+  $probe=& docker exec $script:scratchContainer psql -X -q -A -t -U 'ketest' -d 'ketest' -c 'SELECT 1;' 2>$null
+  if($LASTEXITCODE -eq 0 -and ($probe|Out-String).Trim() -eq '1'){
+   $stableProbes++
+   if($stableProbes -ge 4){$ready=$true;break}
+  }else{$stableProbes=0}
+  Start-Sleep -Milliseconds 750
  }
- Verify 'Isolated PostgreSQL ready' $ready
+ Verify 'Isolated PostgreSQL stable after initialization' $ready
  $copyTo=$script:scratchContainer+':/tmp/restore.dump'
  $copyResult=& docker cp $script:backupFinal $copyTo 2>&1
  if($LASTEXITCODE -ne 0){throw ('Copy to scratch container failed: '+($copyResult|Out-String))}
