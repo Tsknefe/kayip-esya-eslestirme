@@ -18,6 +18,12 @@ public static class OwnershipClaimRules
         CategoryCompatibility.AreCompatible(lost, found) &&
         MatchingService.Similarity(lost, found) >= MinimumMatchScore;
 
+    // Delegate to the shared privacy-first conversation rules.
+    public static bool CanReadMessages(OwnershipClaim claim, Guid userId) =>
+        ClaimConversationRules.CanRead(claim, userId);
+
+    public static bool CanSendMessages(OwnershipClaim claim, Guid userId) =>
+        ClaimConversationRules.CanSend(claim, userId);
     public static bool CanReview(OwnershipClaim claim, Guid reviewerId) =>
         claim.Status == OwnershipClaimStatus.Pending &&
         claim.FoundReport.OwnerId == reviewerId &&

@@ -148,18 +148,41 @@ public static class OwnershipClaimEndpoints
     private static async Task<IResult> CancelAsync(
         Guid id, ClaimsPrincipal principal, AppDbContext db, CancellationToken ct)
     {
-        if (!CurrentUser.TryGetId(principal, out var userId)) return Results.Unauthorized();
-        var claim = await db.OwnershipClaims.FirstOrDefaultAsync(
-            c => c.Id == id && c.RequesterId == userId, ct);
-        if (claim is null) return Results.NotFound();
-        if (!OwnershipClaimRules.CanCancel(claim, userId))
-            return Results.Conflict(new { message = "Yalnizca bekleyen talep iptal edilebilir." });
+        if (!CurrentUser.TryGetId(principal, out var userId))
+            return Results.Unauthorized();
 
-        claim.Status = OwnershipClaimStatus.Cancelled;
-        await db.SaveChangesAsync(ct);
-        return Results.Ok(OwnershipClaimResponse.From(claim));
+        // Avoid disclosing claims to unrelated users.
+        bool exists = await db.OwnershipClaims.AsNoTracking()
+            .AnyAsync(c =>
+                c.Id == id && c.RequesterId == userId, ct);
+
+        if (!exists)
+            return Results.NotFound();
+
+        // Single conditional SQL update. A concurrent status change
+        // cannot be overwritten by a stale read.
+        int changed = await db.OwnershipClaims
+            .Where(c =>
+                c.Id == id &&
+                c.RequesterId == userId &&
+                c.Status == OwnershipClaimStatus.Pending)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(
+                    c => c.Status,
+                    OwnershipClaimStatus.Cancelled), ct);
+
+        if (changed != 1)
+            return Results.Conflict(new
+            {
+                message = "Yalnizca bekleyen talep iptal edilebilir."
+            });
+
+        var cancelled = await db.OwnershipClaims.AsNoTracking()
+            .FirstAsync(c =>
+                c.Id == id && c.RequesterId == userId, ct);
+
+        return Results.Ok(OwnershipClaimResponse.From(cancelled));
     }
-
     private static async Task<IResult> DeliverAsync(
         Guid id, ClaimsPrincipal principal, AppDbContext db,
         RabbitMqReportPublisher events, CancellationToken ct)
