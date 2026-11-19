@@ -167,22 +167,33 @@ try {
     if ($LASTEXITCODE -ne 0) { throw ('Scratch container startup failed: ' + ($created | Out-String)) }
     $script:started = $true
     Verify 'Isolated scratch container started' $true
-    # First-run postgres entrypoint briefly starts an initialization-only server,
-    # shuts it down, then launches the final server. A single pg_isready can
-    # report the temporary server and pg_restore then fails with socket missing.
-    # Require four successive successful SQL probes, separated by 750 ms.
+    # postgres:17 entrypoint briefly starts a temporary postmaster during initdb.
+    # /proc/1/comm becomes 'postgres' ONLY when the entrypoint has exec'd the
+    # final server. Do not mistake the temporary initdb server for readiness.
+    # PowerShell 5.1 + ErrorActionPreference=Stop treats native stderr as an
+    # exception, so allow expected probe failures without aborting this loop.
     $ready = $false
     $stableProbes = 0
     for ($i=0; $i -lt 100; $i++) {
-        $probe = & docker exec $script:container psql -X -q -A -t -U ketest -d ketest -c 'SELECT 1;' 2>$null
-        if ($LASTEXITCODE -eq 0 -and ($probe | Out-String).Trim() -eq '1') {
-            $stableProbes++
-            if ($stableProbes -ge 4) { $ready = $true; break }
+        $pidOneName = (& docker exec $script:container cat /proc/1/comm | Out-String).Trim()
+        if ($LASTEXITCODE -eq 0 -and $pidOneName -eq 'postgres') {
+            $savedPreference = $ErrorActionPreference
+            try {
+                $ErrorActionPreference = 'Continue'
+                $probe = & docker exec $script:container psql -X -q -A -t -U ketest -d ketest -c 'SELECT 1;' 2>$null
+                $probeExit = $LASTEXITCODE
+            }
+            finally { $ErrorActionPreference = $savedPreference }
+            if ($probeExit -eq 0 -and ($probe | Out-String).Trim() -eq '1') {
+                $stableProbes++
+                if ($stableProbes -ge 2) { $ready = $true; break }
+            }
+            else { $stableProbes = 0 }
         }
         else { $stableProbes = 0 }
         Start-Sleep -Milliseconds 750
     }
-    Verify 'Scratch PostgreSQL stable after initialization' $ready
+    Verify 'Scratch PostgreSQL stable after final server startup' $ready
 
     Write-Host '4) Restore ORIGINAL BACKUP into scratch DB only' -ForegroundColor Cyan
     $copyTarget = $script:container + ':/tmp/backup.dump'
