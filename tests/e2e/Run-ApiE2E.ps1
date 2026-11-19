@@ -555,6 +555,45 @@ try {
     $claimId = [string]$newClaim.Data.id
     Check 'Created claim has Pending status' ($newClaim.Data.status -eq 'Pending')
 
+    # Step 35.3: isolated, JWT-protected in-app notification feeds.
+    $notificationsAnon = Send-Api 'GET' '/api/v1/notifications/'
+    Expect-Status 'Anonymous notifications denied' $notificationsAnon 401
+    $newClaimNotice = Send-Api 'GET' '/api/v1/notifications/' $null $b
+    Expect-Status 'Finder sees own notification feed' $newClaimNotice 200
+    $newClaimItems = @($newClaimNotice.Data)
+    Check 'Finder receives claim-created notification' (
+        @($newClaimItems | Where-Object {
+            $_.kind -eq 'ClaimReceived' -and $_.resourceId -eq $claimId -and
+            $_.isRead -eq $false
+        }).Count -eq 1
+    )
+    Check 'Notification feed omits personal and deduplication data' (
+        ($newClaimNotice.Data | ConvertTo-Json -Depth 6) -notmatch
+            'email|passwordHash|displayName|eventKey|messageBody'
+    )
+    $noticeId = [string]$newClaimItems[0].id
+    $notMyNotification = Send-Api 'POST' "/api/v1/notifications/$noticeId/read" $null $a
+    Expect-Status 'Stranger to a notification cannot mark read' $notMyNotification 404
+    $markNotice = Send-Api 'POST' "/api/v1/notifications/$noticeId/read" $null $b
+    Expect-Status 'Recipient marks own notification read' $markNotice 204
+    $markAgain = Send-Api 'POST' "/api/v1/notifications/$noticeId/read" $null $b
+    Expect-Status 'Marking a read notification is idempotent' $markAgain 204
+    $unreadB = Send-Api 'GET' '/api/v1/notifications/unread-count' $null $b
+    Expect-Status 'Unread count endpoint authorized' $unreadB 200
+    Check 'Finder unread count is zero after marking read' (
+        $unreadB.Data.unreadCount -eq 0
+    )
+    $notifiedAuthor = Send-Api 'GET' '/api/v1/notifications/' $null $a
+    Expect-Status 'Requester can view own separate feed' $notifiedAuthor 200
+    Check 'No self-notification on submitted claim' (
+        @($notifiedAuthor.Data).Count -eq 0
+    )
+    $notifiedOutsider = Send-Api 'GET' '/api/v1/notifications/' $null $c
+    Expect-Status 'Outsider can view own separate feed' $notifiedOutsider 200
+    Check 'Outsider feed has no private claim notifications' (
+        @($notifiedOutsider.Data).Count -eq 0
+    )
+
     # Step 33.18: claim-scoped, private text conversation with explicit review.
     $chatUrl = "/api/v1/claims/$claimId/messages/"
     $chatNoAuth = Send-Api 'GET' $chatUrl
@@ -625,6 +664,18 @@ try {
         $fromFinder.Data.messages[1].senderRole -eq 'finder' -and
         $fromRequester.Data.canSend -eq $true
     )
+    $requesterNotices = Send-Api 'GET' '/api/v1/notifications/' $null $a
+    $finderNotices = Send-Api 'GET' '/api/v1/notifications/' $null $b
+    Expect-Status 'Requester reads message notification feed' $requesterNotices 200
+    Expect-Status 'Finder reads message notification feed' $finderNotices 200
+    Check 'Message notifications are recipient-specific' (
+        @($requesterNotices.Data | Where-Object {
+            $_.kind -eq 'ClaimMessageReceived' -and $_.resourceId -eq $claimId
+        }).Count -eq 1 -and
+        @($finderNotices.Data | Where-Object {
+            $_.kind -eq 'ClaimMessageReceived' -and $_.resourceId -eq $claimId
+        }).Count -eq 1
+    )
 
     $lockedIdentity = Send-Api 'PATCH' $editEndpoint @{
         title = 'Siyah JBL kablosuz kulaklik'; brand = 'JBL'
@@ -665,6 +716,13 @@ try {
     } $b
     Expect-Status 'Finder approves verified claim' $approved 200
     Check 'Claim becomes Approved' ($approved.Data.status -eq 'Approved')
+    $approvedNotices = Send-Api 'GET' '/api/v1/notifications/' $null $a
+    Expect-Status 'Requester reads decision notification feed' $approvedNotices 200
+    Check 'Claim review triggers requester notification' (
+        @($approvedNotices.Data | Where-Object {
+            $_.kind -eq 'ClaimReviewed' -and $_.resourceId -eq $claimId
+        }).Count -eq 1
+    )
     $approvedMessage = Send-Api 'POST' $chatUrl @{
         body = 'Test: Bagimsiz inceleme tamamlandi.'; privacyReviewed = $true
     } $b
@@ -681,6 +739,13 @@ try {
     $delivered = Send-Api 'POST' ("/api/v1/claims/$claimId/deliver") $null $b
     Expect-Status 'Deliver approved item' $delivered 200
     Check 'Claim becomes Delivered' ($delivered.Data.status -eq 'Delivered')
+    $deliveredNotices = Send-Api 'GET' '/api/v1/notifications/' $null $a
+    Expect-Status 'Requester reads delivery notification feed' $deliveredNotices 200
+    Check 'Delivery creates exactly one notification' (
+        @($deliveredNotices.Data | Where-Object {
+            $_.kind -eq 'ClaimDelivered' -and $_.resourceId -eq $claimId
+        }).Count -eq 1
+    )
     $chatAfterDelivery = Send-Api 'POST' $chatUrl @{
         body = 'Test: Teslimden sonra mesaj atilamaz'; privacyReviewed = $true
     } $a
