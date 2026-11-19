@@ -586,12 +586,12 @@ try {
     $notifiedAuthor = Send-Api 'GET' '/api/v1/notifications/' $null $a
     Expect-Status 'Requester can view own separate feed' $notifiedAuthor 200
     Check 'No self-notification on submitted claim' (
-        @($notifiedAuthor.Data).Count -eq 0
+        @($notifiedAuthor.Data | Where-Object { $null -ne $_ }).Count -eq 0
     )
     $notifiedOutsider = Send-Api 'GET' '/api/v1/notifications/' $null $c
     Expect-Status 'Outsider can view own separate feed' $notifiedOutsider 200
     Check 'Outsider feed has no private claim notifications' (
-        @($notifiedOutsider.Data).Count -eq 0
+        @($notifiedOutsider.Data | Where-Object { $null -ne $_ }).Count -eq 0
     )
 
     # Step 33.18: claim-scoped, private text conversation with explicit review.
