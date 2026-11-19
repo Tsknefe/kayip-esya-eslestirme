@@ -47,10 +47,8 @@ public static partial class HandoverTokenCodec
             storedSha256 is null || storedSha256.Length != 64)
             return false;
 
-        if (!Convert.TryFromHexString(storedSha256, new byte[32], out var length) ||
-            length != 32)
-            return false;
-
+        // Convert.TryFromHexString is not available on this target framework.
+        // A 64-character SHA-256 hex digest decodes to exactly 32 bytes.
         byte[] expected;
         try { expected = Convert.FromHexString(storedSha256); }
         catch (FormatException) { return false; }
