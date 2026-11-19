@@ -52,11 +52,92 @@
   const section = title => attach(node("section","panel"),node("h2","",title));
   const empty = text => node("div","empty",text);
   async function updateMine(){state.reports=await request("/api/v1/reports/mine");}
-  async function goto(page){ hideMessage();state.page=page;for(const b of document.querySelectorAll("[data-page]"))b.classList.toggle("active",b.dataset.page===page);const content=$("content");clear(content);if(page==="home")await home(content);else if(page==="mine")await mine(content);else if(page==="create")await newReport(content);else if(page==="search")await search(content);else if(page==="claims")await claims(content);else if(page==="privacy")await privacy(content); }
+  async function goto(page){ hideMessage();state.page=page;for(const b of document.querySelectorAll("[data-page]"))b.classList.toggle("active",b.dataset.page===page);const content=$("content");window.KayipCampusMap?.dispose();clear(content);if(page==="home")await home(content);else if(page==="mine")await mine(content);else if(page==="create")await newReport(content);else if(page==="search")await search(content);else if(page==="claims")await claims(content);else if(page==="map")await campusMap(content);else if(page==="privacy")await privacy(content); }
   async function home(el){const [mine,sent,received]=await Promise.all([request("/api/v1/reports/mine"),request("/api/v1/claims/mine"),request("/api/v1/claims/received")]);state.reports=mine;state.sent=sent;state.received=received;const cards=create("div",{class:"cards"});for(const [title,num,note] of [["İlanlarım",mine.length,"Sana ait kayıtlar"],["Gönderdiğim talepler",sent.length,"Sahiplik başvurularım"],["Gelen talepler",received.length,"Bulduğum eşyalar için"]]){const card=section(title);attach(card,node("strong","big",num),node("p","muted",note));card.classList.add("stat");cards.append(card);}attach(el,cards);const h=section("Nasıl ilerleyebilirim?");attach(h,node("p","muted","Kayıp ilanı oluşturduktan sonra İlanlarım sayfasından metinsel veya hibrit eşleştirme önerilerini görebilirsin. Benzer ilan bulunduğunda sahiplik talebi oluşturabilirsin."),node("p","warning","Eşleşme sonucu mülkiyet kanıtı değildir. Bulan kişi, özel ayırt edici özellikleri bağımsız olarak doğrulamalıdır."));attach(el,h);}
+  async function campusMap(el) {
+    if (!window.KayipCampusMap) throw new Error("Harita modülü bulunamadı.");
+    const panel=section("Kampüs haritası: kayıp, bulunan ve teslim noktaları");
+    attach(panel,node("p","muted","İşaretler yaklaşık olay konumlarını ve onaylı teslim noktalarını gösterir. Kimlik veya iletişim bilgisi paylaşılmaz. Cihazın konumu istenmez."));
+    el.append(panel);
+    const [pointsResponse,pinsResponse]=await Promise.all([
+      request("/api/v1/pickup-locations/"),
+      request("/api/v1/reports/map-pins")
+    ]);
+    const locations=window.KayipCampusMap.publicLocations(pointsResponse);
+    const pins=window.KayipCampusMap.publicReportPins(pinsResponse);
+    const legend=create("p",{class:"campus-map-legend"});
+    attach(legend,
+      node("span","map-key map-key-blue","● Kurumsal teslim noktası"),
+      node("span","map-key map-key-red","● Kayıp eşya"),
+      node("span","map-key map-key-green","● Bulunan eşya"));
+    panel.append(legend);
+    if (locations.length || pins.length) {
+      const view=create("div",{class:"campus-map"});
+      view.hidden=true;
+      view.setAttribute("aria-label","Teslim, kayıp ve bulunan eşya konumları");
+      const launch=button("Haritayı aç (OpenStreetMap)",()=>{
+        if(!confirm("Harita altlığı için tarayıcın OpenStreetMap sunucusuna bağlanır. IP adresin ve baktığın harita bölgesi bu hizmet tarafından görülebilir. İşaretler yaklaşık olay konumlarıdır. Devam edilsin mi?"))return;
+        view.hidden=false;
+        window.KayipCampusMap.render(view,locations,pins);
+        launch.disabled=true;
+      },"primary");
+      attach(panel,launch,view);
+    } else {
+      panel.append(empty("Haritada gösterilecek onaylı teslim noktası veya koordinatlı aktif ilan yok."));
+    }
+    const rows=create("div",{class:"campus-map-list"});
+    for (const point of locations) {
+      const card=create("article",{class:"campus-map-item"});
+      attach(card,node("h3","",point.name),node("p","",point.buildingName),
+        node("p","",[point.floorDescription,point.publicDirections,point.openingHours].filter(Boolean).join(" · ")));
+      rows.append(card);
+    }
+    for (const pin of pins) {
+      const card=create("article",{class:"campus-map-item"});
+      attach(card,badge(pin.reportType),node("h3","",pin.title),
+        node("p","",pin.locationText+" · yaklaşık konum"));
+      rows.append(card);
+    }
+    attach(panel,rows,node("p","campus-map-caption","Altlık: © OpenStreetMap katkıda bulunanlar. Harita yalnızca isteğinle yüklenir. Yaklaşık işaretler eşyanın kesin konumunu veya sahipliğini kanıtlamaz."));
+  }
+
+  async function editMapLocation(report) {
+    if (!window.KayipCampusMap) throw new Error("Harita modülü eksik.");
+    const content=$("content");
+    const existing=content.querySelector(".report-map-edit");
+    if(existing) existing.remove();
+    const panel=section("İlan konumunu haritada düzenle");
+    panel.classList.add("report-map-edit");
+    const explanation=node("p","warning","Bu konum diğer giriş yapmış kullanıcılara yaklaşık olarak gösterilecek. Ev, yurt odası veya kişisel adres işaretleme. Haritayı açmak dış OpenStreetMap sunucusuna bağlantı kurar.");
+    const info=node("p","muted","Önce haritayı aç; nokta seçmek için haritaya dokun. Seçim ayrıca kaydedilmelidir.");
+    const host=create("div",{class:"campus-map"});host.hidden=true;
+    let selection = null;
+    const save=button("Seçilen yaklaşık konumu kaydet",async()=>{
+      if(!selection) throw new Error("Önce haritadan nokta seç.");
+      if(!confirm("Yaklaşık konum diğer giriş yapmış kullanıcılara gösterilecek. Kaydedilsin mi?")) return;
+      await request(`/api/v1/reports/${encodeURIComponent(report.id)}/map-location`,{method:"PATCH",body:selection});
+      await goto("mine");message("Yaklaşık harita konumu kaydedildi.");
+    },"primary");save.disabled=true;
+    const start=button("Konumu haritada seç",()=>{
+      if(!confirm("Tarayıcın OpenStreetMap harita sunucusuna bağlanacak. Bu harita cihaz konumunu okumaz. Devam edilsin mi?"))return;
+      host.hidden=false;
+      window.KayipCampusMap.pick(host,p=>{selection=p;info.textContent=`Seçildi (yaklaşık): ${p.latitude}, ${p.longitude}`;save.disabled=false;},
+        typeof report.latitude==="number" && typeof report.longitude==="number" ? report : null);
+      start.disabled=true;
+    });
+    const remove=button("İlan harita işaretini kaldır",async()=>{
+      if(!confirm("Harita işareti kaldırılsın mı? Konum açıklaması silinmeyecek."))return;
+      await request(`/api/v1/reports/${encodeURIComponent(report.id)}/map-location`,{method:"PATCH",body:{latitude:null,longitude:null}});
+      await goto("mine");message("İlanın harita işareti kaldırıldı.");
+    });
+    const cancel=button("Vazgeç",()=>{window.KayipCampusMap.dispose();panel.remove();});
+    attach(panel,node("p","muted",report.title),explanation,info,start,host,save,remove,cancel);
+    content.prepend(panel);
+    panel.scrollIntoView({block:"start"});
+  }
   function reportRow(report){const wrap=create("div",{class:"record"}),info=create("div"),title=node("h3","",report.title),desc=node("p","",`${val(report.category)} • ${val(report.locationText)} • ${dt(report.occurredAt)}`),actions=create("div",{class:"actions"});attach(info,title,badge(report.reportType),badge(report.status),report.isHidden?badge("hidden"):null,desc);
     if(report.locationText) actions.append(button("Haritada ara",()=>openMap(report.locationText)));
-    if(report.status==="Active"&&!report.isHidden){attach(actions,button("Eşleşmeleri gör",()=>matches(report,"matches"),"primary"),button("Hibrit eşleştirme",()=>matches(report,"hybrid-matches")),button("Fotoğraf yükle",()=>uploadPhoto(report)),button("Fotoğrafı analiz et",()=>analyzeExistingPhoto(report)),button("Markayı yakından incele",()=>window.KayipBrandFocus.open({report,host:$("content"),request,loadPhoto:loadPrivateImage,onEdit:()=>window.KayipReportIdentity.open({report,host:$("content"),request,refresh:async()=>{await goto("mine");message("İlan düzeltmesi kaydedildi.");}})})),button("İlan bilgilerini düzelt",()=>window.KayipReportIdentity.open({report,host:$("content"),request,refresh:async()=>{await goto("mine");message("İlan başlığı ve marka alanı güncellendi. Fotoğraf markası AI tarafından doğrulanmış sayılmaz.");}})),button("Fotoğraf gizliliğini denetle",()=>checkExistingPhotoPrivacy(report)),button("Fotoğraf paylaşımı / maskeleme",()=>window.KayipPhotoShare.open({report,host:$("content"),request,loadPhoto:loadPrivateImage})));}attach(wrap,info,actions);return wrap;}
+    if(report.status==="Active"&&!report.isHidden){attach(actions,button("Harita konumunu seç / düzenle",()=>editMapLocation(report)),button("Eşleşmeleri gör",()=>matches(report,"matches"),"primary"),button("Hibrit eşleştirme",()=>matches(report,"hybrid-matches")),button("Fotoğraf yükle",()=>uploadPhoto(report)),button("Fotoğrafı analiz et",()=>analyzeExistingPhoto(report)),button("Markayı yakından incele",()=>window.KayipBrandFocus.open({report,host:$("content"),request,loadPhoto:loadPrivateImage,onEdit:()=>window.KayipReportIdentity.open({report,host:$("content"),request,refresh:async()=>{await goto("mine");message("İlan düzeltmesi kaydedildi.");}})})),button("İlan bilgilerini düzelt",()=>window.KayipReportIdentity.open({report,host:$("content"),request,refresh:async()=>{await goto("mine");message("İlan başlığı ve marka alanı güncellendi. Fotoğraf markası AI tarafından doğrulanmış sayılmaz.");}})),button("Fotoğraf gizliliğini denetle",()=>checkExistingPhotoPrivacy(report)),button("Fotoğraf paylaşımı / maskeleme",()=>window.KayipPhotoShare.open({report,host:$("content"),request,loadPhoto:loadPrivateImage})));}attach(wrap,info,actions);return wrap;}
   async function mine(el){await updateMine();const hd=create("div",{class:"section-heading"});attach(hd,node("h2","","İlanlarım"),button("Yeni ilan oluştur",()=>goto("create"),"primary"));el.append(hd);if(!state.reports.length){el.append(empty("Henüz kayıp veya bulunan eşya ilanın yok."));return;}const list=create("div",{class:"stack"});state.reports.forEach(r=>list.append(reportRow(r)));el.append(list);}
   function openMap(place) {
     // Deliberately no geolocation API, no background location sharing.
@@ -323,6 +404,27 @@
       "Öneriler kural tabanlıdır; otomatik kaydedilmez ve fotoğraftaki eşyanın doğrulandığı anlamına gelmez.");
     categoryHint.append(categoryButton, categoryHintText);
     f.insertBefore(categoryHint, f.querySelector("div.full"));
+    let pickedPoint=null;
+    const pointBox=create("div",{class:"full report-location-choice"});
+    const pointInfo=node("p","muted","İsteğe bağlı: olayın yaklaşık konumunu haritadan seç. Ev adresi, yurt odası veya kişisel bir konum seçme. Koordinatlar yaklaşık 100 metreye yuvarlanır ve giriş yapmış kullanıcıların haritasında görünür.");
+    const pointView=create("div",{class:"campus-map"});pointView.hidden=true;
+    const selectPoint=button("Haritadan yaklaşık konum seç",()=>{
+      if(!confirm("Konumu seçmek için tarayıcın OpenStreetMap sunucusuna bağlanır. Harita cihaz konumunu okumaz. Devam edilsin mi?"))return;
+      pointView.hidden=false;
+      window.KayipCampusMap.pick(pointView,p=>{
+        pickedPoint=p;
+        pointInfo.textContent=`Seçilen yaklaşık konum: ${p.latitude}, ${p.longitude}. İlan kaydedilene kadar paylaşılmaz.`;
+      });
+      selectPoint.disabled=true;
+    });
+    const clearPoint=button("Konum seçimini temizle",()=>{
+      pickedPoint=null;
+      pointInfo.textContent="Haritada konum seçilmedi. İlan yalnızca konum açıklamasıyla oluşturulabilir.";
+      if(!pointView.hidden){window.KayipCampusMap.dispose();pointView.hidden=true;selectPoint.disabled=false;}
+    });
+    attach(pointBox,pointInfo,selectPoint,clearPoint,pointView);
+    f.insertBefore(pointBox,f.querySelector("button[type=submit]").parentNode);
+
     f.elements.title.addEventListener("input", () => {
       categoryHint.querySelectorAll("button").forEach(button => {
         if (button !== categoryButton) button.remove();
@@ -340,7 +442,7 @@
         const result=window.KayipPrivacyGuard.summarize(check);
         if(result.blocked)throw new Error("Hassas bilgi olasılığı: "+result.reasons.join("; ")+". Lütfen alanları düzenle; ilan kaydedilmedi.");
         if(!confirm("Otomatik metin kontrolü tüm riskleri yakalayamaz. İlan başlığı, konum ve açıklamanda kişisel bilgi olmadığını kontrol ettin mi? Kaydedilsin mi?"))return;
-        const payload={reportType:v.reportType,category:v.category,title:v.title,description:v.description,color:v.color||null,brand:v.brand||null,locationText:v.locationText,occurredAt:when.toISOString()};
+        const payload={reportType:v.reportType,category:v.category,title:v.title,description:v.description,color:v.color||null,brand:v.brand||null,locationText:v.locationText,occurredAt:when.toISOString(),latitude:pickedPoint?.latitude??null,longitude:pickedPoint?.longitude??null};
         const created=await request("/api/v1/reports/",{method:"POST",body:payload});await goto("mine");
         message(`İlan başarıyla kaydedildi: ${created.title}`);
       }catch(e){message(e.message,true);}finally{b.disabled=false;}

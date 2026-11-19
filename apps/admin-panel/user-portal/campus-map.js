@@ -1,0 +1,131 @@
+"use strict";
+(function (root, factory) {
+  const moduleApi = factory();
+  if (typeof module !== "undefined" && module.exports) module.exports = moduleApi;
+  if (root) root.KayipCampusMap = moduleApi;
+})(typeof window !== "undefined" ? window : null, function () {
+  const root = typeof window !== "undefined" ? window : null;
+  let map = null;
+  const validCoordinate = (lat, lng) =>
+    typeof lat === "number" && typeof lng === "number" &&
+    Number.isFinite(lat) && Number.isFinite(lng) &&
+    lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180;
+
+  function publicLocations(data) {
+    if (!Array.isArray(data)) throw new Error("Teslim noktası yanıtı geçersiz.");
+    return data.slice(0, 200).filter(x => x && typeof x === "object" &&
+      (x.isVerified === undefined || x.isVerified === true) &&
+      (x.isActive === undefined || x.isActive === true) &&
+      typeof x.name === "string" && x.name.trim().length > 0 &&
+      typeof x.buildingName === "string" &&
+      validCoordinate(x.latitude, x.longitude))
+      .map(x => ({
+        id: String(x.id || ""),
+        name: x.name.slice(0, 120), buildingName: x.buildingName.slice(0, 120),
+        floorDescription: String(x.floorDescription || "").slice(0, 150),
+        publicDirections: String(x.publicDirections || "").slice(0, 250),
+        openingHours: String(x.openingHours || "").slice(0, 150),
+        latitude: x.latitude, longitude: x.longitude
+      }));
+  }
+
+  function publicReportPins(data) {
+    if (!Array.isArray(data)) throw new Error("İlan haritası yanıtı geçersiz.");
+    return data.slice(0, 200).filter(x => x && typeof x === "object" &&
+      x.isHidden !== true && (x.status === undefined || x.status === "Active") &&
+      (x.reportType === "Lost" || x.reportType === "Found") &&
+      typeof x.title === "string" && x.title.trim().length > 0 &&
+      validCoordinate(x.latitude, x.longitude))
+      .map(x => ({
+        id: String(x.id || ""), reportType: x.reportType,
+        title: x.title.slice(0, 120),
+        locationText: String(x.locationText || "").slice(0, 140),
+        latitude: x.latitude, longitude: x.longitude
+      }));
+  }
+
+  function normalizeSelection(lat, lng) {
+    if (!validCoordinate(lat, lng)) throw new Error("Harita koordinatları geçersiz.");
+    return {latitude: Number(lat.toFixed(3)), longitude: Number(lng.toFixed(3))};
+  }
+
+  function makePopup(titleText, descriptionText) {
+    const popup = document.createElement("div");
+    const title = document.createElement("strong");
+    title.textContent = titleText;
+    const description = document.createElement("p");
+    description.textContent = descriptionText;
+    popup.append(title, description);
+    return popup;
+  }
+
+  function dispose() { if (map) { map.remove(); map = null; } }
+
+  function render(host, locations, reports = []) {
+    dispose();
+    if (!host || !host.isConnected || !root || !root.L) {
+      throw new Error("Harita bileşeni yüklenemedi.");
+    }
+    const items = publicLocations(locations);
+    const pins = publicReportPins(reports);
+    if (!items.length && !pins.length) throw new Error("Haritada gösterilecek konum yok.");
+    const L = root.L;
+    map = L.map(host, {scrollWheelZoom:false});
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      attribution:"&copy; OpenStreetMap contributors",
+      minZoom:3, maxZoom:18, noWrap:true
+    }).addTo(map);
+    const bounds = [];
+    for (const item of items) {
+      const point = [item.latitude, item.longitude];
+      bounds.push(point);
+      L.circleMarker(point, {radius:9,color:"#174c87",fillColor:"#237ad0",fillOpacity:0.85})
+        .bindPopup(makePopup(item.name,
+          [item.buildingName, item.floorDescription, item.publicDirections,
+           item.openingHours].filter(Boolean).join(" · "))).addTo(map);
+    }
+    for (const pin of pins) {
+      const point = [pin.latitude, pin.longitude];
+      bounds.push(point);
+      const lost = pin.reportType === "Lost";
+      L.circleMarker(point, {
+        radius:8,color:lost?"#a32434":"#145f43",
+        fillColor:lost?"#db4455":"#2bae79", fillOpacity:0.8
+      }).bindPopup(makePopup(
+        (lost?"Kayıp: ":"Bulunan: ")+pin.title,
+        pin.locationText+" · Yaklaşık konum, sahiplik kanıtı değildir."
+      )).addTo(map);
+    }
+    map.fitBounds(bounds, {padding:[35,35],maxZoom:16});
+    setTimeout(() => { if (map) map.invalidateSize(); }, 0);
+  }
+
+  function pick(host, onChoose, initial = null) {
+    dispose();
+    if (!host || !host.isConnected || !root || !root.L || typeof onChoose !== "function") {
+      throw new Error("Konum seçici başlatılamadı.");
+    }
+    const L = root.L;
+    map = L.map(host, {scrollWheelZoom:false});
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      attribution:"&copy; OpenStreetMap contributors", minZoom:3, maxZoom:18, noWrap:true
+    }).addTo(map);
+    const start = initial && validCoordinate(initial.latitude, initial.longitude)
+      ? [initial.latitude, initial.longitude] : [38.0287, 32.5093];
+    map.setView(start, 16);
+    let marker = null;
+    if (initial && validCoordinate(initial.latitude, initial.longitude)) {
+      marker = L.circleMarker(start, {radius:10, color:"#324f83",fillColor:"#5395dc",fillOpacity:0.7}).addTo(map);
+    }
+    map.on("click", event => {
+      const selection = normalizeSelection(event.latlng.lat, event.latlng.lng);
+      const point = [selection.latitude, selection.longitude];
+      if (marker) marker.setLatLng(point);
+      else marker = L.circleMarker(point, {radius:10, color:"#324f83",fillColor:"#5395dc",fillOpacity:0.7}).addTo(map);
+      onChoose(selection);
+    });
+    setTimeout(() => { if (map) map.invalidateSize(); }, 0);
+  }
+
+  return Object.freeze({publicLocations, publicReportPins, normalizeSelection, render, pick, dispose});
+});

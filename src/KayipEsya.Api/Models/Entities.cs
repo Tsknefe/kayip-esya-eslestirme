@@ -29,6 +29,9 @@ public sealed class ItemReport
     public string? Color { get; set; }
     public string? Brand { get; set; }
     public string LocationText { get; set; } = "";
+    // Optional, publicly visible approximate event location (never device geolocation).
+    public double? Latitude { get; set; }
+    public double? Longitude { get; set; }
     public DateTime OccurredAtUtc { get; set; }
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
 }
