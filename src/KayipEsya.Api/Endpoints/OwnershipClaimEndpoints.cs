@@ -69,6 +69,10 @@ public static class OwnershipClaimEndpoints
             RequesterId = userId
         };
         db.OwnershipClaims.Add(claim);
+        // The claim and its private notification are saved atomically.
+        UserNotificationService.Queue(
+            db, found.OwnerId, userId, UserNotificationKind.ClaimReceived,
+            claim.Id, $"claim:{claim.Id:N}:created");
         try
         {
             await db.SaveChangesAsync(ct);
@@ -140,6 +144,10 @@ public static class OwnershipClaimEndpoints
             ? OwnershipClaimStatus.Approved : OwnershipClaimStatus.Rejected;
         claim.ReviewerId = reviewerId;
         claim.ReviewedAtUtc = DateTime.UtcNow;
+        UserNotificationService.Queue(
+            db, claim.RequesterId, reviewerId,
+            UserNotificationKind.ClaimReviewed, claim.Id,
+            $"claim:{claim.Id:N}:reviewed");
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return Results.Ok(OwnershipClaimResponse.From(claim));
@@ -200,6 +208,10 @@ public static class OwnershipClaimEndpoints
         claim.DeliveredAtUtc = DateTime.UtcNow;
         claim.LostReport.Status = ReportStatus.Resolved;
         claim.FoundReport.Status = ReportStatus.Resolved;
+        UserNotificationService.Queue(
+            db, claim.RequesterId, reviewerId,
+            UserNotificationKind.ClaimDelivered, claim.Id,
+            $"claim:{claim.Id:N}:delivered");
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         await events.PublishChangedAsync(claim.LostReportId, ct);
