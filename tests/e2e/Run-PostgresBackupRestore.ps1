@@ -111,13 +111,28 @@ try{
  if($LASTEXITCODE -ne 0){throw ('Scratch container failed: '+($runResult|Out-String))}
  $script:scratchStarted=$true
  Verify 'Isolated restore container created' $true
+ # During postgres:17 initdb the temporary postmaster may look "ready".
+ # Wait until PID 1 is the final postgres process, then require two successful
+ # SQL probes. Expected failed probes must not throw in Windows PowerShell 5.1.
  $ready=$false
+ $stableProbes=0
  for($i=0;$i -lt 100;$i++){
-  & docker exec $script:scratchContainer pg_isready -U 'ketest' -d 'ketest' *> $null
-  if($LASTEXITCODE -eq 0){$ready=$true;break}
-  Start-Sleep -Milliseconds 300
+  $pidOneName=(& docker exec $script:scratchContainer cat /proc/1/comm|Out-String).Trim()
+  if($LASTEXITCODE -eq 0 -and $pidOneName -eq 'postgres'){
+   $savedPreference=$ErrorActionPreference
+   try{
+    $ErrorActionPreference='Continue'
+    $probe=& docker exec $script:scratchContainer psql -X -q -A -t -U 'ketest' -d 'ketest' -c 'SELECT 1;' 2>$null
+    $probeExit=$LASTEXITCODE
+   }finally{$ErrorActionPreference=$savedPreference}
+   if($probeExit -eq 0 -and ($probe|Out-String).Trim() -eq '1'){
+    $stableProbes++
+    if($stableProbes -ge 2){$ready=$true;break}
+   }else{$stableProbes=0}
+  }else{$stableProbes=0}
+  Start-Sleep -Milliseconds 750
  }
- Verify 'Isolated PostgreSQL ready' $ready
+ Verify 'Isolated PostgreSQL stable after final server startup' $ready
  $copyTo=$script:scratchContainer+':/tmp/restore.dump'
  $copyResult=& docker cp $script:backupFinal $copyTo 2>&1
  if($LASTEXITCODE -ne 0){throw ('Copy to scratch container failed: '+($copyResult|Out-String))}
