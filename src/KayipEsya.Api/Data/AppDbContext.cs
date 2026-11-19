@@ -22,6 +22,8 @@ public class AppDbContext : DbContext
 
     public DbSet<PickupLocation> PickupLocations => Set<PickupLocation>();
     public DbSet<PickupLocationStaff> PickupLocationStaff => Set<PickupLocationStaff>();
+    public DbSet<PickupConversation> PickupConversations => Set<PickupConversation>();
+    public DbSet<PickupConversationMessage> PickupConversationMessages => Set<PickupConversationMessage>();
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<AppUser>(e =>
@@ -187,6 +189,38 @@ public class AppDbContext : DbContext
             e.HasOne<AppUser>()
                 .WithMany()
                 .HasForeignKey(x => x.AssignedByUserId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+        // Private requester-to-pickup-point conversations.
+        modelBuilder.Entity<PickupConversation>(e =>
+        {
+            e.ToTable("PickupConversations");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Status).HasConversion<int>().IsRequired();
+            e.Property(x => x.CreatedAtUtc).IsRequired();
+            e.HasIndex(x => new { x.PickupLocationId, x.RequesterId }).IsUnique();
+            e.HasIndex(x => new { x.RequesterId, x.CreatedAtUtc });
+            e.HasIndex(x => new { x.PickupLocationId, x.Status });
+            e.HasOne<PickupLocation>().WithMany()
+                .HasForeignKey(x => x.PickupLocationId)
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<AppUser>().WithMany()
+                .HasForeignKey(x => x.RequesterId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<PickupConversationMessage>(e =>
+        {
+            e.ToTable("PickupConversationMessages");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Body).HasMaxLength(500).IsRequired();
+            e.Property(x => x.CreatedAtUtc).IsRequired();
+            e.HasIndex(x => new { x.PickupConversationId, x.CreatedAtUtc, x.Id });
+            e.HasOne<PickupConversation>().WithMany()
+                .HasForeignKey(x => x.PickupConversationId)
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<AppUser>().WithMany()
+                .HasForeignKey(x => x.SenderId)
                 .OnDelete(DeleteBehavior.Restrict);
         });
         modelBuilder.Entity<OwnershipClaim>(e =>

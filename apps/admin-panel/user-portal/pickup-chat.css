@@ -1,0 +1,21 @@
+/* Step 34.8.7 — limited to the pickup-point chat surface. */
+.pickup-chat-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:18px 0}
+.pickup-chat-area{display:grid;gap:15px;min-height:120px}
+.pickup-chat-area h3{margin:8px 0}
+.pickup-chat-list{display:grid;gap:10px}
+.pickup-chat-record{display:flex;align-items:center;justify-content:space-between;gap:14px;border:1px solid #d9e5ee;border-radius:12px;padding:14px;background:#f8fbff}
+.pickup-chat-record h4{margin:0;font-size:15px}
+.pickup-chat-record p{margin:8px 0 0}
+.pickup-chat-heading{display:flex;gap:9px;align-items:center;flex-wrap:wrap}
+.pickup-chat-heading h3{flex:1;min-width:150px}
+.pickup-chat-thread{display:grid;gap:10px;padding:15px;border:1px solid #d7e4ef;border-radius:12px;background:#f7fafd;max-height:410px;overflow-y:auto}
+.pickup-chat-message{max-width:85%;padding:11px 13px;border-radius:12px;border:1px solid #dce5ec;background:#fff;justify-self:start;min-width:100px}
+.pickup-chat-message.mine{justify-self:end;background:#e2f0ff;border-color:#bfdaef}
+.pickup-chat-message strong{font-size:12px}
+.pickup-chat-message p{margin:8px 0;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.45}
+.pickup-chat-message small{font-size:11px}
+.pickup-chat-compose{display:grid;gap:8px}
+.pickup-chat-compose textarea{min-height:90px}
+.pickup-chat-start{display:grid;gap:10px}
+.pickup-chat-start label{max-width:640px}
+@media(max-width:780px){.pickup-chat-record{flex-direction:column;align-items:flex-start}.pickup-chat-message{max-width:96%}}
