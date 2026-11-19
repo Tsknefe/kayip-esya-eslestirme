@@ -41,9 +41,17 @@ function PgCount([string]$query) {
     if ($result -notmatch '^[0-9]+$') { throw ('Unexpected count result: ' + $result) }
     return [long]$result
 }
-function History {
+function Get-PgMigrationHistory {
+    # "history" is a built-in PowerShell alias for Get-History, which takes
+    # precedence over a function called History and silently returns no rows
+    # when this test is launched as a fresh -File process.
     $raw = Pg 'SELECT "MigrationId" FROM public."__EFMigrationsHistory" ORDER BY "MigrationId";'
-    return @($raw -split '\r?\n' | Where-Object { $_ })
+    $rows = @($raw -split '\r?\n' | Where-Object { $_.Trim().Length -gt 0 })
+    $dbCount = PgCount 'SELECT count(*) FROM public."__EFMigrationsHistory";'
+    if ($rows.Count -ne $dbCount) {
+        throw ('Migration history read mismatch: rows=' + $rows.Count + ', SQL count=' + $dbCount)
+    }
+    return $rows
 }
 function Fingerprint([string]$table) {
     # Report Latitude/Longitude columns are introduced by the new migration.
@@ -203,7 +211,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Backup restore failed in scratch container' }
     Verify 'Backup restored into scratch DB' $true
 
-    $oldHistory = @(History)
+    $oldHistory = @(Get-PgMigrationHistory)
     Write-Host ('Restored backup migration count: ' + $oldHistory.Count) -ForegroundColor Cyan
     foreach ($migrationId in $oldHistory) {
         Write-Host ('  ' + $migrationId) -ForegroundColor Cyan
@@ -236,7 +244,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Pending migration SQL failed on scratch DB' }
     Verify 'Five pending migrations applied to scratch copy' $true
 
-    $newHistory = @(History)
+    $newHistory = @(Get-PgMigrationHistory)
     Verify 'Migration history contains expected nine IDs, in order' (
         $newHistory.Count -eq 9 -and
         (($newHistory -join '|') -ceq (($script:expectedIds | Sort-Object) -join '|'))
@@ -265,7 +273,7 @@ try {
     Write-Host '6) Idempotency: execute exact same pending SQL a second time' -ForegroundColor Cyan
     & docker exec $script:container psql -X -q -v ON_ERROR_STOP=1 -U ketest -d ketest -f /tmp/pending-5.sql | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Idempotency check failed' }
-    Verify 'Still exactly nine migrations after second execution' (@(History).Count -eq 9)
+    Verify 'Still exactly nine migrations after second execution' (@(Get-PgMigrationHistory).Count -eq 9)
     foreach ($table in @('Users','Reports','OwnershipClaims')) {
         Verify ($table + ' unchanged after idempotency check') (
             (Fingerprint $table) -ceq $originalHashes[$table]
