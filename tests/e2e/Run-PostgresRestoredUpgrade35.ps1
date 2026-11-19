@@ -184,6 +184,10 @@ try {
     Verify 'Backup restored into scratch DB' $true
 
     $oldHistory = @(History)
+    Write-Host ('Restored backup migration count: ' + $oldHistory.Count) -ForegroundColor Cyan
+    foreach ($migrationId in $oldHistory) {
+        Write-Host ('  ' + $migrationId) -ForegroundColor Cyan
+    }
     Verify 'Backup contains exactly the expected four original migrations' (
         $oldHistory.Count -eq 4 -and
         (($oldHistory -join '|') -ceq (($script:expectedIds[0..3] | Sort-Object) -join '|'))
