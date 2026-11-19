@@ -45,14 +45,29 @@
     if (response.status===204)return null;
     return response.json();
   }
+  async function refreshNotificationBadge() {
+    if (!state.token || !window.KayipNotifications) return;
+    const tokenAtStart = state.token;
+    try {
+      const payload = await request("/api/v1/notifications/unread-count");
+      if (tokenAtStart !== state.token) return;
+      window.KayipNotifications.setBell(
+        $("notification-bell"), $("notification-count"),
+        window.KayipNotifications.unreadCountOf(payload));
+    } catch {
+      if (!state.token || tokenAtStart !== state.token) return;
+      $("notification-count").hidden = true;
+      $("notification-bell").setAttribute("aria-label", "Bildirimler (sayı alınamadı)");
+    }
+  }
   function formValues(form) {return Object.fromEntries(new FormData(form).entries());}
   function setAuth(register){$("tab-register").classList.toggle("active",register);$("tab-login").classList.toggle("active",!register);$("register-form").hidden=!register;$("login-form").hidden=register;hideMessage();}
-  async function signin(email,password){const res=await request("/api/v1/auth/token",{method:"POST",body:{email,password}});state.token=res.accessToken;try{state.user=await request("/api/v1/auth/me");$("identity").textContent=state.user.displayName;$("logout").hidden=false;$("auth-view").hidden=true;$("workspace").hidden=false;await goto("home");}catch(e){logout();throw e;}}
-  function logout(){if(state.recognition){try{state.recognition.abort();}catch{}state.recognition=null;}if(window.speechSynthesis)window.speechSynthesis.cancel();state.token="";state.user=null;state.reports=[];state.sent=[];state.received=[];$("identity").textContent="Giriş yapılmadı";$("logout").hidden=true;$("workspace").hidden=true;$("auth-view").hidden=false;$("login-form").reset();}
+  async function signin(email,password){const res=await request("/api/v1/auth/token",{method:"POST",body:{email,password}});state.token=res.accessToken;try{state.user=await request("/api/v1/auth/me");$("identity").textContent=state.user.displayName;$("logout").hidden=false;$("notification-bell").hidden=false;$("auth-view").hidden=true;$("workspace").hidden=false;await goto("home");}catch(e){logout();throw e;}}
+  function logout(){if(state.recognition){try{state.recognition.abort();}catch{}state.recognition=null;}if(window.speechSynthesis)window.speechSynthesis.cancel();state.token="";state.user=null;state.reports=[];state.sent=[];state.received=[];$("identity").textContent="Giriş yapılmadı";$("logout").hidden=true;$("notification-bell").hidden=true;$("notification-count").hidden=true;$("notification-count").textContent="0";$("workspace").hidden=true;$("auth-view").hidden=false;$("login-form").reset();}
   const section = title => attach(node("section","panel"),node("h2","",title));
   const empty = text => node("div","empty",text);
   async function updateMine(){state.reports=await request("/api/v1/reports/mine");}
-  async function goto(page){ hideMessage();state.page=page;for(const b of document.querySelectorAll("[data-page]"))b.classList.toggle("active",b.dataset.page===page);const content=$("content");window.KayipCampusMap?.dispose();clear(content);if(page==="home")await home(content);else if(page==="mine")await mine(content);else if(page==="create")await newReport(content);else if(page==="search")await search(content);else if(page==="claims")await claims(content);else if(page==="map")await campusMap(content);else if(page==="pickup-chat")await window.KayipPickupChat.open(content,{request,create,attach,node,button,section,empty,message,dt});else if(page==="privacy")await privacy(content); }
+  async function goto(page){ hideMessage();state.page=page;for(const b of document.querySelectorAll("[data-page]"))b.classList.toggle("active",b.dataset.page===page);const content=$("content");window.KayipCampusMap?.dispose();clear(content);if(page==="home")await home(content);else if(page==="mine")await mine(content);else if(page==="create")await newReport(content);else if(page==="search")await search(content);else if(page==="claims")await claims(content);else if(page==="notifications")await window.KayipNotifications.open(content,{request,create,attach,node,button,section,empty,message,dt,goto,refreshBadge:refreshNotificationBadge});else if(page==="map")await campusMap(content);else if(page==="pickup-chat")await window.KayipPickupChat.open(content,{request,create,attach,node,button,section,empty,message,dt});else if(page==="privacy")await privacy(content);if(state.token) refreshNotificationBadge().catch(()=>{}); }
   async function home(el){const [mine,sent,received]=await Promise.all([request("/api/v1/reports/mine"),request("/api/v1/claims/mine"),request("/api/v1/claims/received")]);state.reports=mine;state.sent=sent;state.received=received;const cards=create("div",{class:"cards"});for(const [title,num,note] of [["İlanlarım",mine.length,"Sana ait kayıtlar"],["Gönderdiğim talepler",sent.length,"Sahiplik başvurularım"],["Gelen talepler",received.length,"Bulduğum eşyalar için"]]){const card=section(title);attach(card,node("strong","big",num),node("p","muted",note));card.classList.add("stat");cards.append(card);}attach(el,cards);const h=section("Nasıl ilerleyebilirim?");attach(h,node("p","muted","Kayıp ilanı oluşturduktan sonra İlanlarım sayfasından metinsel veya hibrit eşleştirme önerilerini görebilirsin. Benzer ilan bulunduğunda sahiplik talebi oluşturabilirsin."),node("p","warning","Eşleşme sonucu mülkiyet kanıtı değildir. Bulan kişi, özel ayırt edici özellikleri bağımsız olarak doğrulamalıdır."));attach(el,h);}
   async function campusMap(el) {
     if (!window.KayipCampusMap) throw new Error("Harita modülü bulunamadı.");
@@ -652,5 +667,6 @@
   $("tab-login").addEventListener("click",()=>setAuth(false));$("tab-register").addEventListener("click",()=>setAuth(true));
   $("login-form").addEventListener("submit",async e=>{e.preventDefault();const f=e.currentTarget;const b=f.querySelector("button[type=submit]");b.disabled=true;try{const v=formValues(f);await signin(v.email,v.password);}catch(err){message(err.message,true);}finally{b.disabled=false;}});
   $("register-form").addEventListener("submit",async e=>{e.preventDefault();const f=e.currentTarget;const b=f.querySelector("button[type=submit]");b.disabled=true;try{const v=formValues(f);if(!confirm("Gerçek PostgreSQL veritabanına yeni bir hesap kaydedilecek. Devam edilsin mi?"))return;await request("/api/v1/auth/register",{method:"POST",body:v});await signin(v.email,v.password);message("Hesap oluşturuldu; giriş başarılı.");}catch(err){message(err.message,true);}finally{b.disabled=false;}});
+  $("notification-bell").addEventListener("click",()=>goto("notifications").catch(e=>message(e.message,true)));
   $("logout").addEventListener("click",()=>{logout();hideMessage()});document.querySelectorAll("[data-page]").forEach(b=>b.addEventListener("click",()=>goto(b.dataset.page).catch(e=>message(e.message,true))));
 })();

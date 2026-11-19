@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="./vendor/leaflet.css">
   <link rel="stylesheet" href="./styles.css">
   <link rel="stylesheet" href="./pickup-chat.css">
+  <link rel="stylesheet" href="./notifications.css">
   <script src="./guard.js" defer></script>
   <script src="./vision-check.js" defer></script>
   <script src="./photo-privacy.js" defer></script>
@@ -21,10 +22,11 @@
   <script src="./vendor/leaflet.js" defer></script>
   <script src="./campus-map.js" defer></script>
   <script src="./pickup-chat.js" defer></script>
+  <script src="./notifications.js" defer></script>
   <script src="./app.js" defer></script>
 </head>
 <body>
-  <header class="topbar"><a class="brand" href="./"><span class="logo">KE</span><span><strong>Kayıp Eşya</strong><small>Kampüs eşya eşleştirme portalı</small></span></a><div class="account"><span id="identity">Giriş yapılmadı</span><button id="logout" class="btn secondary" type="button" hidden>Çıkış</button></div></header>
+  <header class="topbar"><a class="brand" href="./"><span class="logo">KE</span><span><strong>Kayıp Eşya</strong><small>Kampüs eşya eşleştirme portalı</small></span></a><div class="account"><span id="identity">Giriş yapılmadı</span><button id="notification-bell" class="btn secondary notification-bell" type="button" hidden aria-label="Bildirimler"><span class="notification-bell-icon" aria-hidden="true">🔔</span><span id="notification-count" class="notification-bell-count" aria-live="polite" hidden>0</span></button><button id="logout" class="btn secondary" type="button" hidden>Çıkış</button></div></header>
   <main>
     <div id="notice" role="status" aria-live="polite"></div>
     <section id="auth-view" class="auth layout">
@@ -37,7 +39,7 @@
     </section>
     <section id="workspace" class="workspace" hidden>
       <div class="heading"><div><span class="eyebrow">KULLANICI İŞLEMLERİ</span><h1>İlan ve eşleştirme merkezi</h1><p>Gerçek kayıtlarla çalışan kullanıcı arayüzü</p></div><span class="environment">Yerel geliştirme ortamı</span></div>
-      <nav class="nav" aria-label="Bölümler"><button data-page="home" class="active">Genel bakış</button><button data-page="mine">İlanlarım</button><button data-page="create">Yeni ilan</button><button data-page="search">İlan ara</button><button data-page="claims">Sahiplik talepleri</button><button data-page="map">Kampus haritasi</button><button data-page="pickup-chat">Teslim noktasi mesajlari</button><button data-page="privacy">Gizlilik / İzinler</button></nav>
+      <nav class="nav" aria-label="Bölümler"><button data-page="home" class="active">Genel bakış</button><button data-page="mine">İlanlarım</button><button data-page="create">Yeni ilan</button><button data-page="search">İlan ara</button><button data-page="claims">Sahiplik talepleri</button><button data-page="notifications">Bildirimler</button><button data-page="map">Kampus haritasi</button><button data-page="pickup-chat">Teslim noktasi mesajlari</button><button data-page="privacy">Gizlilik / İzinler</button></nav>
       <div id="content" aria-live="polite"></div>
     </section>
   </main>

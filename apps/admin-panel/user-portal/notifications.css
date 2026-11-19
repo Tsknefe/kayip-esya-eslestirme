@@ -1,0 +1,19 @@
+/* Step 35.3.4: accessible, mobile-first private notification feed. */
+.notification-bell{display:inline-flex;align-items:center;gap:7px;max-width:180px}
+.notification-bell .notification-bell-icon{font-size:18px;line-height:1}
+.notification-bell-count{font-size:11px;font-weight:800;min-width:20px;text-align:center;padding:3px 6px;border-radius:999px;color:#fff;background:#a53342}
+.notification-panel{max-width:960px}
+.notification-actions{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px}
+.notification-list{display:grid;gap:12px}
+.notification-item{display:flex;justify-content:space-between;align-items:center;gap:18px;padding:16px;border-radius:12px;background:#f7fafd;border:1px solid #d7e5f1}
+.notification-item.unread{border-left:4px solid #236cac;background:#edf6ff}
+.notification-item.read{opacity:.88}
+.notification-item-details{min-width:0;flex:1}
+.notification-item h3{margin:0 0 7px;color:#163a61;font-size:16px}
+.notification-item p{margin:0 0 8px}
+.notification-state{font-size:12px;color:#4e637e;font-weight:700}
+.notification-item.unread .notification-state{color:#155b96}
+.notification-item-actions{display:flex;gap:8px;flex-wrap:wrap}
+.notification-bell:focus-visible,.notification-item button:focus-visible{outline:3px solid #3279bb;outline-offset:3px}
+@media(max-width:780px){.notification-item{flex-direction:column;align-items:stretch}.notification-item-actions{justify-content:flex-start}.notification-bell{max-width:none}}
+@media(prefers-reduced-motion:reduce){.notification-item{transition:none}}
