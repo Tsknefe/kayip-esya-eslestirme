@@ -12,12 +12,16 @@ public class AppDbContext : DbContext
 
     public DbSet<AppUser> Users => Set<AppUser>();
     public DbSet<AdminAuditLog> AdminAuditLogs => Set<AdminAuditLog>();
+    public DbSet<PickupLocationAuditLog> PickupLocationAuditLogs
+        => Set<PickupLocationAuditLog>();
     public DbSet<ModerationCase> ModerationCases => Set<ModerationCase>();
     public DbSet<ReportVisibilityAudit> ReportVisibilityAudits => Set<ReportVisibilityAudit>();
     public DbSet<ItemReport> Reports => Set<ItemReport>();
     public DbSet<OwnershipClaim> OwnershipClaims
     => Set<OwnershipClaim>();
 
+    public DbSet<PickupLocation> PickupLocations => Set<PickupLocation>();
+    public DbSet<PickupLocationStaff> PickupLocationStaff => Set<PickupLocationStaff>();
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<AppUser>(e =>
@@ -30,6 +34,37 @@ public class AppDbContext : DbContext
             e.Property(x => x.Role).HasConversion<int>().HasDefaultValue(UserRole.User);
         });
 
+        // Audit history keeps identifiers, not cascade-deleted relations.
+        modelBuilder.Entity<PickupLocationAuditLog>(e =>
+        {
+            e.ToTable("PickupLocationAuditLogs");
+            e.HasKey(x => x.Id);
+
+            e.Property(x => x.Action)
+                .HasConversion<int>()
+                .IsRequired();
+
+            e.Property(x => x.OccurredAtUtc)
+                .IsRequired();
+
+            e.HasIndex(x => new
+            {
+                x.PickupLocationId,
+                x.OccurredAtUtc
+            });
+
+            e.HasIndex(x => new
+            {
+                x.ActorId,
+                x.OccurredAtUtc
+            });
+
+            e.HasIndex(x => new
+            {
+                x.TargetUserId,
+                x.OccurredAtUtc
+            });
+        });
         modelBuilder.Entity<AdminAuditLog>(e =>
         {
             e.HasKey(x => x.Id);
@@ -77,6 +112,80 @@ public class AppDbContext : DbContext
                 .OnDelete(DeleteBehavior.Cascade);
         });
 
+        // Only institution-approved points may become public.
+        modelBuilder.Entity<PickupLocation>(e =>
+        {
+            e.ToTable("PickupLocations");
+            e.HasKey(x => x.Id);
+
+            e.Property(x => x.Name)
+                .HasMaxLength(120)
+                .IsRequired();
+
+            e.Property(x => x.BuildingName)
+                .HasMaxLength(120)
+                .IsRequired();
+
+            e.Property(x => x.FloorDescription)
+                .HasMaxLength(80);
+
+            e.Property(x => x.PublicDirections)
+                .HasMaxLength(250);
+
+            e.Property(x => x.OpeningHours)
+                .HasMaxLength(120);
+
+            e.Property(x => x.IsVerified)
+                .HasDefaultValue(false);
+
+            e.Property(x => x.IsActive)
+                .HasDefaultValue(false);
+
+            e.HasIndex(x => new
+            {
+                x.IsActive,
+                x.IsVerified
+            });
+
+            e.HasIndex(x => x.BuildingName);
+        });
+
+        // Staff assignment does not automatically grant a role.
+        modelBuilder.Entity<PickupLocationStaff>(e =>
+        {
+            e.ToTable("PickupLocationStaff");
+            e.HasKey(x => x.Id);
+
+            e.Property(x => x.IsActive)
+                .HasDefaultValue(false);
+
+            e.HasIndex(x => new
+            {
+                x.PickupLocationId,
+                x.UserId
+            }).IsUnique();
+
+            e.HasIndex(x => new
+            {
+                x.UserId,
+                x.IsActive
+            });
+
+            e.HasOne<PickupLocation>()
+                .WithMany()
+                .HasForeignKey(x => x.PickupLocationId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            e.HasOne<AppUser>()
+                .WithMany()
+                .HasForeignKey(x => x.UserId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            e.HasOne<AppUser>()
+                .WithMany()
+                .HasForeignKey(x => x.AssignedByUserId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
         modelBuilder.Entity<OwnershipClaim>(e =>
         {
             e.HasKey(x => x.Id);
