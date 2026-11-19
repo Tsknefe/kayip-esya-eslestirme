@@ -20,6 +20,7 @@ public class AppDbContext : DbContext
     public DbSet<OwnershipClaim> OwnershipClaims
     => Set<OwnershipClaim>();
 
+    public DbSet<ClaimMessage> ClaimMessages => Set<ClaimMessage>();
     public DbSet<PickupLocation> PickupLocations => Set<PickupLocation>();
     public DbSet<PickupLocationStaff> PickupLocationStaff => Set<PickupLocationStaff>();
     public DbSet<PickupConversation> PickupConversations => Set<PickupConversation>();
@@ -223,6 +224,19 @@ public class AppDbContext : DbContext
                 .HasForeignKey(x => x.SenderId)
                 .OnDelete(DeleteBehavior.Restrict);
         });
+        modelBuilder.Entity<ClaimMessage>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Body).HasMaxLength(500).IsRequired();
+            e.HasIndex(x => new { x.OwnershipClaimId, x.CreatedAtUtc });
+            e.HasOne(x => x.OwnershipClaim).WithMany()
+                .HasForeignKey(x => x.OwnershipClaimId)
+                .OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Sender).WithMany()
+                .HasForeignKey(x => x.SenderId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
         modelBuilder.Entity<OwnershipClaim>(e =>
         {
             e.HasKey(x => x.Id);

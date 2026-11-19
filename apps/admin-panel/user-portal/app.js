@@ -491,6 +491,86 @@
       if (host.isConnected) loading.textContent = "Ayrıntılar yüklenemedi: " + error.message;
     }
   }
+  // Step 33.18: claim participants only. Never cache chats in browser storage.
+  // All messages are plain text DOM nodes, never innerHTML.
+  async function claimConversation(item, isReceived) {
+    if (state.page !== "claims") return;
+    const host = $("claim-detail");
+    clear(host);
+    host.hidden = false;
+    attach(host,
+      node("h2", "", "Güvenli başvuru mesajları"),
+      node("p", "muted", "Yalnızca bu sahiplik talebinin iki tarafı görebilir. Telefon, e-posta, kimlik, adres veya ödeme bilgisi paylaşmayın."),
+      node("p", "warning", "Mesajlar sahiplik kanıtı değildir. Fiziksel teslim ve sahiplik onayı ayrı işlemlerdir."));
+    const loading = node("p", "muted", "Mesajlar yükleniyor...");
+    host.append(loading);
+    host.scrollIntoView({block:"nearest",behavior:"smooth"});
+    try {
+      const data = await request(`/api/v1/claims/${encodeURIComponent(item.id)}/messages/`);
+      if (!host.isConnected || state.page !== "claims") return;
+      clear(host);
+      const thread = create("div", {class:"conversation-thread",role:"log"});
+      const ownRole = isReceived ? "finder" : "requester";
+      for (const m of data.messages) {
+        const own = m.senderRole === ownRole;
+        const bubble = create("div", {class:"conversation-message" + (own ? " own" : "")});
+        attach(bubble,
+          node("strong", "", own ? "Ben" : "Karşı taraf"),
+          node("p", "", m.body),
+          node("small", "muted", dt(m.createdAtUtc)));
+        thread.append(bubble);
+      }
+      if (!data.messages.length)
+        thread.append(node("p", "muted", "Bu başvuruda henüz mesaj bulunmuyor."));
+      attach(host, node("h2", "", "Güvenli başvuru mesajları"),
+        node("p", "muted", "Sadece talebin iki tarafı. Kimlik veya iletişim bilgisi paylaşmayın."),
+        thread);
+      if (data.canSend) {
+        const form = create("form", {class:"conversation-form"});
+        const label = node("label", "", "Mesaj (2–500 karakter, tek satır)");
+        const field = create("textarea", {
+          rows:"2",maxlength:"500",required:"required",
+          placeholder:"Örneğin: Kulaklığın ayırt edici özelliğini tarif edebilir misiniz?"
+        });
+        label.append(field);
+        const confirmLabel = create("label", {class:"conversation-confirm"});
+        const confirmInput = create("input", {type:"checkbox",required:"required"});
+        confirmLabel.append(confirmInput, node("span", "",
+          "Mesajı kontrol ettim; kişisel iletişim, kimlik, adres veya ödeme bilgisi paylaşmıyorum."));
+        const send = create("button", {type:"submit",class:"btn primary"}, "Mesaj gönder");
+        const refresh = button("Yenile", () => claimConversation(item, isReceived));
+        form.append(label, confirmLabel, send, refresh);
+        form.addEventListener("submit", async e => {
+          e.preventDefault();
+          if (!confirmInput.checked) return;
+          const body = field.value.trim();
+          if (body.length < 2 || body.length > 500 || /[\r\n]/.test(body)) {
+            message("Mesaj 2-500 karakterlik tek satır olmalı.", true);
+            return;
+          }
+          send.disabled = true;
+          try {
+            await request(`/api/v1/claims/${encodeURIComponent(item.id)}/messages/`, {
+              method:"POST",body:{body,privacyReviewed:true}
+            });
+            await claimConversation(item, isReceived);
+            message("Mesaj gönderildi.");
+          } catch(err) {
+            message(err.message, true);
+          } finally { send.disabled = false; }
+        });
+        host.append(form);
+      } else {
+        host.append(node("p", "warning",
+          "Bu başvuru için mesaj gönderme kapalıdır. Önceki kayıtlar yalnızca yetkili taraflara açıktır."));
+      }
+      host.append(button("Kapat", () => {clear(host);host.hidden = true;}));
+    } catch(err) {
+      if (host.isConnected)
+        loading.textContent = "Mesajlar gösterilemedi. Başvuru yetkisini ve durumunu kontrol edin.";
+    }
+  }
+
   async function deliverClaim(item) {
     if (item.status !== "Approved") throw new Error("Yalnızca onaylanmış başvurular teslim edilebilir.");
     if (!confirm("Bu işlem GERÇEK teslim kaydı oluşturacak, kayıp ve bulunan ilanları ÇÖZÜLDÜ durumuna geçirecek. Eşya fiziksel olarak gerçekten teslim edildi mi?")) return;
@@ -525,6 +605,7 @@
           node("p", "muted", `Kayıp ilan: ${c.lostReportId.slice(0,8)} · Bulunan ilan: ${c.foundReportId.slice(0,8)}`)
         );
         actions.append(button("Detayları gör", () => claimDetail(c, isReceived)));
+        actions.append(button("Güvenli mesajlar", () => claimConversation(c, isReceived)));
         if (!isReceived && c.status === "Pending") actions.append(button("Talebi iptal et", async () => {
           if (!confirm("Bekleyen sahiplik talebini iptal etmek istiyor musun?")) return;
           await request(`/api/v1/claims/${encodeURIComponent(c.id)}/cancel`, {method:"POST"});
@@ -559,7 +640,8 @@
       claimInfoRow("Hesap verileri", "Ad, e-posta ve güvenli parola özeti"),
       claimInfoRow("İlan verileri", "Açıklama, kategori, konum metni, tarih"),
       claimInfoRow("Fotoğraflar", "Kullanıcı tarafından açıkça yüklenen dosyalar"),
-      claimInfoRow("Mesajlaşma / ses / harita", "Henüz canlı olmayan, ayrı izinleri planlanan özellikler"),
+      claimInfoRow("Başvuru mesajları", "Başvurunun iki tarafına açık kısa, kalıcı metin yazışmaları; fotoğraf ve iletişim bilgisi paylaşımı yok"),
+      claimInfoRow("Ses / harita", "Özelliklere göre ayrı izin ve erişilebilirlik değerlendirmesi gerekir"),
       claimInfoRow("İsteğe bağlı AI", "Yerel fotoğraf tanıma; açıkça talep edildiğinde ve etkinleştirildiğinde")
     );
     const link=create("a", {href:"./gizlilik-taslagi.html",target:"_blank",rel:"noopener noreferrer",class:"btn secondary"},"Aydınlatma taslağını aç");
