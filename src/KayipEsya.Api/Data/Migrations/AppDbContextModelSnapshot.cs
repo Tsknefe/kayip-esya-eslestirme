@@ -251,6 +251,68 @@ namespace KayipEsya.Api.Data.Migrations
                     b.ToTable("OwnershipClaims");
                 });
 
+            modelBuilder.Entity("KayipEsya.Api.Models.PickupConversation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("ClosedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("PickupLocationId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("RequesterId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PickupLocationId", "RequesterId")
+                        .IsUnique();
+
+                    b.HasIndex("PickupLocationId", "Status");
+
+                    b.HasIndex("RequesterId", "CreatedAtUtc");
+
+                    b.ToTable("PickupConversations", (string)null);
+                });
+
+            modelBuilder.Entity("KayipEsya.Api.Models.PickupConversationMessage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("PickupConversationId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("SenderId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SenderId");
+
+                    b.HasIndex("PickupConversationId", "CreatedAtUtc", "Id");
+
+                    b.ToTable("PickupConversationMessages", (string)null);
+                });
+
             modelBuilder.Entity("KayipEsya.Api.Models.PickupLocation", b =>
                 {
                     b.Property<Guid>("Id")
@@ -455,6 +517,36 @@ namespace KayipEsya.Api.Data.Migrations
                     b.Navigation("Requester");
 
                     b.Navigation("Reviewer");
+                });
+
+            modelBuilder.Entity("KayipEsya.Api.Models.PickupConversation", b =>
+                {
+                    b.HasOne("KayipEsya.Api.Models.PickupLocation", null)
+                        .WithMany()
+                        .HasForeignKey("PickupLocationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("KayipEsya.Api.Models.AppUser", null)
+                        .WithMany()
+                        .HasForeignKey("RequesterId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("KayipEsya.Api.Models.PickupConversationMessage", b =>
+                {
+                    b.HasOne("KayipEsya.Api.Models.PickupConversation", null)
+                        .WithMany()
+                        .HasForeignKey("PickupConversationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("KayipEsya.Api.Models.AppUser", null)
+                        .WithMany()
+                        .HasForeignKey("SenderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("KayipEsya.Api.Models.PickupLocationStaff", b =>

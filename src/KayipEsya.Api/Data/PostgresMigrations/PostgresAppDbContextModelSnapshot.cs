@@ -256,6 +256,68 @@ namespace KayipEsya.Api.Data.PostgresMigrations
                     b.ToTable("OwnershipClaims");
                 });
 
+            modelBuilder.Entity("KayipEsya.Api.Models.PickupConversation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("ClosedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("PickupLocationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("RequesterId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PickupLocationId", "RequesterId")
+                        .IsUnique();
+
+                    b.HasIndex("PickupLocationId", "Status");
+
+                    b.HasIndex("RequesterId", "CreatedAtUtc");
+
+                    b.ToTable("PickupConversations", (string)null);
+                });
+
+            modelBuilder.Entity("KayipEsya.Api.Models.PickupConversationMessage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("PickupConversationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("SenderId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SenderId");
+
+                    b.HasIndex("PickupConversationId", "CreatedAtUtc", "Id");
+
+                    b.ToTable("PickupConversationMessages", (string)null);
+                });
+
             modelBuilder.Entity("KayipEsya.Api.Models.PickupLocation", b =>
                 {
                     b.Property<Guid>("Id")
@@ -460,6 +522,36 @@ namespace KayipEsya.Api.Data.PostgresMigrations
                     b.Navigation("Requester");
 
                     b.Navigation("Reviewer");
+                });
+
+            modelBuilder.Entity("KayipEsya.Api.Models.PickupConversation", b =>
+                {
+                    b.HasOne("KayipEsya.Api.Models.PickupLocation", null)
+                        .WithMany()
+                        .HasForeignKey("PickupLocationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("KayipEsya.Api.Models.AppUser", null)
+                        .WithMany()
+                        .HasForeignKey("RequesterId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("KayipEsya.Api.Models.PickupConversationMessage", b =>
+                {
+                    b.HasOne("KayipEsya.Api.Models.PickupConversation", null)
+                        .WithMany()
+                        .HasForeignKey("PickupConversationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("KayipEsya.Api.Models.AppUser", null)
+                        .WithMany()
+                        .HasForeignKey("SenderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("KayipEsya.Api.Models.PickupLocationStaff", b =>
