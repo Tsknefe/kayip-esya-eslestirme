@@ -167,13 +167,22 @@ try {
     if ($LASTEXITCODE -ne 0) { throw ('Scratch container startup failed: ' + ($created | Out-String)) }
     $script:started = $true
     Verify 'Isolated scratch container started' $true
+    # First-run postgres entrypoint briefly starts an initialization-only server,
+    # shuts it down, then launches the final server. A single pg_isready can
+    # report the temporary server and pg_restore then fails with socket missing.
+    # Require four successive successful SQL probes, separated by 750 ms.
     $ready = $false
+    $stableProbes = 0
     for ($i=0; $i -lt 100; $i++) {
-        & docker exec $script:container pg_isready -U ketest -d ketest *> $null
-        if ($LASTEXITCODE -eq 0) { $ready = $true; break }
-        Start-Sleep -Milliseconds 300
+        $probe = & docker exec $script:container psql -X -q -A -t -U ketest -d ketest -c 'SELECT 1;' 2>$null
+        if ($LASTEXITCODE -eq 0 -and ($probe | Out-String).Trim() -eq '1') {
+            $stableProbes++
+            if ($stableProbes -ge 4) { $ready = $true; break }
+        }
+        else { $stableProbes = 0 }
+        Start-Sleep -Milliseconds 750
     }
-    Verify 'Scratch PostgreSQL ready' $ready
+    Verify 'Scratch PostgreSQL stable after initialization' $ready
 
     Write-Host '4) Restore ORIGINAL BACKUP into scratch DB only' -ForegroundColor Cyan
     $copyTarget = $script:container + ':/tmp/backup.dump'
