@@ -21,6 +21,7 @@ public class AppDbContext : DbContext
     => Set<OwnershipClaim>();
 
     public DbSet<ClaimMessage> ClaimMessages => Set<ClaimMessage>();
+    public DbSet<UserNotification> UserNotifications => Set<UserNotification>();
     public DbSet<PickupLocation> PickupLocations => Set<PickupLocation>();
     public DbSet<PickupLocationStaff> PickupLocationStaff => Set<PickupLocationStaff>();
     public DbSet<PickupConversation> PickupConversations => Set<PickupConversation>();
@@ -235,6 +236,22 @@ public class AppDbContext : DbContext
             e.HasOne(x => x.Sender).WithMany()
                 .HasForeignKey(x => x.SenderId)
                 .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        // Recipient-scoped, content-free in-app notifications.
+        modelBuilder.Entity<UserNotification>(e =>
+        {
+            e.ToTable("UserNotifications");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Kind).HasConversion<int>().IsRequired();
+            e.Property(x => x.EventKey).HasMaxLength(100).IsRequired();
+            e.Property(x => x.CreatedAtUtc).IsRequired();
+            e.HasIndex(x => new { x.RecipientId, x.EventKey }).IsUnique();
+            e.HasIndex(x => new { x.RecipientId, x.CreatedAtUtc, x.Id });
+            e.HasIndex(x => new { x.RecipientId, x.ReadAtUtc });
+            e.HasOne<AppUser>().WithMany()
+                .HasForeignKey(x => x.RecipientId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<OwnershipClaim>(e =>

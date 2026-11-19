@@ -151,6 +151,12 @@ public static class ClaimMessageEndpoints
             CreatedAtUtc = DateTime.UtcNow
         };
         db.ClaimMessages.Add(message);
+        Guid recipientId = lockedClaim.RequesterId == userId
+            ? lockedClaim.FoundReport.OwnerId
+            : lockedClaim.RequesterId;
+        UserNotificationService.Queue(
+            db, recipientId, userId, UserNotificationKind.ClaimMessageReceived,
+            id, $"claim-message:{message.Id:N}");
         await db.SaveChangesAsync(ct);
         await quotaTx.CommitAsync(ct);
         return Results.Created(

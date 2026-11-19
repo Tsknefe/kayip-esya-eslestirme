@@ -210,6 +210,17 @@ builder.Services.AddRateLimiter(options =>
                 QueueLimit = 0,
                 AutoReplenishment = true
             }));
+    options.AddPolicy("notification-center", context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: context.User.FindFirst("sub")?.Value ??
+                context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 60,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            }));
     options.AddPolicy("moderation", context =>
         RateLimitPartition.GetFixedWindowLimiter(
             partitionKey: context.User.FindFirst("sub")?.Value ??
@@ -312,6 +323,7 @@ app.MapAuthEndpoints();
 app.MapReportEndpoints();
 app.MapOwnershipClaimEndpoints();
 app.MapClaimMessageEndpoints();
+app.MapUserNotificationEndpoints();
 app.MapSearchEndpoints();
 app.MapPhotoEndpoints();
 app.MapAssistantEndpoints();
