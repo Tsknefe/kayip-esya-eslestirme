@@ -302,6 +302,11 @@ namespace KayipEsya.Api.Data.PostgresMigrations
 
                     b.HasIndex("FoundReportId");
 
+                    b.HasIndex(new[] { "FoundReportId" }, "UX_OwnershipClaims_FoundReportId_Winning")
+                        .IsUnique()
+                        .HasDatabaseName("UX_OwnershipClaims_FoundReportId_Winning")
+                        .HasFilter("\"Status\" IN (1, 4)");
+
                     b.HasIndex("ReviewerId");
 
                     b.HasIndex("LostReportId", "FoundReportId")
