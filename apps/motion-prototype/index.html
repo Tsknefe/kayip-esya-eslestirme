@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'">
+<title>Kayıp Eşya · Kampüs Portalı</title>
+<link rel="stylesheet" href="motion.css">
+<script type="module" src="motion.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">İçeriğe geç</a>
+<header class="mast">
+  <a class="brand" href="./" aria-label="Kayıp Eşya ana sayfa"><span class="brand-icon" aria-hidden="true"><svg viewBox="0 0 28 28" fill="none"><path d="m5 9 9-5 9 5v10l-9 5-9-5V9Zm0 0 9 5 9-5m-9 5v10" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg></span><span>Kayıp Eşya</span></a>
+  <nav aria-label="Prototip sahneleri">
+    <button data-go="entry" aria-current="page">Giriş</button>
+    <button data-go="portal">Portal</button>
+    <button data-go="match">Eşleştirme</button>
+  </nav>
+  <span class="mast-note"><i></i> Hareket prototipi</span>
+</header>
+<main id="main">
+  <section id="entry" class="scene">
+    <div class="entry-copy">
+      <p class="eyebrow"><span></span> KAMPÜS KAYIP EŞYA PORTALI</p>
+      <h1 tabindex="-1"><span class="reveal"><span>Kampüste</span></span><span class="reveal"><span>izini <em>bul.</em></span></span></h1>
+      <p class="intro">Kayıp ve bulunan eşyaların yolları burada kesişir.</p>
+      <form id="login" class="login">
+        <div class="fields">
+          <label>E-posta<input name="email" type="email" autocomplete="username" placeholder="ornek@kampus.edu.tr" required></label>
+          <label>Parola<input name="password" type="password" autocomplete="current-password" placeholder="Parolanız" required></label>
+        </div>
+        <div class="actions"><button class="primary">Giriş yap <span aria-hidden="true">→</span></button><button type="button" data-go="portal" class="text-button">Örnek akışı aç <span aria-hidden="true">→</span></button></div>
+        <p id="login-status" class="status" role="status"></p>
+      </form>
+    </div>
+    <figure class="campus" aria-label="Çizgisel kampüs illüstrasyonu">
+      <div class="campus-grid"></div>
+      <div class="print-top"><span>YERLEŞKE ÇİZİMİ</span><span aria-hidden="true">↑ N</span></div>
+      <svg class="campus-art" viewBox="0 0 680 530" fill="none" aria-hidden="true">
+        <defs><pattern id="hatch" width="9" height="9" patternUnits="userSpaceOnUse"><path d="M0 9 9 0" stroke="#71968c" stroke-opacity=".28"/></pattern><pattern id="windows" width="22" height="31" patternUnits="userSpaceOnUse"><path d="M6 8h10v15H6zM11 8v15" stroke="#164f43" stroke-opacity=".6"/></pattern></defs>
+        <g class="campus-plane">
+          <ellipse cx="349" cy="390" rx="276" ry="101" stroke="#8caa9f" stroke-dasharray="3 7"/>
+          <path d="M66 353 315 246l310 97-239 130Z" fill="#c5dbd1" fill-opacity=".6" stroke="#528677"/>
+          <path d="M66 353v9l320 121 239-130v-10M386 473v10M103 363l226-98m-190 111 225-99m-183 113 224-100m-184 117 228-103m-182 120 220-104m-167 123 222-109" stroke="#7a9c90" stroke-opacity=".6"/>
+          <path d="m129 354 159-66 214 66-146 76Z" fill="#d9e8df"/>
+          <path d="M143 328v-84l143-50 119 31v78l-140 60z" fill="#d8e9df" stroke="#225a4c" stroke-width="1.5"/>
+          <path d="M143 244v84l122 35v-81z" fill="url(#windows)" stroke="#225a4c"/>
+          <path d="M265 282v81l140-60v-78z" fill="url(#hatch)" stroke="#225a4c"/>
+          <path d="m138 242 147-56 126 38-146 62zM161 244l122-47 105 29-123 51z" fill="#b5d4c7" stroke="#225a4c" stroke-width="1.5"/>
+          <path d="M393 321v-77l99-40 91 34v71l-98 49z" fill="#dfebe2" stroke="#225a4c" stroke-width="1.5"/>
+          <path d="M393 244v77l92 37v-75z" fill="url(#windows)" stroke="#225a4c"/>
+          <path d="M485 283v75l98-49v-71z" fill="url(#hatch)" stroke="#225a4c"/>
+          <path d="m388 242 103-45 100 39-107 50z" fill="#a8cbbd" stroke="#225a4c" stroke-width="1.5"/>
+          <path d="M296 308V151l48-18 48 16v154l-48 24z" fill="#dfebe3" stroke="#225a4c" stroke-width="1.5"/>
+          <path d="M344 167v160l48-24V149z" fill="url(#hatch)" stroke="#225a4c"/>
+          <path d="m291 151 53-83 53 81-52 23z" fill="#85b09d" stroke="#225a4c" stroke-width="2"/>
+          <path d="M344 68V48m0 123V68" stroke="#225a4c"/>
+          <ellipse cx="319" cy="191" rx="13" ry="16" fill="#eff3e6" stroke="#225a4c" stroke-width="1.5"/>
+          <path d="M319 182v10l6 4m-13 92v-56l14 5v57m-128 61-18 38m66-20-18 39m274-56 53 18" stroke="#225a4c" stroke-width="1.5"/>
+          <g stroke="#528677"><path d="M115 328v28m-19-29c-1-8 7-12 9-21s8-15 13-11 7 14 11 22-3 14-14 14-19 0-19-4Z"/><path d="M602 309v27m-17-27c0-11 8-15 10-24s8-11 12-6 6 12 11 23-7 14-16 14-17-2-17-7Z"/><path d="M440 383v27m-17-28c0-11 8-15 10-24s8-11 12-6 6 12 11 23-7 14-16 14-17-2-17-7Z"/></g>
+        </g>
+        <g class="campus-pins">
+          <path class="campus-route" d="M146 376c45 0 68 46 125 46s87-45 144-45 85 23 120-14" stroke="#f34d35" stroke-width="2.6" stroke-linecap="round" pathLength="1"/>
+          <circle cx="146" cy="376" r="8" fill="#f34d35"/><circle cx="146" cy="376" r="3" fill="#f9f5e9"/>
+          <circle cx="535" cy="363" r="13" stroke="#f34d35"/><circle cx="535" cy="363" r="6" fill="#f34d35"/>
+          <path d="M146 363v-55H90m445 41v-51h54" stroke="#f34d35" stroke-dasharray="3 4"/>
+        </g>
+      </svg>
+      <figcaption><span><i></i> Kayıp</span><span><i></i> Bulunan</span></figcaption>
+    </figure>
+  </section>
+
+  <section id="portal" class="scene portal" hidden>
+    <div class="scene-head"><div><p class="eyebrow"><span></span> KAMPÜS PORTALI</p><h1 tabindex="-1">İlanlarım<span class="punct">.</span></h1></div>
+    <label class="sort">Sırala<select id="sort"><option value="new">En yeni</option><option value="type">İlan türü</option><option value="title">Başlık</option></select></label></div>
+    <p class="status" id="portal-status" role="status"></p>
+    <div class="ledger" id="ledger" aria-busy="false"></div>
+    <div id="detail" class="detail" hidden></div>
+  </section>
+
+  <section id="match" class="scene match" hidden>
+    <div class="scene-head"><div><p class="eyebrow"><span></span> EŞLEŞTİRME</p><h1 tabindex="-1">İki iz, bir eşya<span class="punct">.</span></h1></div><button class="text-button" data-go="portal">← İlanlara dön</button></div>
+    <p id="match-status" class="status" role="status"></p>
+    <div id="match-body" aria-busy="false"></div>
+  </section>
+</main>
+<footer><span>Kayıp Eşya</span><button id="logout" class="text-button" hidden>Oturumu kapat</button></footer>
+</body>
+</html>
