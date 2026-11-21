@@ -141,10 +141,21 @@ try{
  # credentials would be exposed in user-visible console logs.
  $envJson=(& docker inspect --format '{{json .Config.Env}}' $script:container | Out-String).Trim()
  if($LASTEXITCODE -ne 0){throw 'Cannot inspect temporary container environment'}
- $dockerEnv=@(ConvertFrom-Json -InputObject $envJson)
- Assert-Ok 'Docker received POSTGRES_PASSWORD for scratch DB (secret not logged)' (
-  $dockerEnv -ccontains ('POSTGRES_PASSWORD=' + $password)
+ # Windows PowerShell 5.1's ConvertFrom-Json sometimes returns a nested array
+ # for a JSON array. -ccontains then checks the wrapper object, not strings.
+ # Search the original Docker JSON for three exact, quoted env entries instead.
+ # Do not print the JSON: it contains a plaintext scratch password.
+ $expectedDockerEntries=@(
+  '"POSTGRES_USER=ketest"'
+  '"POSTGRES_DB=ketest"'
+  ('"POSTGRES_PASSWORD=' + $password + '"')
  )
+ $envMatches=@($expectedDockerEntries | Where-Object { $envJson.Contains($_) })
+ Assert-Ok 'Docker received all three scratch PostgreSQL settings (secret not logged)' (
+  $envMatches.Count -eq 3
+ )
+ $expectedDockerEntries=$null
+ $envJson=$null
  $portText=(& docker port $script:container '5432/tcp'|Out-String).Trim()
  Assert-Ok 'PostgreSQL port mapped only to expected loopback port' (
   $LASTEXITCODE -eq 0 -and
