@@ -698,8 +698,13 @@ try {
     Expect-Status 'Finder sees received claims' $received 200
     Check 'Received claim appears' (@(@($received.Data) | Where-Object { $_.id -eq $claimId }).Count -ge 1)
 
-    $premature = Send-Api 'POST' ("/api/v1/claims/$claimId/deliver") $null $b
+    $premature = Send-Api 'POST' ("/api/v1/claims/$claimId/deliver") @{
+        code = ('A' * 43); physicalHandoverConfirmed = $true
+    } $b
     Expect-Status 'Delivery before approval is blocked' $premature 409
+    $handoverUrl = "/api/v1/claims/$claimId/handover-code"
+    $pendingCode = Send-Api 'POST' $handoverUrl $null $a
+    Expect-Status 'Pending claim cannot issue handover code' $pendingCode 409
 
     $wrongReviewer = Send-Api 'POST' ("/api/v1/claims/$claimId/review") @{
         decision = 'Approve'; ownershipVerified = $true
@@ -736,8 +741,45 @@ try {
     $cancelAfterApprove = Send-Api 'POST' ("/api/v1/claims/$claimId/cancel") $null $a
     Expect-Status 'Cannot cancel approved claim' $cancelAfterApprove 409
 
-    $delivered = Send-Api 'POST' ("/api/v1/claims/$claimId/deliver") $null $b
-    Expect-Status 'Deliver approved item' $delivered 200
+    # Step 35.4: code issuance is private, and delivery cannot bypass it.
+    $deliverUrl = "/api/v1/claims/$claimId/deliver"
+    $noCodeDelivery = Send-Api 'POST' $deliverUrl @{} $b
+    Expect-Status 'Approved claim cannot bypass code requirement' $noCodeDelivery 400
+    $anonymousCode = Send-Api 'POST' $handoverUrl
+    Expect-Status 'Anonymous code issuance denied' $anonymousCode 401
+    $finderCode = Send-Api 'POST' $handoverUrl $null $b
+    Expect-Status 'Finder cannot issue claimant code' $finderCode 404
+    $outsiderCode = Send-Api 'POST' $handoverUrl $null $c
+    Expect-Status 'Outsider cannot issue claimant code' $outsiderCode 404
+
+    $issued = Send-Api 'POST' $handoverUrl $null $a
+    Expect-Status 'Approved claimant receives handover code' $issued 200
+    $code1 = [string]$issued.Data.code
+    Check 'Opaque code shape and expiry present' (
+        $code1 -cmatch '^[A-Za-z0-9_-]{43}$' -and $null -ne $issued.Data.expiresAtUtc
+    )
+    $tooSoon = Send-Api 'POST' $handoverUrl $null $a
+    Expect-Status 'Immediate code rotation is rate limited' $tooSoon 429
+    Start-Sleep -Seconds 6
+    $rotated = Send-Api 'POST' $handoverUrl $null $a
+    Expect-Status 'Claimant can rotate code after cooldown' $rotated 200
+    $code2 = [string]$rotated.Data.code
+    Check 'Rotated code differs' ($code2 -cmatch '^[A-Za-z0-9_-]{43}$' -and $code2 -cne $code1)
+
+    $redeemBody = @{code = $code2; physicalHandoverConfirmed = $true}
+    $stale = Send-Api 'POST' $deliverUrl @{code=$code1; physicalHandoverConfirmed=$true} $b
+    Expect-Status 'Rotated out code cannot be used' $stale 409
+    $outsiderDelivery = Send-Api 'POST' $deliverUrl $redeemBody $c
+    Expect-Status 'Unrelated user cannot redeem correct code' $outsiderDelivery 404
+    $selfDelivery = Send-Api 'POST' $deliverUrl $redeemBody $a
+    Expect-Status 'Claimant cannot deliver to self' $selfDelivery 404
+    $unconfirmed = Send-Api 'POST' $deliverUrl @{code=$code2; physicalHandoverConfirmed=$false} $b
+    Expect-Status 'Physical handover confirmation required' $unconfirmed 400
+    $badCode = Send-Api 'POST' $deliverUrl @{code=('A' * 43); physicalHandoverConfirmed=$true} $b
+    Expect-Status 'Incorrect well-formed code rejected' $badCode 409
+    $delivered = Send-Api 'POST' $deliverUrl $redeemBody $b
+    Expect-Status 'Deliver approved item with correct code' $delivered 200
+    # Never print the plaintext code or put it in a URL.
     Check 'Claim becomes Delivered' ($delivered.Data.status -eq 'Delivered')
     $deliveredNotices = Send-Api 'GET' '/api/v1/notifications/' $null $a
     Expect-Status 'Requester reads delivery notification feed' $deliveredNotices 200
@@ -767,8 +809,15 @@ try {
     Check 'Lost report becomes Resolved' ($lostAfter.Data.status -eq 'Resolved')
     Check 'Found report becomes Resolved' ($foundAfter.Data.status -eq 'Resolved')
 
-    $deliverTwice = Send-Api 'POST' ("/api/v1/claims/$claimId/deliver") $null $b
-    Expect-Status 'Double delivery is blocked' $deliverTwice 409
+    $deliverTwice = Send-Api 'POST' $deliverUrl $redeemBody $b
+    Expect-Status 'Double delivery and code replay are blocked' $deliverTwice 409
+    $afterDeliveryCode = Send-Api 'POST' $handoverUrl $null $a
+    Expect-Status 'Delivered claim cannot issue a new code' $afterDeliveryCode 409
+    $code1 = $null
+    $code2 = $null
+    $redeemBody = $null
+    $issued = $null
+    $rotated = $null
 
     $claimAfterResolution = Send-Api 'POST' '/api/v1/claims/' $claimPayload $a
     Expect-Status 'Claim on resolved report is blocked' $claimAfterResolution 400
