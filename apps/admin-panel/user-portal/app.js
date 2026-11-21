@@ -63,7 +63,7 @@
   function formValues(form) {return Object.fromEntries(new FormData(form).entries());}
   function setAuth(register){$("tab-register").classList.toggle("active",register);$("tab-login").classList.toggle("active",!register);$("register-form").hidden=!register;$("login-form").hidden=register;hideMessage();}
   async function signin(email,password){const res=await request("/api/v1/auth/token",{method:"POST",body:{email,password}});state.token=res.accessToken;try{state.user=await request("/api/v1/auth/me");$("identity").textContent=state.user.displayName;$("logout").hidden=false;$("notification-bell").hidden=false;$("auth-view").hidden=true;$("workspace").hidden=false;await goto("home");}catch(e){logout();throw e;}}
-  function logout(){if(state.recognition){try{state.recognition.abort();}catch{}state.recognition=null;}if(window.speechSynthesis)window.speechSynthesis.cancel();state.token="";state.user=null;state.reports=[];state.sent=[];state.received=[];$("identity").textContent="Giriş yapılmadı";$("logout").hidden=true;$("notification-bell").hidden=true;$("notification-count").hidden=true;$("notification-count").textContent="0";$("workspace").hidden=true;$("auth-view").hidden=false;$("login-form").reset();}
+  function logout(){clear($("content"));state.page="home";if(state.recognition){try{state.recognition.abort();}catch{}state.recognition=null;}if(window.speechSynthesis)window.speechSynthesis.cancel();state.token="";state.user=null;state.reports=[];state.sent=[];state.received=[];$("identity").textContent="Giriş yapılmadı";$("logout").hidden=true;$("notification-bell").hidden=true;$("notification-count").hidden=true;$("notification-count").textContent="0";$("workspace").hidden=true;$("auth-view").hidden=false;$("login-form").reset();}
   const section = title => attach(node("section","panel"),node("h2","",title));
   const empty = text => node("div","empty",text);
   async function updateMine(){state.reports=await request("/api/v1/reports/mine");}
@@ -586,14 +586,13 @@
     }
   }
 
-  async function deliverClaim(item) {
-    if (item.status !== "Approved") throw new Error("Yalnızca onaylanmış başvurular teslim edilebilir.");
-    if (!confirm("Bu işlem GERÇEK teslim kaydı oluşturacak, kayıp ve bulunan ilanları ÇÖZÜLDÜ durumuna geçirecek. Eşya fiziksel olarak gerçekten teslim edildi mi?")) return;
-    const word = prompt("Fiziksel teslimi onaylıyorsan TESLIM yaz. Deneme için gerçek teslim gerçekleşmediyse iptal et:", "");
-    if (word !== "TESLIM") {message("Teslim kaydedilmedi. Fiziksel teslim onayı gerekli."); return;}
-    await request(`/api/v1/claims/${encodeURIComponent(item.id)}/deliver`, {method:"POST"});
-    await goto("claims");
-    message("Teslim kaydedildi. Başvuru teslim edildi, ilgili ilanlar çözüldü durumuna geçti.");
+  function openHandover(item, receive) {
+    if (!window.KayipHandover) throw new Error("Güvenli teslim arayüzü yüklenmedi.");
+    const host = $("claim-detail");
+    const ui = {request,create,attach,node,button,message,goto,dt,
+      isActive: () => Boolean(state.token) && state.page === "claims"};
+    if (receive) window.KayipHandover.openRedeem(host, item, ui);
+    else window.KayipHandover.openIssue(host, item, ui);
   }
   async function claims(el) {
     const [sent, received] = await Promise.all([
@@ -638,8 +637,12 @@
             await goto("claims"); message("Talep onaylandı. Teslim işlemi ayrı bir aşamadır.");
           },"primary"));
         }
-        if (isReceived && c.status === "Approved") {
-          actions.append(button("Teslimi tamamla", () => deliverClaim(c), "primary"));
+        if (c.status === "Approved") {
+          if (isReceived) {
+            actions.append(button("QR / kod ile teslimi doğrula", () => openHandover(c, true), "primary"));
+          } else {
+            actions.append(button("Teslim kodu / QR oluştur", () => openHandover(c, false), "primary"));
+          }
         }
         attach(row,info,actions);list.append(row);
       }

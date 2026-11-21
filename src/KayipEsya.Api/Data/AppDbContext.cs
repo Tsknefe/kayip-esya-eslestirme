@@ -21,6 +21,7 @@ public class AppDbContext : DbContext
     => Set<OwnershipClaim>();
 
     public DbSet<ClaimMessage> ClaimMessages => Set<ClaimMessage>();
+    public DbSet<ClaimHandoverToken> ClaimHandoverTokens => Set<ClaimHandoverToken>();
     public DbSet<UserNotification> UserNotifications => Set<UserNotification>();
     public DbSet<PickupLocation> PickupLocations => Set<PickupLocation>();
     public DbSet<PickupLocationStaff> PickupLocationStaff => Set<PickupLocationStaff>();
@@ -251,6 +252,18 @@ public class AppDbContext : DbContext
             e.HasIndex(x => new { x.RecipientId, x.ReadAtUtc });
             e.HasOne<AppUser>().WithMany()
                 .HasForeignKey(x => x.RecipientId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<ClaimHandoverToken>(e =>
+        {
+            e.ToTable("ClaimHandoverTokens");
+            e.HasKey(x => x.OwnershipClaimId);
+            e.Property(x => x.CodeSha256).HasMaxLength(64).IsRequired();
+            e.Property(x => x.IssuedAtUtc).IsRequired();
+            e.Property(x => x.ExpiresAtUtc).IsRequired();
+            e.HasOne<OwnershipClaim>().WithOne()
+                .HasForeignKey<ClaimHandoverToken>(x => x.OwnershipClaimId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
 

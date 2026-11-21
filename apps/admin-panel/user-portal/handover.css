@@ -1,0 +1,24 @@
+/* 35.4.6: private claimant code + local QR; no external image or font loads. */
+.handover-view{display:grid;gap:16px;max-width:800px}
+.handover-view p{line-height:1.6;margin:4px 0}
+.handover-code-output{display:grid;justify-items:start;gap:12px}
+.handover-code-text{font-size:14px;font-weight:700;line-height:1.6;letter-spacing:.03em;
+  display:block;overflow-wrap:anywhere;word-break:break-all;background:#f0f5fb;
+  border:1px solid #b9cde1;border-radius:10px;padding:15px;max-width:100%;
+  user-select:text;color:#122b49}
+.handover-qr{display:block;max-width:100%;height:auto;aspect-ratio:1 / 1;
+  background:#fff;border:12px solid #fff;border-radius:12px;
+  box-shadow:0 0 0 1px #c9d8e9;shape-rendering:crispEdges}
+.handover-expiry{font-weight:800;color:#22456c}
+.handover-form{display:grid;gap:12px;max-width:650px}
+.handover-form input[type="text"]{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;
+  font-size:16px;letter-spacing:.035em;word-break:break-all}
+.handover-confirm{display:flex!important;align-items:flex-start;gap:12px;font-weight:600!important;line-height:1.5}
+.handover-confirm input[type="checkbox"]{width:20px;height:20px;margin:2px 0;flex:0 0 auto}
+.handover-confirm span{flex:1}
+.handover-form button{justify-self:start}
+@media(max-width:780px){
+  .handover-code-text{font-size:12px}
+  .handover-qr{width:230px;height:230px}
+  .handover-form button{width:100%}
+}

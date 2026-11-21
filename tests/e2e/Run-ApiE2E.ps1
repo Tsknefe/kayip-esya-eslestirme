@@ -698,8 +698,13 @@ try {
     Expect-Status 'Finder sees received claims' $received 200
     Check 'Received claim appears' (@(@($received.Data) | Where-Object { $_.id -eq $claimId }).Count -ge 1)
 
-    $premature = Send-Api 'POST' ("/api/v1/claims/$claimId/deliver") $null $b
+    $premature = Send-Api 'POST' ("/api/v1/claims/$claimId/deliver") @{
+        code = ('A' * 43); physicalHandoverConfirmed = $true
+    } $b
     Expect-Status 'Delivery before approval is blocked' $premature 409
+    $handoverUrl = "/api/v1/claims/$claimId/handover-code"
+    $pendingCode = Send-Api 'POST' $handoverUrl $null $a
+    Expect-Status 'Pending claim cannot issue handover code' $pendingCode 409
 
     $wrongReviewer = Send-Api 'POST' ("/api/v1/claims/$claimId/review") @{
         decision = 'Approve'; ownershipVerified = $true
@@ -736,9 +741,126 @@ try {
     $cancelAfterApprove = Send-Api 'POST' ("/api/v1/claims/$claimId/cancel") $null $a
     Expect-Status 'Cannot cancel approved claim' $cancelAfterApprove 409
 
-    $delivered = Send-Api 'POST' ("/api/v1/claims/$claimId/deliver") $null $b
-    Expect-Status 'Deliver approved item' $delivered 200
+    # Step 35.4: code issuance is private, and delivery cannot bypass it.
+    $deliverUrl = "/api/v1/claims/$claimId/deliver"
+    $noCodeDelivery = Send-Api 'POST' $deliverUrl @{} $b
+    Expect-Status 'Approved claim cannot bypass code requirement' $noCodeDelivery 400
+    $anonymousCode = Send-Api 'POST' $handoverUrl
+    Expect-Status 'Anonymous code issuance denied' $anonymousCode 401
+    $finderCode = Send-Api 'POST' $handoverUrl $null $b
+    Expect-Status 'Finder cannot issue claimant code' $finderCode 404
+    $outsiderCode = Send-Api 'POST' $handoverUrl $null $c
+    Expect-Status 'Outsider cannot issue claimant code' $outsiderCode 404
+
+    $issued = Send-Api 'POST' $handoverUrl $null $a
+    Expect-Status 'Approved claimant receives handover code' $issued 200
+    $code1 = [string]$issued.Data.code
+    Check 'Opaque code shape and expiry present' (
+        $code1 -cmatch '^[A-Za-z0-9_-]{43}$' -and $null -ne $issued.Data.expiresAtUtc
+    )
+    $tooSoon = Send-Api 'POST' $handoverUrl $null $a
+    Expect-Status 'Immediate code rotation is rate limited' $tooSoon 429
+    # Expire only this synthetic challenge in the temporary SQLite database.
+    # Do not wait 10 minutes, change the server clock or log the secret.
+    $expiryFixture = Join-Path $script:tempDirectory 'expire-handover.py'
+    $expiryPython = @'
+import sqlite3, sys, datetime
+with sqlite3.connect(sys.argv[1], timeout=10) as db:
+    now = datetime.datetime.now(datetime.timezone.utc)
+    issued = (now - datetime.timedelta(minutes=11)).strftime("%Y-%m-%d %H:%M:%S.%f")
+    expires = (now - datetime.timedelta(minutes=1)).strftime("%Y-%m-%d %H:%M:%S.%f")
+    result = db.execute(
+        'UPDATE "ClaimHandoverTokens" SET "IssuedAtUtc"=?, "ExpiresAtUtc"=? WHERE "OwnershipClaimId"=? COLLATE NOCASE AND "ConsumedAtUtc" IS NULL',
+        (issued, expires, sys.argv[2]))
+    if result.rowcount != 1:
+        raise RuntimeError("Expected exactly one synthetic challenge")
+'@
+    [IO.File]::WriteAllText($expiryFixture, $expiryPython, [Text.UTF8Encoding]::new($false))
+    & python $expiryFixture $databaseFile $claimId
+    if ($LASTEXITCODE -ne 0) { throw 'Synthetic expiry fixture failed.' }
+    $expired = Send-Api 'POST' $deliverUrl @{code=$code1; physicalHandoverConfirmed=$true} $b
+    Expect-Status 'Expired code cannot deliver item' $expired 409
+    $stillApproved = Send-Api 'GET' "/api/v1/claims/$claimId" $null $a
+    Expect-Status 'Claim remains accessible after expiry' $stillApproved 200
+    Check 'Expired code leaves claim Approved' ($stillApproved.Data.status -eq 'Approved')
+    $rotated = Send-Api 'POST' $handoverUrl $null $a
+    Expect-Status 'Claimant can rotate code after cooldown' $rotated 200
+    $code2 = [string]$rotated.Data.code
+    Check 'Rotated code differs' ($code2 -cmatch '^[A-Za-z0-9_-]{43}$' -and $code2 -cne $code1)
+
+    $redeemBody = @{code = $code2; physicalHandoverConfirmed = $true}
+    $stale = Send-Api 'POST' $deliverUrl @{code=$code1; physicalHandoverConfirmed=$true} $b
+    Expect-Status 'Rotated out code cannot be used' $stale 409
+    $outsiderDelivery = Send-Api 'POST' $deliverUrl $redeemBody $c
+    Expect-Status 'Unrelated user cannot redeem correct code' $outsiderDelivery 404
+    $selfDelivery = Send-Api 'POST' $deliverUrl $redeemBody $a
+    Expect-Status 'Claimant cannot deliver to self' $selfDelivery 404
+    $unconfirmed = Send-Api 'POST' $deliverUrl @{code=$code2; physicalHandoverConfirmed=$false} $b
+    Expect-Status 'Physical handover confirmation required' $unconfirmed 400
+    $badCode = Send-Api 'POST' $deliverUrl @{code=('A' * 43); physicalHandoverConfirmed=$true} $b
+    Expect-Status 'Incorrect well-formed code rejected' $badCode 409
+    # Start two HTTP requests with separate clients before awaiting either.
+    # Both use the same finder, claim and valid code.
+    Add-Type -AssemblyName System.Net.Http
+    $deliveryClient1 = [System.Net.Http.HttpClient]::new()
+    $deliveryClient2 = [System.Net.Http.HttpClient]::new()
+    $deliveryReq1 = $null
+    $deliveryReq2 = $null
+    $deliveryRes1 = $null
+    $deliveryRes2 = $null
+    try {
+        $deliveryClient1.Timeout = [TimeSpan]::FromSeconds(30)
+        $deliveryClient2.Timeout = [TimeSpan]::FromSeconds(30)
+        $deliveryReq1 = [System.Net.Http.HttpRequestMessage]::new([System.Net.Http.HttpMethod]::Post, ($script:baseUrl + $deliverUrl))
+        $deliveryReq2 = [System.Net.Http.HttpRequestMessage]::new([System.Net.Http.HttpMethod]::Post, ($script:baseUrl + $deliverUrl))
+        $jsonDelivery = ConvertTo-Json -InputObject $redeemBody -Compress
+        foreach ($req in @($deliveryReq1, $deliveryReq2)) {
+            $req.Headers.Authorization = [System.Net.Http.Headers.AuthenticationHeaderValue]::new('Bearer', $b)
+            $req.Content = [System.Net.Http.StringContent]::new($jsonDelivery, [Text.Encoding]::UTF8, 'application/json')
+        }
+        $deliveryTask1 = $deliveryClient1.SendAsync($deliveryReq1)
+        $deliveryTask2 = $deliveryClient2.SendAsync($deliveryReq2)
+        $deliveryRes1 = $deliveryTask1.GetAwaiter().GetResult()
+        $deliveryRes2 = $deliveryTask2.GetAwaiter().GetResult()
+        $deliveryCodes = @([int]$deliveryRes1.StatusCode; [int]$deliveryRes2.StatusCode) | Sort-Object
+        Write-Host "Parallel delivery HTTP results: $($deliveryCodes -join ', ')" -ForegroundColor Cyan
+        Check 'Exactly one concurrent delivery succeeds' (
+            $deliveryCodes.Count -eq 2 -and $deliveryCodes[0] -eq 200 -and $deliveryCodes[1] -eq 409
+        )
+    }
+    finally {
+        foreach ($obj in @($deliveryRes1,$deliveryRes2,$deliveryReq1,$deliveryReq2,$deliveryClient1,$deliveryClient2)) {
+            if ($null -ne $obj) { $obj.Dispose() }
+        }
+        $jsonDelivery = $null
+    }
+    $delivered = Send-Api 'GET' "/api/v1/claims/$claimId" $null $a
+    Expect-Status 'Delivered claim remains accessible' $delivered 200
     Check 'Claim becomes Delivered' ($delivered.Data.status -eq 'Delivered')
+    # Verify the persisted token and audit identifiers independently, without
+    # printing hashes, codes or user identifiers.
+    $verifyDeliveryScript = Join-Path $script:tempDirectory 'verify-handover.py'
+    $verifyDeliveryPython = @'
+import sqlite3, sys, re
+with sqlite3.connect(sys.argv[1], timeout=10) as db:
+    row = db.execute(
+        'SELECT t."CodeSha256", t."ConsumedAtUtc", t."ConsumedById", c."ReviewerId", c."DeliveredAtUtc" FROM "ClaimHandoverTokens" t JOIN "OwnershipClaims" c ON c."Id"=t."OwnershipClaimId" WHERE c."Id"=? COLLATE NOCASE',
+        (sys.argv[2],)).fetchall()
+    if len(row) != 1:
+        raise RuntimeError("Expected one consumed token row")
+    digest, consumed_at, actor, reviewer, delivered_at = row[0]
+    if not re.fullmatch(r"[0-9A-F]{64}", digest or ""):
+        raise RuntimeError("Invalid stored digest format")
+    if not consumed_at or not actor or actor.lower() != reviewer.lower() or consumed_at != delivered_at:
+        raise RuntimeError("Delivery audit mismatch")
+    print("1")
+'@
+    [IO.File]::WriteAllText($verifyDeliveryScript, $verifyDeliveryPython, [Text.UTF8Encoding]::new($false))
+    $deliveryAudit = & python $verifyDeliveryScript $databaseFile $claimId
+    if ($LASTEXITCODE -ne 0) { throw 'Delivery audit database check failed.' }
+    Check 'Exactly one hashed token consumed by authorized reviewer at delivery time' (
+        ($deliveryAudit | Out-String).Trim() -eq '1'
+    )
     $deliveredNotices = Send-Api 'GET' '/api/v1/notifications/' $null $a
     Expect-Status 'Requester reads delivery notification feed' $deliveredNotices 200
     Check 'Delivery creates exactly one notification' (
@@ -767,8 +889,15 @@ try {
     Check 'Lost report becomes Resolved' ($lostAfter.Data.status -eq 'Resolved')
     Check 'Found report becomes Resolved' ($foundAfter.Data.status -eq 'Resolved')
 
-    $deliverTwice = Send-Api 'POST' ("/api/v1/claims/$claimId/deliver") $null $b
-    Expect-Status 'Double delivery is blocked' $deliverTwice 409
+    $deliverTwice = Send-Api 'POST' $deliverUrl $redeemBody $b
+    Expect-Status 'Double delivery and code replay are blocked' $deliverTwice 409
+    $afterDeliveryCode = Send-Api 'POST' $handoverUrl $null $a
+    Expect-Status 'Delivered claim cannot issue a new code' $afterDeliveryCode 409
+    $code1 = $null
+    $code2 = $null
+    $redeemBody = $null
+    $issued = $null
+    $rotated = $null
 
     $claimAfterResolution = Send-Api 'POST' '/api/v1/claims/' $claimPayload $a
     Expect-Status 'Claim on resolved report is blocked' $claimAfterResolution 400
