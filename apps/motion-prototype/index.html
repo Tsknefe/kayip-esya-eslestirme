@@ -18,7 +18,7 @@
     <button data-go="portal">Portal</button>
     <button data-go="match">Eşleştirme</button>
   </nav>
-  <span class="mast-note"><i></i> Hareket prototipi</span>
+  <span class="mast-note"><i></i> Campus Journey</span>
 </header>
 <main id="main">
   <section id="entry" class="scene">
@@ -36,10 +36,15 @@
       </form>
     </div>
     <figure class="campus" aria-label="Çizgisel kampüs illüstrasyonu">
-      <div class="campus-grid"></div>
+      <div class="campus-grid" aria-hidden="true"></div>
       <div class="print-top"><span>YERLEŞKE ÇİZİMİ</span><span aria-hidden="true">↑ N</span></div>
       <svg class="campus-art" viewBox="0 0 680 530" fill="none" aria-hidden="true">
         <defs><pattern id="hatch" width="9" height="9" patternUnits="userSpaceOnUse"><path d="M0 9 9 0" stroke="#71968c" stroke-opacity=".28"/></pattern><pattern id="windows" width="22" height="31" patternUnits="userSpaceOnUse"><path d="M6 8h10v15H6zM11 8v15" stroke="#164f43" stroke-opacity=".6"/></pattern></defs>
+        <g class="campus-context" stroke="#54786a" stroke-opacity=".42" aria-hidden="true">
+          <path d="M82 171v-22h22m471 0h22v22M82 416v23h22m476 0h17v-23" stroke-width="1.3"/>
+          <path d="M101 204h174m129 0h161M114 468h449m-449-5v10m449-10v10" stroke-dasharray="2 6"/>
+          <path d="M112 230v-20m-10 10h20m450-39v-20m-10 10h20M491 465v-22m-11 11h22"/>
+        </g>
         <g class="campus-plane">
           <ellipse cx="349" cy="390" rx="276" ry="101" stroke="#8caa9f" stroke-dasharray="3 7"/>
           <path d="M66 353 315 246l310 97-239 130Z" fill="#c5dbd1" fill-opacity=".6" stroke="#528677"/>
@@ -62,9 +67,10 @@
           <g stroke="#528677"><path d="M115 328v28m-19-29c-1-8 7-12 9-21s8-15 13-11 7 14 11 22-3 14-14 14-19 0-19-4Z"/><path d="M602 309v27m-17-27c0-11 8-15 10-24s8-11 12-6 6 12 11 23-7 14-16 14-17-2-17-7Z"/><path d="M440 383v27m-17-28c0-11 8-15 10-24s8-11 12-6 6 12 11 23-7 14-16 14-17-2-17-7Z"/></g>
         </g>
         <g class="campus-pins">
-          <path class="campus-route" d="M146 376c45 0 68 46 125 46s87-45 144-45 85 23 120-14" stroke="#f34d35" stroke-width="2.6" stroke-linecap="round" pathLength="1"/>
+          <path class="journey-guide" d="M146 376c45 0 68 46 125 46s87-45 144-45 85 23 120-14"/>
+          <path class="campus-route journey-stroke" d="M146 376c45 0 68 46 125 46s87-45 144-45 85 23 120-14" stroke="#f34d35" stroke-width="2.6" stroke-linecap="round" pathLength="1"/>
           <circle cx="146" cy="376" r="8" fill="#f34d35"/><circle cx="146" cy="376" r="3" fill="#f9f5e9"/>
-          <circle cx="535" cy="363" r="13" stroke="#f34d35"/><circle cx="535" cy="363" r="6" fill="#f34d35"/>
+          <circle class="journey-arrival" cx="535" cy="363" r="13"/><circle class="journey-end" cx="535" cy="363" r="5.5"/>
           <path d="M146 363v-55H90m445 41v-51h54" stroke="#f34d35" stroke-dasharray="3 4"/>
         </g>
       </svg>
@@ -75,9 +81,30 @@
   <section id="portal" class="scene portal" hidden>
     <div class="scene-head"><div><p class="eyebrow"><span></span> KAMPÜS PORTALI</p><h1 tabindex="-1">İlanlarım<span class="punct">.</span></h1></div>
     <label class="sort">Sırala<select id="sort"><option value="new">En yeni</option><option value="type">İlan türü</option><option value="title">Başlık</option></select></label></div>
-    <p class="status" id="portal-status" role="status"></p>
-    <div class="ledger" id="ledger" aria-busy="false"></div>
-    <div id="detail" class="detail" hidden></div>
+    <div class="portal-layout">
+      <div class="portal-content">
+        <p class="status" id="portal-status" role="status"></p>
+        <div class="ledger" id="ledger" aria-busy="false"></div>
+        <div id="detail" class="detail" hidden></div>
+      </div>
+      <aside class="portal-route" aria-labelledby="portal-route-title">
+        <div class="portal-route-caption"><span>YERLEŞKE ROTASI</span><span aria-hidden="true">↑ N</span></div>
+        <svg viewBox="0 0 260 131" fill="none" aria-hidden="true">
+          <path class="map-framework" d="M18 105 91 74l39 13 43-18 66 25M23 78l39-16V36l34-11 33 13v29m20-9 40-19 30 14v23M62 36l34 13 33-11m-33 11v27m93-37v25M26 111h206"/>
+          <path class="journey-guide" d="M26 95C73 95 71 57 119 57S176 91 234 47"/>
+          <path id="portal-route-line" class="journey-stroke" d="M26 95C73 95 71 57 119 57S176 91 234 47" pathLength="1"/>
+          <circle class="journey-origin" cx="26" cy="95" r="4.5"/>
+          <circle class="journey-waypoint" cx="119" cy="57" r="4.5"/>
+          <circle class="journey-arrival" cx="234" cy="47" r="8.5"/>
+          <circle class="journey-end" cx="234" cy="47" r="3.5"/>
+        </svg>
+        <div class="portal-route-body">
+          <p class="route-step" id="portal-route-step">İLANLAR</p>
+          <h2 id="portal-route-title">Bir ilanı açın.</h2>
+          <p id="portal-route-copy">Kategori, konum ve durumu inceleyin. Ardından eşleşmeleri karşılaştırın.</p>
+        </div>
+      </aside>
+    </div>
   </section>
 
   <section id="match" class="scene match" hidden>

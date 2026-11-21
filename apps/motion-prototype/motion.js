@@ -23,8 +23,12 @@ let screenAnimation;
 let flipAnimations = [];
 let introAnimations = [];
 let matchAnimations = [];
-let routeTween;
+let routeAnimation;
 let detailTransition;
+let detailRow;
+let revealMatch;
+let matchActionTimer;
+let heroPointer;
 let heroFrame = 0;
 let relationSource = null;
 let claimRequest;
@@ -56,6 +60,9 @@ function stopMotion() {
   introAnimations = [];
   matchAnimations = [];
   finishRoute();
+  clearTimeout(matchActionTimer);
+  revealMatch?.();
+  revealMatch = null;
   detailTransition?.skipTransition();
   if (heroFrame) cancelAnimationFrame(heroFrame);
   heroFrame = 0;
@@ -69,19 +76,43 @@ window.addEventListener("pagehide", () => {
   claimRequest?.abort();
 });
 function finishRoute() {
-  routeTween?.progress(1).kill();
-  routeTween = null;
+  routeAnimation?.cancel();
+  routeAnimation = null;
 }
 
-function drawRoute(path, duration, delay = 0) {
+function drawRoute(path, duration, delay = 0, onArrive) {
+  finishRoute();
+  const group = path.parentElement;
+  const ring = group.querySelector(".journey-arrival");
+  const endpoint = group.querySelector(".journey-end");
   const state = { offset: 1 };
+  let arrival;
+  function reset() {
+    path.style.removeProperty("stroke-dasharray");
+    path.style.removeProperty("stroke-dashoffset");
+    endpoint?.style.removeProperty("opacity");
+    ring?.style.removeProperty("opacity");
+  }
+
   path.style.strokeDasharray = "1";
   path.style.strokeDashoffset = "1";
-  routeTween = gsap.to(state, {
+  if (endpoint) endpoint.style.opacity = "0";
+  if (ring) ring.style.opacity = "0";
+  const tween = gsap.to(state, {
     offset: 0, duration, delay, ease: "power2.inOut",
     onUpdate: () => { path.style.strokeDashoffset = String(state.offset); },
-    onComplete: () => { path.style.removeProperty("stroke-dasharray"); path.style.removeProperty("stroke-dashoffset"); }
+    onComplete() {
+      reset();
+      arrival = ring?.animate([
+        { opacity: .95, transform: "scale(.62)" },
+        { opacity: .29, transform: "scale(1.45)", offset: .64 },
+        { opacity: 1, transform: "scale(1)" }
+      ], { duration: 390, easing: "ease-out" });
+      onArrive?.();
+    }
   });
+
+  routeAnimation = { cancel() { tween.kill(); arrival?.cancel(); reset(); } };
 }
 
 function appear(target, transform, duration, delay = 0) {
@@ -124,10 +155,14 @@ function show(scene, source) {
   }
   window.scrollTo(0, 0);
   $(scene).querySelector("h1").focus({ preventScroll: true });
-  if (!motion.matches) screenAnimation = $(scene).animate(
+  if (!motion.matches && scene !== "entry") screenAnimation = $(scene).animate(
     [{ opacity: 0.15, transform: "translateY(12px)" }, { opacity: 1, transform: "none" }],
     { duration: 230, easing: "cubic-bezier(.2,.8,.2,1)" });
-  if (scene === "portal") loadPortal(signal);
+  if (scene === "entry") enterCampus();
+  if (scene === "portal") {
+    loadPortal(signal);
+    if (!motion.matches) drawRoute($("portal-route-line"), .72, .13);
+  }
   if (scene === "match") loadMatch(source, signal);
 }
 for (const btn of document.querySelectorAll("[data-go]")) {
@@ -179,6 +214,38 @@ function sorted(items) {
     return new Date(b.occurredAt) - new Date(a.occurredAt);
   });
 }
+// The prototype API returns report metadata only. Use neutral icons for real
+// reports and hand-drawn object illustrations for the explicitly synthetic samples.
+const sampleArt = {
+  "sample-lost": "M7 25C8 12 19 7 32 7s24 5 25 18c-4-5-8-5-12 0-5-5-9-5-13 0-5-5-9-5-13 0-4-5-8-5-12 0Zm25 0v24a6 6 0 0 0 12 0M32 4v3M19 25c1-9 6-15 13-18 7 3 12 9 13 18",
+  "sample-notebook": "M17 8h33v44H17c-4 0-7-3-7-7V15c0-4 3-7 7-7Zm3 0v44m8-30h15m-15 8h12m-29 15h39",
+  "sample-bottle": "M26 7h12v9l6 9v23c0 4-2 7-6 7H26c-4 0-6-3-6-7V25l6-9V7Zm0 9h12m-18 14h24m-24 14h24M26 7h12"
+};
+function objectMark(report, illustration) {
+  const mark = node("span", undefined, "object-mark " + report.reportType.toLowerCase());
+  mark.setAttribute("aria-hidden", "true");
+  const drawing = svg("svg", { viewBox: "0 0 64 62", fill: "none" });
+  drawing.append(svg("path", {
+    d: sampleArt[report.id] || sampleArt[illustration] || "m12 21 20-11 20 11v24L32 56 12 45V21Zm0 0 20 11 20-11m-20 11v24",
+    stroke: "currentColor", "stroke-width": "1.7", "stroke-linejoin": "round", "stroke-linecap": "round"
+  }));
+  mark.append(drawing);
+  return mark;
+}
+
+function reportState(report) {
+  if (report.isHidden) return "Gizli ilan";
+  return { Active: "Aktif", Resolved: "Sonuçlandı", Cancelled: "İptal edildi" }[report.status] ||
+    (report.id?.startsWith("sample-") ? "Örnek ilan" : "Durum bilgisi yok");
+}
+
+function setPortalRoute(report) {
+  $("portal-route-step").textContent = report ? "İLAN DETAYI" : "İLANLAR";
+  $("portal-route-title").textContent = report ? "İzleri karşılaştırın." : "Bir ilanı açın.";
+  $("portal-route-copy").textContent = report ? "Bu ilanın bilgilerini inceleyin ve varsa eşleşmelerini açın." :
+    "Kategori, konum ve durumu inceleyin. Ardından eşleşmeleri karşılaştırın.";
+}
+
 function renderList(items) {
   const list = $("ledger");
   list.replaceChildren();
@@ -189,15 +256,21 @@ function renderList(items) {
   for (const report of sorted(items)) {
     const row = button("", () => toggleDetail(report, row), "item-row");
     row.dataset.id = report.id;
-    row.dataset.flipId = report.id;
-    row.append(node("span", typeFor(report), "item-type " + report.reportType.toLowerCase()),
-      node("strong", report.title), node("small", report.locationText || report.category), node("span", "→", "arrow"));
+    const identity = node("span", undefined, "item-identity");
+    identity.append(node("span", typeFor(report), "item-type " + report.reportType.toLowerCase()), node("strong", report.title));
+    const meta = node("span", undefined, "item-meta");
+    meta.append(node("small", report.category || "Kategori belirtilmedi"),
+      node("small", report.locationText || "Konum belirtilmedi"),
+      node("small", reportState(report), "report-state"));
+    row.append(objectMark(report), identity, meta, node("span", "→", "arrow"));
     row.lastChild.setAttribute("aria-hidden", "true");
     list.append(row);
   }
 }
 async function loadPortal(signal) {
   $("detail").hidden = true;
+  detailRow = null;
+  setPortalRoute(null);
   $("ledger").hidden = false;
   $("sort").disabled = true;
   $("ledger").setAttribute("aria-busy", "true");
@@ -239,41 +312,74 @@ $("sort").addEventListener("change", () => {
 });
 
 function toggleDetail(report, row) {
+  if (active !== "portal") return;
   const detail = $("detail");
   const list = $("ledger");
   const entering = detail.hidden;
-  if (!entering && list.hidden === false) return;
+  const signal = pending.signal;
+  if (detailTransition) {
+    const current = detailTransition;
+    current.skipTransition();
+    current.finished.then(() => {
+      if (!signal.aborted && detail.hidden === entering) toggleDetail(report, row);
+    }, () => {});
+    return;
+  }
   const heading = node("h2", report.title);
   heading.tabIndex = -1;
   const old = entering ? row.querySelector("strong") : detail.querySelector("h2");
   const next = entering ? heading : row.querySelector("strong");
+  const animated = !motion.matches && typeof document.startViewTransition === "function";
+
   const update = () => {
-    old.style.viewTransitionName = "";
-    if (active !== "portal") return;
+    old.style.removeProperty("view-transition-name");
+    if (signal.aborted || active !== "portal") return;
     if (entering) {
-      detail.replaceChildren(node("span", typeFor(report), "item-type"), heading,
-        node("p", [report.category, report.locationText, report.color].filter(Boolean).join(" · ")));
-      if (report.description) detail.append(node("p", report.description));
+      const content = node("div");
+      content.append(node("span", typeFor(report), "item-type"), heading,
+        node("p", [report.category, report.locationText, report.color, reportState(report)].filter(Boolean).join(" · ")));
+      if (report.description) content.append(node("p", report.description));
       const actions = node("div", undefined, "actions");
       if (!token || report.status === "Active" && !report.isHidden)
         actions.append(button("Eşleşmeyi aç →", () => show("match", report), "primary"));
       actions.append(button("← İlanlara dön", () => toggleDetail(report, row)));
-      detail.append(actions);
+      content.append(actions);
+      const layout = node("div", undefined, "detail-layout");
+      layout.append(objectMark(report), content);
+      detail.replaceChildren(layout);
     }
     detail.hidden = !entering;
     list.hidden = entering;
     $("sort").disabled = entering;
-    if (!motion.matches && document.startViewTransition) next.style.viewTransitionName = "report-title";
+    detailRow = entering ? { report, row } : null;
+    setPortalRoute(entering ? report : null);
+    if (animated) next.style.viewTransitionName = "report-title";
     (entering ? heading : row).focus({ preventScroll: true });
   };
-  detailTransition?.skipTransition();
-  if (!motion.matches && document.startViewTransition) {
-    old.style.viewTransitionName = "report-title";
-    detailTransition = document.startViewTransition(update);
-    detailTransition.finished.then(() => { next.style.viewTransitionName = ""; },
-      () => { next.style.viewTransitionName = ""; });
-  } else update();
+
+  if (!animated) {
+    update();
+    return;
+  }
+  old.style.viewTransitionName = "report-title";
+  const transition = document.startViewTransition(update);
+  detailTransition = transition;
+  const cleanup = () => {
+    old.style.removeProperty("view-transition-name");
+    next.style.removeProperty("view-transition-name");
+    if (detailTransition === transition) {
+      detailTransition = null;
+      if (!signal.aborted && !motion.matches) drawRoute($("portal-route-line"), .53);
+    }
+  };
+  transition.finished.then(cleanup, cleanup);
 }
+
+$("portal").addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || !detailRow) return;
+  event.preventDefault();
+  toggleDetail(detailRow.report, detailRow.row);
+});
 
 async function loadMatch(source, signal) {
   const host = $("match-body");
@@ -328,47 +434,109 @@ function renderMatch(source, results) {
     for (const animation of matchAnimations) animation.cancel();
     matchAnimations = [];
     finishRoute();
+    clearTimeout(matchActionTimer);
+    revealMatch = null;
     claimRequest?.abort();
     stage.replaceChildren();
     const target = result.candidate;
     const left = source.reportType === "Lost" ? source : target;
     const right = source.reportType === "Lost" ? target : source;
     const composition = node("div", undefined, "composition");
+    const illustration = token ? null : source.id;
     const card = (report) => {
       const el = node("article", undefined, "match-card " + report.reportType.toLowerCase());
-      el.append(node("span", typeFor(report), "item-type " + report.reportType.toLowerCase()),
+      el.append(objectMark(report, illustration),
+        node("span", typeFor(report), "item-type type-line"),
         node("h2", report.title), node("p", [report.category, report.locationText].filter(Boolean).join(" · ")));
       return el;
     };
     const leftCard = card(left);
     const rightCard = card(right);
     const connector = node("div", undefined, "connector");
-    const score = node("strong", Number.isFinite(result.score) ? formatScore.format(result.score) : "—", "score");
-    const line = svg("svg", { viewBox: "0 0 140 60", "aria-hidden": "true" });
-    const path = svg("path", { d: "M4 34C31 34 34 13 64 13S98 47 136 34", stroke: "currentColor", "stroke-width": "2", "stroke-linecap": "round", fill: "none", pathLength: "1" });
-    line.append(path, svg("circle", { cx: "4", cy: "34", r: "3", fill: "currentColor" }),
-      svg("circle", { cx: "136", cy: "34", r: "3", fill: "currentColor" }));
-    connector.append(score, node("span", Number.isFinite(result.score) ? "API eşleşme puanı" : "Puan için oturum açın", "score-note"), line);
+    const line = svg("svg", { viewBox: "0 0 220 96", "aria-hidden": "true" });
+    const route = "M2 54C45 54 57 26 97 27S151 70 184 63 202 54 218 54";
+    const path = svg("path", { d: route, class: "journey-stroke", pathLength: "1" });
+    line.append(svg("path", { d: route, class: "journey-guide" }), path,
+      svg("circle", { cx: "3", cy: "54", r: "4", class: "journey-origin" }),
+      svg("circle", { cx: "210", cy: "54", r: "11", class: "journey-arrival" }),
+      svg("circle", { cx: "210", cy: "54", r: "5", class: "journey-end" }));
+    connector.append(line);
     composition.append(leftCard, connector, rightCard);
-    const details = node("div", undefined, "match-details");
-    if (Number.isFinite(result.textScore))
-      details.append(node("p", "Metin: " + formatScore.format(result.textScore) +
-        (Number.isFinite(result.imageScore) ? " · Görsel: " + formatScore.format(result.imageScore) : " · Görsel veri kullanılmadı.")));
-    else details.append(node("p", "Eşleşme, tek başına sahipliği doğrulamaz."));
+
+    const summary = node("div", undefined, "match-summary");
+    const resultDisplay = node("div", undefined, "match-result");
+    const hasScore = Number.isFinite(result.score);
+    resultDisplay.append(node("strong", hasScore ? formatScore.format(result.score) : "—", "score"),
+      node("span", hasScore ? "API eşleşme puanı" : token ? "Puan yok" : "Örnek sahne · API puanı yok", "score-note"));
+    const detail = node("div", undefined, "match-copy");
+    const controls = node("div", undefined, "match-controls");
+    const explanation = node("details", undefined, "match-notes");
+    explanation.append(node("summary", "Karşılaştırma ayrıntıları"),
+      node("p", [source.color && target.color ? `Renkler: ${source.color} / ${target.color}.` : "",
+        Number.isFinite(result.textScore) ? "Metin: " + formatScore.format(result.textScore) : "",
+        Number.isFinite(result.imageScore) ? "Görsel: " + formatScore.format(result.imageScore) : ""]
+        .filter(Boolean).join(" · ") || "İlan türü, kategori ve konum kartlarda gösteriliyor."));
+    detail.append(node("p", "Eşleşme puanı tek başına sahiplik kanıtı değildir."), explanation, controls);
+    const replay = button("Rotayı yeniden çiz ↻", play);
+    controls.append(replay);
+    const claimArea = node("div", undefined, "match-details");
     const claim = token && source.reportType === "Lost" && target.reportType === "Found"
-      ? claimButton(source.id, target.id, details) : null;
-    stage.append(composition, details);
-    if (!motion.matches) {
-      const compact = matchMedia("(max-width: 620px)").matches;
-      matchAnimations = [
-        appear(leftCard, compact ? "translateY(-12px)" : "translateX(-30px)", 420),
-        appear(rightCard, compact ? "translateY(12px)" : "translateX(30px)", 420, 70),
-        appear(score, "translateY(7px)", 220, 460),
-        ...[...details.querySelectorAll("p")].map((detail, i) => appear(detail, "translateY(8px)", 240, 540 + i * 50))
-      ];
-      drawRoute(path, .38, .24);
-      if (claim) matchAnimations.push(appear(claim, "translateY(8px)", 250, 670));
+      ? claimButton(source.id, target.id, claimArea) : null;
+    controls.append(claimArea);
+    summary.append(resultDisplay, detail);
+    stage.append(composition, summary);
+
+    function revealAction() {
+      claimArea.inert = false;
+      claimArea.classList.remove("awaiting-route");
     }
+    function reveal() {
+      resultDisplay.classList.remove("awaiting-route");
+      explanation.classList.remove("awaiting-route");
+      explanation.inert = false;
+      revealAction();
+    }
+    function play() {
+      for (const animation of matchAnimations) animation.cancel();
+      matchAnimations = [];
+      finishRoute();
+      clearTimeout(matchActionTimer);
+      revealMatch = reveal;
+      if (motion.matches) {
+        reveal();
+        return;
+      }
+
+      const compact = matchMedia("(max-width: 620px)").matches;
+      if (!resultDisplay.contains(document.activeElement)) resultDisplay.classList.add("awaiting-route");
+      if (!explanation.contains(document.activeElement)) {
+        explanation.classList.add("awaiting-route");
+        explanation.inert = true;
+      }
+      if (claim && !claimArea.contains(document.activeElement)) {
+        claimArea.classList.add("awaiting-route");
+        claimArea.inert = true;
+      }
+      matchAnimations = [
+        appear(leftCard, compact ? "translateY(-20px)" : "translateX(-44px)", 510),
+        rightCard.animate(
+          [{ opacity: 0, transform: compact ? "translateY(22px) scale(.975)" : "translateX(31px) translateY(9px) scale(.975)" },
+           { opacity: 1, transform: "none" }],
+          { duration: 560, delay: 185, easing: "cubic-bezier(.16,.76,.25,1)", fill: "backwards" })
+      ];
+      drawRoute(path, .84, .62, () => {
+        resultDisplay.classList.remove("awaiting-route");
+        explanation.classList.remove("awaiting-route");
+        explanation.inert = false;
+        matchAnimations.push(appear(resultDisplay, "translateY(11px)", 330),
+          appear(explanation, "translateY(6px)", 280, 120));
+        if (claim) matchActionTimer = setTimeout(() => {
+          revealAction();
+          matchAnimations.push(appear(claimArea, "translateY(8px)", 310));
+        }, 280);
+      });
+    }
+    play();
   }
 }
 
@@ -398,33 +566,46 @@ function claimButton(lostReportId, foundReportId, host) {
     } finally { send.disabled = false; }
   }, "primary");
   dialog.append(heading, node("p", "Bu iki ilan için talebiniz API’ye kaydedilecek."), status, cancel, send);
-  dialog.addEventListener("close", () => claimRequest?.abort());
+  dialog.addEventListener("close", () => {
+    claimRequest?.abort();
+    if (active === "match" && !open.disabled && open.isConnected) open.focus();
+  });
   host.append(open, dialog);
   return open;
 }
 
-if (!motion.matches) {
-  introAnimations = [...document.querySelectorAll(".reveal > span")].map((line, i) =>
-    appear(line, "translateY(112%)", 750, i * 115));
-  drawRoute(document.querySelector(".campus-route"), .78, .24);
-}
 const campus = document.querySelector(".campus");
+const context = document.querySelector(".campus-context");
 const plane = document.querySelector(".campus-plane");
 const pins = document.querySelector(".campus-pins");
+
+function enterCampus() {
+  if (motion.matches) return;
+  introAnimations = [
+    ...[...document.querySelectorAll(".reveal > span")].map((line, i) =>
+      appear(line, "translateY(114%)", 810, 85 + i * 130)),
+    appear(document.querySelector(".campus-art"), "translateY(19px) scale(.985)", 980, 70),
+    appear(document.querySelector(".print-top"), "translateY(-4px)", 560, 120)
+  ];
+  drawRoute(document.querySelector(".campus-route"), 1.02, .48);
+}
+enterCampus();
+
 function resetParallax() {
-  plane.style.removeProperty("transform");
-  pins.style.removeProperty("transform");
+  for (const layer of [context, plane, pins]) layer.style.removeProperty("transform");
 }
 campus.addEventListener("pointermove", (event) => {
-  if (motion.matches || event.pointerType !== "mouse" || heroFrame) return;
-  const { clientX, clientY } = event;
+  if (motion.matches || event.pointerType !== "mouse") return;
+  heroPointer = { x: event.clientX, y: event.clientY };
+  if (heroFrame) return;
   heroFrame = requestAnimationFrame(() => {
     heroFrame = 0;
     const rect = campus.getBoundingClientRect();
-    const x = (clientX - rect.left) / rect.width - .5;
-    const y = (clientY - rect.top) / rect.height - .5;
-    plane.style.transform = `translate(${9 * x}px,${7 * y}px)`;
-    pins.style.transform = `translate(${18 * x}px,${14 * y}px)`;
+    const x = (heroPointer.x - rect.left) / rect.width - .5;
+    const y = (heroPointer.y - rect.top) / rect.height - .5;
+    context.style.transform = `translate(${-8 * x}px,${-6 * y}px)`;
+    plane.style.transform = `translate(${12 * x}px,${9 * y}px)`;
+    pins.style.transform = `translate(${22 * x}px,${16 * y}px)`;
   });
 });
 campus.addEventListener("pointerleave", () => {

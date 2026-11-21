@@ -34,3 +34,15 @@ gönderilir. Prototip API veya veritabanı davranışını değiştirmez.
 Windows'ta Python 3 ile yerel önizleme başlatılabilir. GSAP Core 3.13.0
 yerel dosyadır. Harici CDN veya WebGL yoktur. CSP yalnızca aynı origin
 kaynaklarına izin verir. Sayfa hareket azaltma tercihine uyar.
+
+## Phase 1.1
+
+Örnek akışta şemsiye, defter ve matara için sentetik çizimler kullanılır.
+API'nin gönderdiği ilanlarda fotoğraf bulunmadığında nötr eşya simgesi
+gösterilir. Bu önizleme fotoğraf yüklemez. Giriş formu yalnızca bağlı
+yerel API'den gerçek oturum alır. Örnek akışta hesap, puan veya sahiplik
+yetkisi gösterilmez.
+
+İlan detayından **Escape** ile seçilen satıra dönebilirsiniz.
+Eşleşme sahnesindeki **Rotayı yeniden çiz** düğmesi mevcut eşleşmenin
+hareketini yeni API isteği göndermeden tekrar oynatır.

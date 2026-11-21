@@ -11,3 +11,104 @@ footer{min-height:61px;display:flex;justify-content:space-between;align-items:ce
 @media(max-width:900px){.campus{min-height:0}.mast-note{display:none}.mast nav{gap:1rem}#entry{gap:1.4rem}.intro{margin:1.15rem 0 1.3rem}.actions{gap:.8rem}.item-row{grid-template-columns:6rem 1fr auto}.item-row small{grid-column:2;grid-row:2}.item-row .arrow{grid-column:3;grid-row:1/3}}
 @media(max-width:620px){.mast{height:auto;min-height:72px;gap:.5rem;flex-wrap:wrap;padding-block:.6rem}.brand{font-size:1.2rem}.brand-icon{height:30px;width:30px}.brand-icon svg{width:20px}.mast nav{gap:.7rem}.mast nav button{font-size:.85rem}.scene{padding-block:2.2rem}#entry{grid-template-columns:1fr;gap:1.3rem}.campus{aspect-ratio:1.12}.print-top,figcaption{padding:.65rem;font-size:.74rem}.intro{margin:.9rem 0 1rem}.login{padding-top:.8rem}.actions{margin-top:.8rem}.fields{gap:.55rem}.fields input{padding:.65rem .45rem}.scene-head{align-items:start;flex-direction:column;margin-bottom:1rem}.composition{grid-template-columns:1fr;gap:.35rem}.match-card{min-height:0}.connector svg{height:41px;width:5rem;margin:auto;transform:rotate(90deg)}.match-details form{margin-left:0}.item-row{gap:.3rem .65rem;padding:1rem .15rem}.item-row small{font-size:.82rem}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after,::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation-duration:.001ms!important;transition-duration:.001ms!important;scroll-behavior:auto!important}}
+
+/* Campus Journey shares its guide, stroke and arrival marks across all scenes. */
+.journey-guide{fill:none;stroke:#8e9f92;stroke-width:1;stroke-dasharray:2 5;stroke-linecap:round;vector-effect:non-scaling-stroke}
+.journey-stroke{fill:none;stroke:var(--signal);stroke-width:2;stroke-linecap:round;vector-effect:non-scaling-stroke}
+.journey-origin{fill:var(--paper);stroke:var(--accent);stroke-width:1.5}
+.journey-end{fill:var(--signal)}
+.journey-arrival{fill:none;stroke:var(--accent);stroke-width:1;transform-box:fill-box;transform-origin:center}
+.journey-waypoint{fill:var(--paper);stroke:var(--signal);stroke-width:1.5}
+.campus-context,.campus-plane,.campus-pins{transform-origin:50% 59%}
+.campus-route{stroke-width:2.5}
+.map-framework{fill:none;stroke:#66877a;stroke-opacity:.66;stroke-width:1}
+
+.portal .scene-head{margin-bottom:2rem}
+.portal-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(220px,.38fr);gap:clamp(26px,5vw,90px);align-items:start}
+.portal-content{min-width:0}
+.portal-content>.status{margin-top:0}
+.portal-route{overflow:hidden;background:#e3eee5;border:1px solid #b7c8bc}
+.portal-route-caption{display:flex;justify-content:space-between;padding:1rem clamp(12px,1.7vw,24px);border-bottom:1px solid #b7c8bc;font-size:.75rem;font-weight:750;letter-spacing:.12em;color:var(--green)}
+.portal-route svg{width:100%;background-image:linear-gradient(#56816d16 1px,transparent 1px),linear-gradient(90deg,#56816d16 1px,transparent 1px);background-size:24px 24px}
+.portal-route-body{padding:1.15rem clamp(12px,1.7vw,24px) 1.3rem;border-top:1px solid #b7c8bc}
+.route-step{font-weight:750;font-size:.72rem;letter-spacing:.12em;color:var(--accent);margin:0}
+.portal-route-body h2{font:400 clamp(1.38rem,2.2vw,2.2rem)/1.12 Georgia,serif;letter-spacing:-.04em;margin:.42rem 0;overflow-wrap:anywhere}
+.portal-route-body p:last-child{margin:.4rem 0 0;color:var(--muted);line-height:1.5;font-size:.92rem}
+.ledger{margin-top:.9rem}
+.item-row{position:relative;grid-template-columns:clamp(50px,6.4vw,92px) minmax(0,1.14fr) minmax(0,.85fr) auto;gap:clamp(.65rem,2vw,1.7rem);padding:1.1rem .5rem}
+.item-row::before{content:"";position:absolute;inset:auto 0 -1px;height:1px;background:var(--signal);transform:scaleX(0);transform-origin:left}
+.item-row:focus-visible::before{transform:scaleX(1)}
+.item-identity,.item-meta{display:grid;gap:.38rem;min-width:0}
+.item-identity strong{font-size:clamp(1.45rem,2.85vw,2.6rem);overflow-wrap:anywhere}
+.item-meta small{font-size:.89rem;overflow-wrap:anywhere}
+.item-meta .report-state{font-size:.79rem;color:var(--green);font-weight:750}
+.object-mark{display:grid;place-items:center;aspect-ratio:1.06;background:#e1ece3;border:1px solid #b9cbbb;color:var(--green)}
+.object-mark.lost{background:#f1e8d8;border-color:#d7c4ae}
+.object-mark svg{width:72%;max-height:110px}
+.item-row .arrow{display:block;color:var(--accent);font-weight:750}
+.detail-layout{display:grid;grid-template-columns:minmax(105px,.38fr) minmax(0,1fr);align-items:start;gap:clamp(1rem,3vw,3rem)}
+.detail-layout h2{overflow-wrap:anywhere}
+.detail-layout .object-mark{width:100%;max-width:240px}
+@media (hover:hover) and (pointer:fine){
+  .item-row::before{transition:transform 260ms cubic-bezier(.2,.75,.2,1)}
+  .item-row:hover::before{transform:scaleX(1)}
+  .item-row .arrow{transition:transform 240ms ease}
+  .item-row:hover .arrow{transform:translateX(5px)}
+}
+
+.match .scene-head{margin-bottom:1.25rem}
+.composition{position:relative;grid-template-columns:minmax(0,1fr) clamp(100px,19vw,280px) minmax(0,1fr);gap:0;align-items:center;padding:clamp(1.2rem,3vw,2.75rem) 0;border-bottom:0}
+.match-card{display:grid;align-content:start;min-height:clamp(230px,27vw,340px);position:relative}
+.match-card .object-mark{width:clamp(64px,9vw,132px);margin-bottom:.85rem}
+.match-card h2{font-size:clamp(1.5rem,3.05vw,3.3rem);margin:.6rem 0 .4rem}
+.match-card p{margin:.35rem 0 0;overflow-wrap:anywhere}
+.match-card .type-line{display:flex;align-items:center;gap:.5rem}
+.match-card .type-line::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--signal)}
+.match-card.found .type-line::before{background:none;border:1px solid var(--accent)}
+.connector{width:100%;color:var(--accent)}
+.connector svg{width:100%;height:auto;overflow:visible}
+.match-summary{display:grid;grid-template-columns:minmax(114px,.38fr) minmax(0,1fr);gap:1.2rem 2.8rem;align-items:center;padding:1.2rem 0;border-block:1px solid var(--rule)}
+.match-result{min-height:3.5rem;display:grid;align-content:center}
+.score{font-size:clamp(1.65rem,3.8vw,4.25rem);letter-spacing:-.055em;margin:0}
+.score-note{margin-top:.5rem;font-weight:750}
+.match-copy{display:flex;align-items:center;gap:.85rem 1.5rem;flex-wrap:wrap}
+.match-copy p{color:var(--muted);line-height:1.45;margin:0}
+.match-controls{display:flex;flex-wrap:wrap;gap:.65rem 1rem;align-items:center}
+.match-controls .primary{max-width:100%;text-align:left}
+.match-notes{flex-basis:100%;color:var(--muted);font-size:.91rem}
+.match-notes summary{cursor:pointer;font-weight:750;color:var(--green);width:fit-content}
+.match-notes p{margin:.55rem 0 0}
+.match-summary button[disabled]{cursor:default}
+.match-details dialog .actions{gap:1.2rem}
+.match-details dialog button+button{margin-left:1rem}
+
+@media(max-width:900px){
+  .portal-layout{grid-template-columns:minmax(0,1fr) minmax(175px,.4fr);gap:1.3rem}
+  .item-row{grid-template-columns:60px minmax(0,1fr) auto}
+  .item-row .object-mark{grid-row:1/3}
+  .item-row .item-meta{grid-column:2;grid-row:2;gap:.25rem}
+  .item-row .arrow{grid-column:3;grid-row:1/3}
+  .item-row .item-meta small{grid-column:auto;grid-row:auto}
+}
+@media(max-width:620px){
+  .fields{grid-template-columns:minmax(0,1fr);gap:.84rem}
+  .fields input{padding:.75rem}
+  .campus-art{overflow:hidden}
+  .portal-layout{grid-template-columns:minmax(0,1fr)}
+  .portal-route{display:grid;grid-template-columns:minmax(0,.65fr) minmax(0,1fr);align-items:center}
+  .portal-route-caption{grid-column:1/-1}
+  .portal-route-body{border-top:0;border-left:1px solid #b7c8bc;padding:.85rem}
+  .portal-route-body p:last-child{font-size:.86rem}
+  .item-row{grid-template-columns:56px minmax(0,1fr) auto;gap:.22rem .7rem}
+  .detail-layout{grid-template-columns:minmax(0,1fr)}
+  .detail-layout .object-mark{width:88px}
+  .composition{grid-template-columns:minmax(0,1fr);gap:0}
+  .match-card{min-height:0}
+  .match-card .object-mark{width:65px;margin-bottom:.5rem}
+  .connector{display:grid;place-items:center;height:77px}
+  .connector svg{width:77px;height:35px;transform:rotate(90deg)}
+  .match-summary{grid-template-columns:minmax(0,1fr);gap:.75rem}
+  .match-result{min-height:0}
+}
+
+.awaiting-route{visibility:hidden}
