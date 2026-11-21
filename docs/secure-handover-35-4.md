@@ -1,6 +1,6 @@
 # Adım 35.4 — Güvenli QR / Tek Kullanımlık Teslim Koduyla Eşya Teslimi
 
-**Durum (19 Kasım 2026):** Yalnızca kriptografik kod üreteci ve birim testleri hazırlandı. Bu aşamada teslim endpoint'i, veri tabanı tablosu, QR çizimi veya durum değişikliği henüz uygulanmadı.
+**Durum (Adım 35.4.2):** Kod üreteci 9/9 ve önceki tam .NET koşusu 278/278 geçti. ClaimHandoverTokens modeli ve doğrudan teslim için kod zorunlu API akışı eklendi. Yeni migration, yeni HTTP test koşusu, PostgreSQL doğrulaması ve arayüz henüz tamamlanmadı.
 
 ## Neden yeni akış?
 
@@ -20,5 +20,14 @@ Mevcut `POST /api/v1/claims/{id}/deliver` rotası, onaylı sahiplik başvurusund
 
 - QR **sahiplik kanıtı değildir**; kimlik veya eşyanın özgün ayrıntılarının bağımsız doğrulaması gerekir.
 - QR içerisine kişisel bilgi, JWT, e-posta, adres veya ilan açıklaması konulmaz.
-- Bu commit `HandoverTokenCodec` saf yardımcı bileşeni ve deterministik testlerini içerir; teslimi henüz değiştirmez.
+- Bu dalda doğrudan teslim rotası artık geçerli kod ve fiziksel teslim onayı gerektirir. Eski web arayüzü ve diğer teslim istemcileri güncellenmeden dal birleştirilmemelidir.
 - Gerçek PostgreSQL veritabanına migration uygulanması veya internet dağıtımı **yapılmaz**.
+
+## Adım 35.4.2 — İlk backend kapsamı (doğrudan bulan kişiyle teslim)
+
+- `POST /api/v1/claims/{id}/handover-code`: yalnızca onaylı talebin sahibi; ham kod ilk yanıtta, Cache-Control: no-store; SHA-256 özeti kayıt edilir.
+- `POST /api/v1/claims/{id}/deliver`: mevcut bulan kişi / onaylayan kişi yetkisi, `code` ve `physicalHandoverConfirmed: true` zorunlu. Kod atlama yok.
+- Claim satırı transaction içerisinde kilitlenir; iki aktif ve görünür ilan koşullu güncellenir. Token tüketimi, teslim zamanı, teslim eden kimliği ve bildirim aynı transaction içinde kaydedilir. Yeniden kod üretimi eski özeti değiştirir; DB tabanlı 5 saniye bekleme ve ayrı API istek limitleri uygulanır.
+- Kurumsal görevliye yetki verilmesi bu aşamada yoktur: eşyanın teslim noktasında kayıtlı fiziksel gözetimi/teslim sorumluluğu ayrıca modellenmeli; yalnızca görevli olmak yeterli değildir.
+- Yeni testler eski kodun reddi, yetkisiz kullanıcı, fiziksel onay, tekrar kullanım ve normal teslim akışını kapsar. Eşzamanlı tüketim, PostgreSQL işlevsel HTTP, migration ve tarayıcı kontrolleri sonraki güvenlik kapılarıdır. Mevcut test betiklerinde eski teslim sözleşmesini kullanan tüm çağrılar ayrıca denetlenmeli.
+- Gerçek PostgreSQL'e migration uygulanmaz. Kodlar ve özeti loglanmaz; yayın öncesinde tüm proxy/telemetri log politikaları da doğrulanmalıdır.
