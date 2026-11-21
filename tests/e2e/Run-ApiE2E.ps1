@@ -1347,6 +1347,86 @@ finally:
     Expect-Status 'Repeated race cancellation blocked' `
         $cancelTwice 409
 
+    # Step 35.5.1: structured search must enforce privacy at SQL level.
+    # Unique synthetic token prevents collisions with earlier E2E records.
+    Write-Host '6) Testing advanced server-side report search filters...' -ForegroundColor Cyan
+    $searchToken = 'Filter' + [Guid]::NewGuid().ToString('N').Substring(0, 12)
+    $filterFoundId = Make-Report 'Found' $b ($searchToken + ' Sony Kulaklik')
+    $filterOwnId = Make-Report 'Lost' $a ($searchToken + ' Own Kulaklik')
+    $filterResolvedId = Make-Report 'Found' $c ($searchToken + ' Resolved Kulaklik')
+    $filterResolved = Send-Api 'PATCH' ("/api/v1/reports/$filterResolvedId/status") @{
+        status = 'Resolved'
+    } $c
+    Expect-Status 'Mark synthetic comparison report Resolved' $filterResolved 200
+
+    $searchDay = [DateTimeOffset]::UtcNow.AddMinutes(-20).ToString('yyyy-MM-dd')
+    $searchPrior = [DateTimeOffset]::UtcNow.AddDays(-2).ToString('yyyy-MM-dd')
+    $searchNext = [DateTimeOffset]::UtcNow.AddDays(2).ToString('yyyy-MM-dd')
+    $searchPath = '/api/v1/search/reports'
+
+    Expect-Status 'Anonymous search remains unauthorized' (
+        Send-Api 'GET' ($searchPath + '?q=' + $searchToken)) 401
+    Expect-Status 'Unfiltered global listing is blocked' (
+        Send-Api 'GET' $searchPath $null $a) 400
+    Expect-Status 'One-character text search rejected' (
+        Send-Api 'GET' ($searchPath + '?q=x') $null $a) 400
+    Expect-Status 'Unrecognized report type rejected' (
+        Send-Api 'GET' ($searchPath + '?q=' + $searchToken + '&reportType=Delivered') $null $a) 400
+    Expect-Status 'Malformed calendar date rejected' (
+        Send-Api 'GET' ($searchPath + '?q=' + $searchToken + '&from=2026-02-30') $null $a) 400
+    Expect-Status 'Inverted date range rejected' (
+        Send-Api 'GET' ($searchPath + '?q=' + $searchToken +
+            '&from=' + $searchNext + '&to=' + $searchPrior) $null $a) 400
+    Expect-Status 'Unbounded result limit rejected' (
+        Send-Api 'GET' ($searchPath + '?q=' + $searchToken + '&limit=51') $null $a) 400
+
+    $filteredPath = $searchPath + '?q=' + $searchToken +
+        '&reportType=Found&category=Kulaklik&brand=sony&color=siyah' +
+        '&location=kutuphane&from=' + $searchPrior + '&to=' + $searchNext + '&limit=20'
+    $filteredResult = Send-Api 'GET' $filteredPath $null $a
+    Expect-Status 'Full multi-field search query succeeds' $filteredResult 200
+    $filterRows = @($filteredResult.Data)
+    Check 'Only visible foreign active item returned after all filters' (
+        $filterRows.Count -eq 1 -and $filterRows[0].id -eq $filterFoundId
+    )
+    $filterJson = $filteredResult.Data | ConvertTo-Json -Depth 5 -Compress
+    Check 'Search preview excludes owner, email, description, proof and phone' (
+        $filterJson -notmatch '(?i)ownerId|email|description|passwordHash|phone|proof'
+    )
+    Check 'Filter response exposes report type, category, brand and color' (
+        $filterRows[0].reportType -eq 'Found' -and
+        $filterRows[0].brand -eq 'Sony' -and
+        $filterRows[0].category -eq 'Kulaklik' -and
+        $filterRows[0].color -eq 'Siyah'
+    )
+
+    $onlyDay = Send-Api 'GET' ($searchPath + '?q=' + $searchToken +
+        '&from=' + $searchDay + '&to=' + $searchDay) $null $a
+    Expect-Status 'Same-day filter uses UTC calendar dates' $onlyDay 200
+    Check 'Same-day range includes synthetic 20-minute-old record' (
+        @($onlyDay.Data).Count -eq 1 -and @($onlyDay.Data)[0].id -eq $filterFoundId
+    )
+    $futureSearch = Send-Api 'GET' ($searchPath + '?q=' + $searchToken +
+        '&from=' + $searchNext) $null $a
+    Expect-Status 'Future date filter succeeds with empty list' $futureSearch 200
+    Check 'Future date excludes earlier synthetic item' (@($futureSearch.Data).Count -eq 0)
+
+    $wrongBrand = Send-Api 'GET' ($searchPath + '?q=' + $searchToken +
+        '&brand=Samsung') $null $a
+    Expect-Status 'Nonmatching brand filter query succeeds' $wrongBrand 200
+    Check 'Wrong brand returns no results' (@($wrongBrand.Data).Count -eq 0)
+
+    $filterOnly = Send-Api 'GET' (
+        $searchPath + '?reportType=Found&brand=Sony&limit=1'
+    ) $null $a
+    Expect-Status 'Filter-only query without text supported' $filterOnly 200
+    Check 'Filter-only query always respects limit' (@($filterOnly.Data).Count -le 1)
+    Check 'Filter-only result excludes own and resolved reports' (
+        @($filterOnly.Data | Where-Object {
+            $_.id -eq $filterOwnId -or $_.id -eq $filterResolvedId
+        }).Count -eq 0
+    )
+
     Write-Host 'Concurrent cancellation test completed.' -ForegroundColor Green
     Write-Host "SUCCESS: $script:checks automated HTTP/database checks passed." -ForegroundColor Green
     Write-Host 'The production/development SQLite database was not touched.' -ForegroundColor Green
