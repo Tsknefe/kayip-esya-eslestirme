@@ -248,13 +248,7 @@ finally{
  $demoLeaf=Split-Path $script:tempDir -Leaf
  if($script:demoReady -and
     $script:tempDir -is [string] -and
-    $demoLeaf -match '^KE-HandoverDemo-[0-9a-f]{32} -and
-    [string]::Equals($actualParent,$demoParent,[StringComparison]::OrdinalIgnoreCase) -and
-    (Test-Path -LiteralPath $script:tempDir)){
-  Remove-Item -LiteralPath $script:tempDir -Recurse -Force -ErrorAction SilentlyContinue
- }
-}
- -and
+    $demoLeaf -match '^KE-HandoverDemo-[0-9a-f]{32}$' -and
     [string]::Equals($actualParent,$demoParent,[StringComparison]::OrdinalIgnoreCase) -and
     (Test-Path -LiteralPath $script:tempDir)){
   Remove-Item -LiteralPath $script:tempDir -Recurse -Force -ErrorAction SilentlyContinue
