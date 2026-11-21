@@ -24,3 +24,23 @@ geçerli olduğuna mevcut iş kayıtlarına göre karar vermelidir. Migration
 ön kontrolü ve indeks oluşturma, yazmaları bekleten tablo kilidi altında
 aynı transaction içinde gerçekleşir. Büyük tablolarda uygulama için bakım
 penceresi planlayın.
+
+## PostgreSQL uygulama sınırları
+
+EF Core, bu migration'ı ve migration geçmişine eklenen kaydı aynı
+transaction'da uygular. Üretilen PostgreSQL idempotent SQL'inde de
+`START TRANSACTION` ve `COMMIT` sınırları korunmalıdır. Tablo kilidi,
+çakışma kontrolü ve indeks DDL'i ayrıca tek bir PostgreSQL `DO` bloğunda
+yer alır. Yazmalar, ön kontrol ile indeksin oluşturulması arasına giremez.
+
+Manuel uygulamada gözden geçirilmiş idempotent dosyayı bağlantı ayarları
+önceden doğrulanmış bir PostgreSQL oturumunda, ilk hatada duracak şekilde
+çalıştırın. Örneğin, hedefi doğrulanmış `PGSERVICE` ile:
+
+```bash
+psql -X -v ON_ERROR_STOP=1 -f ownership-approval-idempotent.sql
+```
+
+Script'i `--no-transactions` ile üretmeyin, transaction ifadelerini silmeyin
+ve migration geçmişi kaydını ayrı çalıştırmayın. Bir hata alınırsa çakışmanın
+nedenini inceleyin ve sonraki migration'lara geçmeden önce yeniden doğrulayın.

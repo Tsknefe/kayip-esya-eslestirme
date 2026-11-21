@@ -139,6 +139,14 @@ public static class OwnershipClaimEndpoints
 
         var status = request.Decision == ClaimDecision.Approve
             ? OwnershipClaimStatus.Approved : OwnershipClaimStatus.Rejected;
+        // Microsoft.Data.Sqlite starts a non-deferred write transaction by default.
+        // No other writer can create a winner between this lookup and our update.
+        // The provider exposes the extended UNIQUE code, but not the violated index name.
+        if (db.Database.IsSqlite() && status == OwnershipClaimStatus.Approved &&
+            await db.OwnershipClaims.AnyAsync(c => c.FoundReportId == claim.FoundReportId &&
+                (c.Status == OwnershipClaimStatus.Approved || c.Status == OwnershipClaimStatus.Delivered), ct))
+            return Results.Conflict(new { message = "Bu bulunan esya icin onayli bir talep var." });
+
         var reviewedAt = DateTime.UtcNow;
         int changed;
         try
@@ -162,15 +170,6 @@ public static class OwnershipClaimEndpoints
             await tx.RollbackAsync(CancellationToken.None);
             return Results.Conflict(new { message = "Bu bulunan esya icin onayli bir talep var." });
         }
-        catch (SqliteException e) when (status == OwnershipClaimStatus.Approved &&
-            e.SqliteExtendedErrorCode == 2067 &&
-            e.Message == "SQLite Error 19: 'UNIQUE constraint failed: OwnershipClaims.FoundReportId'.")
-        {
-            // SQLite reports the indexed columns instead of the index name.
-            await tx.RollbackAsync(CancellationToken.None);
-            return Results.Conflict(new { message = "Bu bulunan esya icin onayli bir talep var." });
-        }
-
         if (changed != 1)
             return Results.Conflict(new { message = "Talep bu durumda degerlendirilemez." });
 

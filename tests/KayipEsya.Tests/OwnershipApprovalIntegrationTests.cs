@@ -113,7 +113,27 @@ public sealed class OwnershipApprovalIntegrationTests
     }
 
     [Fact]
-    public async Task MigrationPreflightRejectsExistingConflictsWithoutChangingRows()
+    public async Task UnrelatedUniqueViolationInReviewUpdateIsNotAConflict()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var fixture = await Fixture.StartAsync();
+        await using var db = fixture.CreateContext();
+        await db.Database.ExecuteSqlRawAsync("""
+            CREATE UNIQUE INDEX "UX_SyntheticReviewer" ON "OwnershipClaims" ("ReviewerId");
+            """, ct);
+
+        using var first = await fixture.ReviewAsync(fixture.First);
+        using var unrelated = await fixture.ReviewAsync(fixture.Independent);
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        Assert.Equal(HttpStatusCode.InternalServerError, unrelated.StatusCode);
+        Assert.Equal(OwnershipClaimStatus.Pending, (await db.OwnershipClaims.FindAsync([fixture.Independent], ct))!.Status);
+        Assert.Equal(1, await db.UserNotifications.CountAsync(ct));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MigrationPreflightRejectsExistingConflictsWithoutChangingRows(bool manualScript)
     {
         var ct = TestContext.Current.CancellationToken;
         await using var fixture = await Fixture.StartAsync(previousMigration: true);
@@ -123,7 +143,15 @@ public sealed class OwnershipApprovalIntegrationTests
         claims.Single(c => c.Id == fixture.Second).Status = OwnershipClaimStatus.Delivered;
         await db.SaveChangesAsync(ct);
 
-        var failure = await Record.ExceptionAsync(() => db.Database.MigrateAsync(ct));
+        var migrations = db.Database.GetMigrations().ToArray();
+        string? script = manualScript ? db.GetService<IMigrator>().GenerateScript(
+            migrations[^2], migrations[^1], fixture.IsPostgres ?
+                MigrationsSqlGenerationOptions.Idempotent : MigrationsSqlGenerationOptions.Default) : null;
+        Task ApplyAsync(AppDbContext context) => script is null
+            ? context.Database.MigrateAsync(ct)
+            : context.Database.ExecuteSqlRawAsync(script, ct);
+
+        var failure = await Record.ExceptionAsync(() => ApplyAsync(db));
         Assert.NotNull(failure);
         Assert.Contains(fixture.IsPostgres ? "multiple Approved or Delivered claims" :
             "ResolveDuplicateWinningOwnershipClaimsBeforeMigration", failure.Message);
@@ -133,6 +161,17 @@ public sealed class OwnershipApprovalIntegrationTests
         Assert.Equal(1, await check.OwnershipClaims.CountAsync(c => c.Status == OwnershipClaimStatus.Approved, ct));
         Assert.Equal(1, await check.OwnershipClaims.CountAsync(c => c.Status == OwnershipClaimStatus.Delivered, ct));
         Assert.Equal(3, await check.OwnershipClaims.CountAsync(ct));
+
+        // Resolve only the synthetic conflict and apply the same migration again.
+        await check.OwnershipClaims.Where(c => c.Id == fixture.Second)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(c => c.Status, OwnershipClaimStatus.Pending), ct);
+        await ApplyAsync(check);
+        Assert.Empty(await check.Database.GetPendingMigrationsAsync(ct));
+        if (manualScript && fixture.IsPostgres) await ApplyAsync(check);
+
+        await Assert.ThrowsAnyAsync<DbException>(async () =>
+            await check.OwnershipClaims.Where(c => c.Id == fixture.Second)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(c => c.Status, OwnershipClaimStatus.Delivered), ct));
     }
 
     [Fact]

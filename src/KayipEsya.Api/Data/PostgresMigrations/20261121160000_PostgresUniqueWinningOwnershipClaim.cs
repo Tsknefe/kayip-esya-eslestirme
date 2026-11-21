@@ -6,12 +6,14 @@ public partial class PostgresUniqueWinningOwnershipClaim : Migration
 {
     protected override void Up(MigrationBuilder migrationBuilder)
     {
-        // Keep writes blocked between the preflight and index creation.
+        // Keep the lock, preflight and DDL in one PostgreSQL statement, including
+        // in generated scripts. The EF transaction also covers migration history.
         migrationBuilder.Sql("""
-            LOCK TABLE "OwnershipClaims" IN SHARE ROW EXCLUSIVE MODE;
             DO $preflight$
             DECLARE conflicting_reports bigint;
             BEGIN
+                LOCK TABLE "OwnershipClaims" IN SHARE ROW EXCLUSIVE MODE;
+
                 SELECT COUNT(*) INTO conflicting_reports
                 FROM (
                     SELECT "FoundReportId"
@@ -25,15 +27,11 @@ public partial class PostgresUniqueWinningOwnershipClaim : Migration
                     RAISE EXCEPTION 'Ownership approval migration blocked: % found reports have multiple Approved or Delivered claims.', conflicting_reports
                         USING HINT = 'Review the conflicting claims before retrying. No claim rows were changed.';
                 END IF;
+
+                CREATE UNIQUE INDEX "UX_OwnershipClaims_FoundReportId_Winning"
+                    ON "OwnershipClaims" ("FoundReportId") WHERE "Status" IN (1, 4);
             END $preflight$;
             """);
-
-        migrationBuilder.CreateIndex(
-            name: "UX_OwnershipClaims_FoundReportId_Winning",
-            table: "OwnershipClaims",
-            column: "FoundReportId",
-            unique: true,
-            filter: "\"Status\" IN (1, 4)");
     }
 
     protected override void Down(MigrationBuilder migrationBuilder)
