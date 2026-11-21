@@ -12,7 +12,7 @@ const handover = require("../user-portal/handover.js");
 const qrcode = require("../user-portal/vendor/qrcode-generator.js");
 const license = fs.readFileSync(path.join(root, "vendor", "qrcode-generator.LICENSE"), "utf8");
 const claimId = "11111111-1111-4111-8111-111111111111";
-const valid = "AbCdEfGhiJkLMNoPqRsTuVwXyZ0123456789_abCDefGH";
+const valid = "AbCdEfGhiJkLMNoPqRsTuVwXyZ0123456789_abCDef";
 
 test("handover accepts only 43-character ASCII URL-safe codes", () => {
   assert.equal(valid.length, 43);
