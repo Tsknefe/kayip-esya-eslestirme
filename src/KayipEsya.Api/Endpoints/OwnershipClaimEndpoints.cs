@@ -4,6 +4,7 @@ using KayipEsya.Api.Models;
 using KayipEsya.Api.Services;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace KayipEsya.Api.Endpoints;
 
@@ -128,32 +129,61 @@ public static class OwnershipClaimEndpoints
         if (request.Decision == ClaimDecision.Approve && !request.OwnershipVerified)
             return Results.BadRequest(new { message = "Onaydan once manuel sahiplik dogrulamasi gerekir." });
 
-        // SQLite serializes write transactions, limiting conflicting decisions.
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        var claim = await db.OwnershipClaims
+        var claim = await db.OwnershipClaims.AsNoTracking()
             .Include(c => c.LostReport).Include(c => c.FoundReport)
             .FirstOrDefaultAsync(c => c.Id == id && c.FoundReport.OwnerId == reviewerId, ct);
         if (claim is null) return Results.NotFound();
         if (!OwnershipClaimRules.CanReview(claim, reviewerId))
             return Results.Conflict(new { message = "Talep bu durumda degerlendirilemez." });
 
-        if (request.Decision == ClaimDecision.Approve &&
-            await db.OwnershipClaims.AnyAsync(c => c.Id != id &&
-                c.FoundReportId == claim.FoundReportId &&
-                (c.Status == OwnershipClaimStatus.Approved ||
-                 c.Status == OwnershipClaimStatus.Delivered), ct))
-            return Results.Conflict(new { message = "Bu bulunan esya icin onayli bir talep var." });
-
-        claim.Status = request.Decision == ClaimDecision.Approve
+        var status = request.Decision == ClaimDecision.Approve
             ? OwnershipClaimStatus.Approved : OwnershipClaimStatus.Rejected;
-        claim.ReviewerId = reviewerId;
-        claim.ReviewedAtUtc = DateTime.UtcNow;
+        var reviewedAt = DateTime.UtcNow;
+        int changed;
+        try
+        {
+            changed = await db.OwnershipClaims
+                .Where(c => c.Id == id && c.Status == OwnershipClaimStatus.Pending &&
+                    c.RequesterId != reviewerId &&
+                    db.Reports.Any(r => r.Id == c.FoundReportId && r.OwnerId == reviewerId &&
+                        r.Status == ReportStatus.Active && !r.IsHidden) &&
+                    db.Reports.Any(r => r.Id == c.LostReportId &&
+                        r.Status == ReportStatus.Active && !r.IsHidden))
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(c => c.Status, status)
+                    .SetProperty(c => c.ReviewerId, reviewerId)
+                    .SetProperty(c => c.ReviewedAtUtc, reviewedAt), ct);
+        }
+        catch (PostgresException e) when (status == OwnershipClaimStatus.Approved &&
+            e.SqlState == PostgresErrorCodes.UniqueViolation &&
+            e.TableName == "OwnershipClaims" && e.ConstraintName == AppDbContext.UniqueWinningClaimIndex)
+        {
+            await tx.RollbackAsync(CancellationToken.None);
+            return Results.Conflict(new { message = "Bu bulunan esya icin onayli bir talep var." });
+        }
+        catch (SqliteException e) when (status == OwnershipClaimStatus.Approved &&
+            e.SqliteExtendedErrorCode == 2067 &&
+            e.Message == "SQLite Error 19: 'UNIQUE constraint failed: OwnershipClaims.FoundReportId'.")
+        {
+            // SQLite reports the indexed columns instead of the index name.
+            await tx.RollbackAsync(CancellationToken.None);
+            return Results.Conflict(new { message = "Bu bulunan esya icin onayli bir talep var." });
+        }
+
+        if (changed != 1)
+            return Results.Conflict(new { message = "Talep bu durumda degerlendirilemez." });
+
         UserNotificationService.Queue(
             db, claim.RequesterId, reviewerId,
             UserNotificationKind.ClaimReviewed, claim.Id,
             $"claim:{claim.Id:N}:reviewed");
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
+
+        claim.Status = status;
+        claim.ReviewerId = reviewerId;
+        claim.ReviewedAtUtc = reviewedAt;
         return Results.Ok(OwnershipClaimResponse.From(claim));
     }
 
