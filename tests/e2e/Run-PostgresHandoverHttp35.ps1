@@ -305,33 +305,33 @@ finally{
   }catch{}
   $script:api.Dispose()
  }
- if($script:started -and $script:container -match '^ke-pg3545-[0-9a-f]{12}
- if(Test-Path $script:temp){
-  if($script:success){Remove-Item $script:temp -Recurse -Force -ErrorAction SilentlyContinue}
-  else{Write-Host ('Local-only scratch API diagnostic logs: '+$script:temp) -ForegroundColor Yellow}
- }
- Write-Host 'No real PostgreSQL migration, backup changes, commit or push.' -ForegroundColor Cyan
-}
-){
-  # Remove only the uniquely named scratch container, not any Compose service.
-  # When it exited unexpectedly, retain startup logs locally for diagnosis.
-  $oldPref=$ErrorActionPreference
+ if($script:started -and $script:container -match '^ke-pg3545-[0-9a-f]{12}$'){
+  # Only the uniquely named disposable scratch container may be removed.
+  $cleanupPreference=$ErrorActionPreference
   try {
    $ErrorActionPreference='Continue'
    if(-not $script:success){
     $scratchLog=Join-Path $script:temp 'scratch-postgres.log'
-    & docker logs $script:container 2>&1 | Out-File -LiteralPath $scratchLog -Encoding utf8
-    Write-Host ('Scratch-only PostgreSQL log (local): '+$scratchLog) -ForegroundColor Yellow
+    try {
+     & docker logs $script:container 2>&1 |
+       Out-File -LiteralPath $scratchLog -Encoding utf8
+     Write-Host ('Scratch-only PostgreSQL diagnostics retained LOCALLY: '+$scratchLog) -ForegroundColor Yellow
+    }catch{
+     Write-Host 'Scratch PostgreSQL logs unavailable; other containers untouched.' -ForegroundColor Yellow
+    }
    }
    & docker rm -f $script:container *> $null
    if($LASTEXITCODE -ne 0){
-    Write-Host ('WARNING: inspect only this scratch container manually: '+$script:container) -ForegroundColor Yellow
+    Write-Host ('WARNING: inspect ONLY this scratch container: '+$script:container) -ForegroundColor Yellow
    }
-  } finally { $ErrorActionPreference=$oldPref }
+  } finally { $ErrorActionPreference=$cleanupPreference }
  }
- if(Test-Path $script:temp){
-  if($script:success){Remove-Item $script:temp -Recurse -Force -ErrorAction SilentlyContinue}
-  else{Write-Host ('Local-only scratch API diagnostic logs: '+$script:temp) -ForegroundColor Yellow}
+ if(Test-Path -LiteralPath $script:temp){
+  if($script:success){
+   Remove-Item -LiteralPath $script:temp -Recurse -Force -ErrorAction SilentlyContinue
+  } else {
+   Write-Host ('Scratch API diagnostics retained LOCALLY: '+$script:temp) -ForegroundColor Yellow
+  }
  }
  Write-Host 'No real PostgreSQL migration, backup changes, commit or push.' -ForegroundColor Cyan
 }
