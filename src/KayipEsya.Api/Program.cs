@@ -134,6 +134,8 @@ if (allowedFrontendOrigins.Length != 0)
             .AllowAnyMethod()));
 }
 
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<AuthAbuseProtection>();
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -340,6 +342,7 @@ if (allowedFrontendOrigins.Length != 0)
     app.UseCors("configured-frontend");
 app.UseAuthentication();
 app.UseRateLimiter();
+app.Use(AuthAbuseProtection.ApplyIpQuotaAsync);
 app.UseAuthorization();
 app.MapGet("/health", () => Results.Ok(new { status = "ok", service = "kayip-esya-api" }))
     .WithTags("System");

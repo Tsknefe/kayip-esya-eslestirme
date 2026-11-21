@@ -1,6 +1,7 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Net.Mail;
 using System.Security.Claims;
+using System.Security.Cryptography;
 using KayipEsya.Api.Contracts;
 using KayipEsya.Api.Data;
 using KayipEsya.Api.Models;
@@ -12,11 +13,17 @@ namespace KayipEsya.Api.Endpoints;
 
 public static class AuthEndpoints
 {
+    private static readonly AppUser DummyUser = new();
+    private static readonly string DummyPasswordHash = new PasswordHasher<AppUser>()
+        .HashPassword(DummyUser, Convert.ToHexString(RandomNumberGenerator.GetBytes(32)));
+
     public static IEndpointRouteBuilder MapAuthEndpoints(this IEndpointRouteBuilder app)
     {
         var auth = app.MapGroup("/api/v1/auth").WithTags("Authentication");
-        auth.MapPost("/register", RegisterAsync);
-        auth.MapPost("/token", LoginAsync);
+        auth.MapPost("/register", RegisterAsync)
+            .WithMetadata(new AuthAbuseProtection.IpQuotaMarker(AuthAbuseProtection.IpQuota.Register));
+        auth.MapPost("/token", LoginAsync)
+            .WithMetadata(new AuthAbuseProtection.IpQuotaMarker(AuthAbuseProtection.IpQuota.Login));
         auth.MapGet("/me", MeAsync).RequireAuthorization();
         return app;
     }
@@ -44,15 +51,48 @@ public static class AuthEndpoints
 
     private static async Task<IResult> LoginAsync(
         LoginRequest request, AppDbContext db, IPasswordHasher<AppUser> hasher,
-        JwtTokenService tokens, CancellationToken ct)
+        JwtTokenService tokens, AuthAbuseProtection protection, HttpContext context,
+        CancellationToken ct)
     {
         string email = (request.Email ?? "").Trim().ToLowerInvariant();
-        var user = await db.Users.SingleOrDefaultAsync(u => u.Email == email, ct);
-        if (user is null || request.Password is null ||
-            hasher.VerifyHashedPassword(user, user.PasswordHash, request.Password)
-                == PasswordVerificationResult.Failed)
+        if (email.Length > 254) email = "";
+        using var attempt = protection.TryBegin(context.Connection.RemoteIpAddress, email,
+            out var retryAfter, out bool capacityReached);
+        if (attempt is null && !capacityReached)
+        {
+            AuthAbuseProtection.SetRetryAfter(context, retryAfter);
+            return Results.StatusCode(StatusCodes.Status429TooManyRequests);
+        }
+
+        if (capacityReached &&
+            protection.CheckOverflowQuota(context.Connection.RemoteIpAddress) is { } overflowRetry)
+        {
+            AuthAbuseProtection.SetRetryAfter(context, overflowRetry);
+            return Results.StatusCode(StatusCodes.Status429TooManyRequests);
+        }
+
+        var user = email.Length == 0 ? null :
+            await db.Users.SingleOrDefaultAsync(u => u.Email == email, ct);
+        // Perform comparable password hashing for unknown accounts as well.
+        var verification = hasher.VerifyHashedPassword(user ?? DummyUser,
+            user?.PasswordHash ?? DummyPasswordHash, request.Password ?? "");
+        if (user is null || request.Password is null || verification == PasswordVerificationResult.Failed)
+        {
+            // The IP quota still bounds verification when the account table is full.
+            // Existing account windows stay intact. Untracked failures are rejected.
+            if (capacityReached)
+            {
+                AuthAbuseProtection.SetRetryAfter(context, retryAfter);
+                return Results.StatusCode(StatusCodes.Status429TooManyRequests);
+            }
+
+            attempt?.Fail();
             return Results.Unauthorized();
-        return Results.Ok(new TokenResponse(tokens.Create(user)));
+        }
+
+        var token = tokens.Create(user);
+        attempt?.Succeed();
+        return Results.Ok(new TokenResponse(token));
     }
 
     private static async Task<IResult> MeAsync(
