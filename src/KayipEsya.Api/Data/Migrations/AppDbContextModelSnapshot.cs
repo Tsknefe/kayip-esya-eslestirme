@@ -89,6 +89,33 @@ namespace KayipEsya.Api.Data.Migrations
                     b.ToTable("Users");
                 });
 
+            modelBuilder.Entity("KayipEsya.Api.Models.ClaimHandoverToken", b =>
+                {
+                    b.Property<Guid>("OwnershipClaimId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CodeSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("ConsumedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("ConsumedById")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("ExpiresAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("IssuedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("OwnershipClaimId");
+
+                    b.ToTable("ClaimHandoverTokens", (string)null);
+                });
+
             modelBuilder.Entity("KayipEsya.Api.Models.ClaimMessage", b =>
                 {
                     b.Property<Guid>("Id")
@@ -539,6 +566,15 @@ namespace KayipEsya.Api.Data.Migrations
                     b.HasIndex("RecipientId", "CreatedAtUtc", "Id");
 
                     b.ToTable("UserNotifications", (string)null);
+                });
+
+            modelBuilder.Entity("KayipEsya.Api.Models.ClaimHandoverToken", b =>
+                {
+                    b.HasOne("KayipEsya.Api.Models.OwnershipClaim", null)
+                        .WithOne()
+                        .HasForeignKey("KayipEsya.Api.Models.ClaimHandoverToken", "OwnershipClaimId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("KayipEsya.Api.Models.ClaimMessage", b =>

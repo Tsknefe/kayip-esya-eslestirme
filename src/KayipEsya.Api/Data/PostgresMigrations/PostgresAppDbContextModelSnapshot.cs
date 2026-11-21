@@ -94,6 +94,33 @@ namespace KayipEsya.Api.Data.PostgresMigrations
                     b.ToTable("Users");
                 });
 
+            modelBuilder.Entity("KayipEsya.Api.Models.ClaimHandoverToken", b =>
+                {
+                    b.Property<Guid>("OwnershipClaimId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("CodeSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTime?>("ConsumedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ConsumedById")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("ExpiresAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("IssuedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("OwnershipClaimId");
+
+                    b.ToTable("ClaimHandoverTokens", (string)null);
+                });
+
             modelBuilder.Entity("KayipEsya.Api.Models.ClaimMessage", b =>
                 {
                     b.Property<Guid>("Id")
@@ -544,6 +571,15 @@ namespace KayipEsya.Api.Data.PostgresMigrations
                     b.HasIndex("RecipientId", "CreatedAtUtc", "Id");
 
                     b.ToTable("UserNotifications", (string)null);
+                });
+
+            modelBuilder.Entity("KayipEsya.Api.Models.ClaimHandoverToken", b =>
+                {
+                    b.HasOne("KayipEsya.Api.Models.OwnershipClaim", null)
+                        .WithOne()
+                        .HasForeignKey("KayipEsya.Api.Models.ClaimHandoverToken", "OwnershipClaimId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("KayipEsya.Api.Models.ClaimMessage", b =>
