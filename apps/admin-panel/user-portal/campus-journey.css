@@ -1,0 +1,207 @@
+/* The previous portal stylesheet remains the fallback when the HTML flag is off. */
+.journey-intro, .journey-campus, .journey-skip { display: none; }
+html[data-campus-journey] {
+  --cj-paper: #f7f5ed;
+  --cj-ink: #192923;
+  --cj-muted: #4a5d54;
+  --cj-green: #174b3e;
+  --cj-rule: #c1c9bd;
+  --cj-mint: #e0eee5;
+  --cj-accent: #ad3624;
+  --cj-route: #e44c36;
+  --cj-display: Georgia, "Times New Roman", serif;
+  --cj-gutter: clamp(18px, 5vw, 88px);
+  background: var(--cj-paper);
+  color: var(--cj-ink);
+}
+html[data-campus-journey] [hidden] { display: none !important; }
+html[data-campus-journey] :focus-visible {
+  outline: 3px solid var(--cj-accent);
+  outline-offset: 3px;
+}
+html[data-campus-journey] .journey-skip {
+  display: block;
+  position: fixed;
+  z-index: 1001;
+  left: 1rem;
+  top: 1rem;
+  padding: .65rem 1rem;
+  clip-path: inset(50%);
+  background: var(--cj-green);
+  color: white;
+}
+html[data-campus-journey] .journey-skip:focus { clip-path: none; }
+html[data-campus-journey] .topbar {
+  padding-inline: var(--cj-gutter);
+  background: var(--cj-paper);
+  border-color: var(--cj-rule);
+}
+html[data-campus-journey] .brand { color: var(--cj-ink); }
+html[data-campus-journey] .logo { background: var(--cj-green); color: white; border-radius: 50%; }
+html[data-campus-journey] main { max-width: 1660px; padding-inline: var(--cj-gutter); }
+html[data-campus-journey] .eyebrow { color: var(--cj-green); letter-spacing: .13em; }
+html[data-campus-journey] h1, html[data-campus-journey] .journey-ledger-layout h2,
+html[data-campus-journey] #match-results h2 { font-family: var(--cj-display); font-weight: 400; }
+html[data-campus-journey] .heading h1 { font-size: clamp(2rem, 4.3vw, 4.5rem); }
+html[data-campus-journey] .heading p { color: var(--cj-muted); }
+html[data-campus-journey] .nav button.active,
+html[data-campus-journey] .auth-panel .btn.primary,
+html[data-campus-journey] .journey-ledger-heading .btn.primary,
+html[data-campus-journey] .journey-ledger .btn.primary,
+html[data-campus-journey] #match-results .btn.primary {
+  background: var(--cj-green);
+  border-color: var(--cj-green);
+  color: white;
+}
+html[data-campus-journey] .nav { border-color: var(--cj-rule); }
+html[data-campus-journey] .nav button { border-radius: 4px; color: var(--cj-green); }
+
+html[data-campus-journey] #auth-view {
+  display: grid;
+  grid-template-columns: minmax(0,.94fr) minmax(0,1.06fr);
+  grid-template-areas: "intro campus" "form campus";
+  align-content: center;
+  gap: clamp(12px, 1.6vw, 28px) clamp(22px, 5vw, 93px);
+  min-height: calc(100svh - 180px);
+  padding-block: clamp(18px, 3.5vw, 65px);
+}
+html[data-campus-journey] .journey-legacy-intro { display: none; }
+html[data-campus-journey] .journey-intro {
+  display: block;
+  grid-area: intro;
+  align-self: end;
+  margin: 0;
+}
+html[data-campus-journey] .journey-intro h1 {
+  font-size: clamp(3.3rem, 7.2vw, 8rem);
+  letter-spacing: -.075em;
+  line-height: .95;
+  margin: .7rem 0 1.1rem;
+}
+.journey-intro h1 em { color: var(--cj-accent); font-weight: 400; }
+.journey-reveal { display: block; overflow: clip; padding-bottom: .08em; margin-bottom: -.08em; }
+.journey-reveal > span { display: block; }
+html[data-campus-journey] .journey-intro p { color: var(--cj-muted); margin: 0; line-height: 1.5; }
+html[data-campus-journey] .auth-panel {
+  grid-area: form;
+  align-self: start;
+  padding: 1rem 0 0;
+  border: 0;
+  border-top: 1px solid var(--cj-rule);
+  border-radius: 0;
+  box-shadow: none;
+  background: none;
+}
+html[data-campus-journey] .auth-panel .tabs { margin-bottom: 1rem; }
+html[data-campus-journey] .auth-panel .tab.active { background: var(--cj-mint); color: var(--cj-green); }
+html[data-campus-journey] .auth-panel label { color: var(--cj-green); }
+html[data-campus-journey] .auth-panel input { background: #fffdf7; border-color: #9daf9f; border-radius: 4px; }
+html[data-campus-journey] .auth-panel .hint { color: var(--cj-muted); }
+html[data-campus-journey] .auth-panel .btn { border-radius: 4px; }
+html[data-campus-journey] .journey-campus {
+  display: grid;
+  grid-area: campus;
+  grid-template-rows: auto 1fr auto;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  margin: 0;
+  align-self: center;
+  background: #dceae0;
+  border: 1px solid #99b3a6;
+}
+.journey-campus .campus-grid {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background-image: linear-gradient(#56816d20 1px, transparent 1px),
+    linear-gradient(90deg, #56816d20 1px, transparent 1px);
+  background-size: 30px 30px;
+}
+.journey-campus .campus-art { display: block; width: 100%; height: auto; }
+.journey-campus .print-top, .journey-campus figcaption {
+  display: flex;
+  justify-content: space-between;
+  padding: .8rem 1rem;
+  color: var(--cj-green);
+  font-size: .78rem;
+  font-weight: 750;
+  letter-spacing: .09em;
+}
+.journey-campus .print-top { border-bottom: 1px solid #99b3a6; }
+.journey-campus figcaption { border-top: 1px solid #99b3a6; justify-content: flex-start; gap: 1.4rem; }
+.journey-campus figcaption i { display: inline-block; width: .55rem; height: .55rem; border-radius: 50%; background: var(--cj-route); }
+.journey-campus figcaption span+span i { background: transparent; border: 1px solid var(--cj-accent); }
+
+.journey-guide { fill: none; stroke: #81988a; stroke-dasharray: 2 5; stroke-width: 1; }
+.journey-stroke { fill: none; stroke: var(--cj-route); stroke-width: 2; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.journey-origin { fill: var(--cj-paper); stroke: var(--cj-accent); stroke-width: 1.5; }
+.journey-end { fill: var(--cj-route); }
+.journey-arrival { fill: none; stroke: var(--cj-accent); stroke-width: 1; transform-box: fill-box; transform-origin: center; }
+.journey-ledger-layout { display: grid; grid-template-columns: minmax(0,1fr) minmax(180px,.32fr); gap: clamp(16px,4vw,65px); align-items: start; }
+.journey-ledger { border-top: 1px solid var(--cj-rule); gap: 0; min-width: 0; }
+.journey-report { border-bottom: 1px solid var(--cj-rule); min-width: 0; }
+.journey-report-summary {
+  display: grid;
+  grid-template-columns: clamp(42px,6vw,76px) minmax(0,1.2fr) minmax(0,.75fr) auto;
+  gap: .8rem 1.35rem;
+  align-items: center;
+  min-width: 0;
+  padding: 1rem .4rem;
+  cursor: pointer;
+  list-style: none;
+}
+.journey-report-summary::-webkit-details-marker { display: none; }
+.journey-report-summary:hover, .journey-report[open] .journey-report-summary { background: #e8eee2; }
+.journey-report-name, .journey-report-meta { display: grid; gap: .4rem; min-width: 0; overflow-wrap: anywhere; }
+.journey-report-name strong, .journey-match-card h3 {
+  font: 400 clamp(1.35rem,2.65vw,2.6rem)/1.12 var(--cj-display);
+  letter-spacing: -.045em;
+}
+.journey-report-tags { display: flex; flex-wrap: wrap; gap: .25rem; }
+.journey-report-meta { color: var(--cj-muted); font-size: .9rem; }
+.journey-arrow { color: var(--cj-accent); transition: transform 200ms ease; }
+.journey-report[open] .journey-arrow { transform: rotate(90deg); }
+.journey-item-mark { display: grid; place-items: center; aspect-ratio: 1.1; background: var(--cj-mint); color: var(--cj-green); border: 1px solid #a6baab; }
+.journey-item-mark svg { width: 48%; max-width: 36px; }
+.journey-report-detail { padding: .2rem .5rem 1.25rem; overflow-wrap: anywhere; }
+.journey-report-detail h3 { font-family: var(--cj-display); font-size: clamp(1.3rem,2.5vw,2rem); }
+.journey-report-detail .actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.journey-photo { margin-top: .75rem; }
+.journey-photo p:empty { display: none; }
+.journey-thumbnail { max-width: min(100%, 280px); height: auto; display: block; }
+.journey-field-note { background: #e3eee5; border: 1px solid #b7c8bc; padding: .9rem 1.15rem; color: var(--cj-green); }
+.journey-field-note svg { width: 100%; max-height: 105px; }
+.journey-field-note p { line-height: 1.5; }
+
+html[data-campus-journey] #match-results { box-shadow: none; border-color: var(--cj-rule); border-radius: 4px; background: #fffcf3; }
+html[data-campus-journey] #match-results .journey-result { display: block; padding: .8rem 0; margin-block: .85rem; border: 0; border-top: 1px solid var(--cj-rule); background: none; }
+.journey-pair { display: grid; grid-template-columns: minmax(0,1fr) clamp(60px,16vw,220px) minmax(0,1fr); align-items: center; }
+.journey-pair > svg { display: block; width: 100%; overflow: visible; }
+.journey-match-card { display: grid; align-content: start; align-self: stretch; gap: .42rem; min-width: 0; min-height: 170px; padding: clamp(.7rem,2vw,1.5rem); border: 1px solid var(--cj-rule); background: #fbf4e8; overflow-wrap: anywhere; }
+.journey-match-card.found { background: var(--cj-mint); }
+.journey-match-card .journey-item-mark { width: clamp(44px,6vw,72px); }
+html[data-campus-journey] #match-results .journey-match-card h3 { font: 400 clamp(1.3rem, 2.9vw, 2.6rem)/1.1 var(--cj-display); margin: 0; }
+html[data-campus-journey] #match-results .journey-match-card p { margin: 0; }
+.journey-match-evidence { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: start; gap: .6rem 1.15rem; margin-top: 1rem; }
+.journey-match-evidence .score { font: 400 clamp(1.1rem, 2.5vw, 2rem)/1.12 var(--cj-display); color: var(--cj-green); }
+
+@media (max-width: 760px) {
+  html[data-campus-journey] .topbar { height: auto; min-height: 72px; flex-wrap: wrap; gap: .55rem; padding-block: .65rem; }
+  html[data-campus-journey] .account { flex-wrap: wrap; }
+  html[data-campus-journey] #auth-view { grid-template-columns: minmax(0,1fr); grid-template-areas: "intro" "form" "campus"; gap: 1.2rem; }
+  html[data-campus-journey] .journey-intro h1 { font-size: clamp(3.1rem,11vw,4.4rem); margin-bottom: .8rem; }
+  .journey-ledger-layout { grid-template-columns: minmax(0,1fr); }
+}
+@media (max-width: 620px) {
+  .journey-report-summary { grid-template-columns: 48px minmax(0,1fr) auto; gap: .36rem .7rem; }
+  .journey-report-summary .journey-item-mark { grid-row: 1/3; }
+  .journey-report-meta { grid-column: 2; font-size: .82rem; }
+  .journey-report-summary .journey-arrow { grid-column: 3; grid-row: 1/3; }
+  .journey-pair { grid-template-columns: minmax(0,1fr); justify-items: stretch; }
+  .journey-pair > svg { width: 64px; height: 64px; justify-self: center; transform: rotate(90deg); }
+  .journey-match-card { min-height: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-campus-journey] .journey-arrow { transition: none; }
+}

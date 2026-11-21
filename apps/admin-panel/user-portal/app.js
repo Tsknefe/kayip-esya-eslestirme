@@ -4,6 +4,8 @@
 (() => {
   const API = "http://127.0.0.1:5080";
   const $ = (id) => document.getElementById(id);
+  const journey = window.KayipCampusJourney;
+  let viewRevision = 0;
   const state = { token: "", user: null, page: "home", reports: [], sent: [], received: [] };
   const create = (tag, attrs = {}, content = undefined) => {
     const el = document.createElement(tag);
@@ -20,8 +22,9 @@
   const clear = el => el.replaceChildren();
   const val = (v, fallback = "—") => v == null || v === "" ? fallback : String(v);
   const dt = v => { const n = new Date(v); return Number.isNaN(n.getTime()) ? "—" : n.toLocaleString("tr-TR", {dateStyle:"medium",timeStyle:"short"}); };
-  const pct = n => Number.isFinite(Number(n)) ? "%"+(Number(n)*100).toFixed(1) : "—";
-  const message = (s, error=false) => { const n=$("notice");n.textContent=s;n.className="show"+(error?" error":"");n.scrollIntoView({block:"nearest",behavior:"smooth"}); };
+  const pct = n => typeof n === "number" && Number.isFinite(n) ? "%"+(n*100).toFixed(1) : "—";
+  const scrollMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth";
+  const message = (s, error=false) => { const n=$("notice");n.textContent=s;n.className="show"+(error?" error":"");n.scrollIntoView({block:"nearest",behavior:scrollMotion()}); };
   const hideMessage=()=>{$("notice").className="";$("notice").textContent=""};
   const statusNames = {Active:"Aktif",Resolved:"Çözüldü",Cancelled:"İptal",Pending:"Beklemede",Approved:"Onaylandı",Rejected:"Reddedildi",Delivered:"Teslim edildi"};
   function button(label, fn, kind="secondary") { const b=create("button",{class:"btn "+kind,type:"button"},label);b.addEventListener("click",()=>Promise.resolve(fn()).catch(e=>message(e.message,true)));return b; }
@@ -61,13 +64,16 @@
     }
   }
   function formValues(form) {return Object.fromEntries(new FormData(form).entries());}
-  function setAuth(register){$("tab-register").classList.toggle("active",register);$("tab-login").classList.toggle("active",!register);$("register-form").hidden=!register;$("login-form").hidden=register;hideMessage();}
-  async function signin(email,password){const res=await request("/api/v1/auth/token",{method:"POST",body:{email,password}});state.token=res.accessToken;try{state.user=await request("/api/v1/auth/me");$("identity").textContent=state.user.displayName;$("logout").hidden=false;$("notification-bell").hidden=false;$("auth-view").hidden=true;$("workspace").hidden=false;await goto("home");}catch(e){logout();throw e;}}
-  function logout(){clear($("content"));state.page="home";if(state.recognition){try{state.recognition.abort();}catch{}state.recognition=null;}if(window.speechSynthesis)window.speechSynthesis.cancel();state.token="";state.user=null;state.reports=[];state.sent=[];state.received=[];$("identity").textContent="Giriş yapılmadı";$("logout").hidden=true;$("notification-bell").hidden=true;$("notification-count").hidden=true;$("notification-count").textContent="0";$("workspace").hidden=true;$("auth-view").hidden=false;$("login-form").reset();}
+  function setAuth(register){$("tab-register").classList.toggle("active",register);$("tab-login").classList.toggle("active",!register);$("tab-login").setAttribute("aria-pressed",String(!register));$("tab-register").setAttribute("aria-pressed",String(register));$("register-form").hidden=!register;$("login-form").hidden=register;hideMessage();}
+  async function signin(email,password){const res=await request("/api/v1/auth/token",{method:"POST",body:{email,password}});state.token=res.accessToken;try{state.user=await request("/api/v1/auth/me");$("identity").textContent=state.user.displayName;$("logout").hidden=false;$("notification-bell").hidden=false;$("auth-view").hidden=true;$("workspace").hidden=false;await goto("home");journey?.enterPortal();}catch(e){logout();throw e;}}
+  function logout(){clear($("content"));viewRevision++;journey?.stop();state.page="home";if(state.recognition){try{state.recognition.abort();}catch{}state.recognition=null;}if(window.speechSynthesis)window.speechSynthesis.cancel();state.token="";state.user=null;state.reports=[];state.sent=[];state.received=[];$("identity").textContent="Giriş yapılmadı";$("logout").hidden=true;$("notification-bell").hidden=true;$("notification-count").hidden=true;$("notification-count").textContent="0";$("workspace").hidden=true;$("auth-view").hidden=false;$("login-form").reset();journey?.welcome();}
   const section = title => attach(node("section","panel"),node("h2","",title));
   const empty = text => node("div","empty",text);
-  async function updateMine(){state.reports=await request("/api/v1/reports/mine");}
-  async function goto(page){ hideMessage();state.page=page;for(const b of document.querySelectorAll("[data-page]"))b.classList.toggle("active",b.dataset.page===page);const content=$("content");window.KayipCampusMap?.dispose();clear(content);if(page==="home")await home(content);else if(page==="mine")await mine(content);else if(page==="create")await newReport(content);else if(page==="search")await search(content);else if(page==="claims")await claims(content);else if(page==="notifications")await window.KayipNotifications.open(content,{request,create,attach,node,button,section,empty,message,dt,goto,refreshBadge:refreshNotificationBadge});else if(page==="map")await campusMap(content);else if(page==="pickup-chat")await window.KayipPickupChat.open(content,{request,create,attach,node,button,section,empty,message,dt});else if(page==="privacy")await privacy(content);if(state.token) refreshNotificationBadge().catch(()=>{}); }
+  async function goto(page){ viewRevision++;journey?.stop();hideMessage();state.page=page;for(const b of document.querySelectorAll("[data-page]")){
+    const current = b.dataset.page===page;
+    b.classList.toggle("active",current);
+    if(current) b.setAttribute("aria-current","page"); else b.removeAttribute("aria-current");
+  }const content=$("content");window.KayipCampusMap?.dispose();clear(content);if(page==="home")await home(content);else if(page==="mine")await mine(content);else if(page==="create")await newReport(content);else if(page==="search")await search(content);else if(page==="claims")await claims(content);else if(page==="notifications")await window.KayipNotifications.open(content,{request,create,attach,node,button,section,empty,message,dt,goto,refreshBadge:refreshNotificationBadge});else if(page==="map")await campusMap(content);else if(page==="pickup-chat")await window.KayipPickupChat.open(content,{request,create,attach,node,button,section,empty,message,dt});else if(page==="privacy")await privacy(content);if(state.token) refreshNotificationBadge().catch(()=>{}); }
   async function home(el){const [mine,sent,received]=await Promise.all([request("/api/v1/reports/mine"),request("/api/v1/claims/mine"),request("/api/v1/claims/received")]);state.reports=mine;state.sent=sent;state.received=received;const cards=create("div",{class:"cards"});for(const [title,num,note] of [["İlanlarım",mine.length,"Sana ait kayıtlar"],["Gönderdiğim talepler",sent.length,"Sahiplik başvurularım"],["Gelen talepler",received.length,"Bulduğum eşyalar için"]]){const card=section(title);attach(card,node("strong","big",num),node("p","muted",note));card.classList.add("stat");cards.append(card);}attach(el,cards);const h=section("Nasıl ilerleyebilirim?");attach(h,node("p","muted","Kayıp ilanı oluşturduktan sonra İlanlarım sayfasından metinsel veya hibrit eşleştirme önerilerini görebilirsin. Benzer ilan bulunduğunda sahiplik talebi oluşturabilirsin."),node("p","warning","Eşleşme sonucu mülkiyet kanıtı değildir. Bulan kişi, özel ayırt edici özellikleri bağımsız olarak doğrulamalıdır."));attach(el,h);}
   async function campusMap(el) {
     if (!window.KayipCampusMap) throw new Error("Harita modülü bulunamadı.");
@@ -152,8 +158,18 @@
   }
   function reportRow(report){const wrap=create("div",{class:"record"}),info=create("div"),title=node("h3","",report.title),desc=node("p","",`${val(report.category)} • ${val(report.locationText)} • ${dt(report.occurredAt)}`),actions=create("div",{class:"actions"});attach(info,title,badge(report.reportType),badge(report.status),report.isHidden?badge("hidden"):null,desc);
     if(report.locationText) actions.append(button("Haritada ara",()=>openMap(report.locationText)));
-    if(report.status==="Active"&&!report.isHidden){attach(actions,button("Harita konumunu seç / düzenle",()=>editMapLocation(report)),button("Eşleşmeleri gör",()=>matches(report,"matches"),"primary"),button("Hibrit eşleştirme",()=>matches(report,"hybrid-matches")),button("Fotoğraf yükle",()=>uploadPhoto(report)),button("Fotoğrafı analiz et",()=>analyzeExistingPhoto(report)),button("Markayı yakından incele",()=>window.KayipBrandFocus.open({report,host:$("content"),request,loadPhoto:loadPrivateImage,onEdit:()=>window.KayipReportIdentity.open({report,host:$("content"),request,refresh:async()=>{await goto("mine");message("İlan düzeltmesi kaydedildi.");}})})),button("İlan bilgilerini düzelt",()=>window.KayipReportIdentity.open({report,host:$("content"),request,refresh:async()=>{await goto("mine");message("İlan başlığı ve marka alanı güncellendi. Fotoğraf markası AI tarafından doğrulanmış sayılmaz.");}})),button("Fotoğraf gizliliğini denetle",()=>checkExistingPhotoPrivacy(report)),button("Fotoğraf paylaşımı / maskeleme",()=>window.KayipPhotoShare.open({report,host:$("content"),request,loadPhoto:loadPrivateImage})));}attach(wrap,info,actions);return wrap;}
-  async function mine(el){await updateMine();const hd=create("div",{class:"section-heading"});attach(hd,node("h2","","İlanlarım"),button("Yeni ilan oluştur",()=>goto("create"),"primary"));el.append(hd);if(!state.reports.length){el.append(empty("Henüz kayıp veya bulunan eşya ilanın yok."));return;}const list=create("div",{class:"stack"});state.reports.forEach(r=>list.append(reportRow(r)));el.append(list);}
+    if(report.status==="Active"&&!report.isHidden){attach(actions,button("Harita konumunu seç / düzenle",()=>editMapLocation(report)),button("Eşleşmeleri gör",()=>matches(report,"matches"),"primary"),button("Hibrit eşleştirme",()=>matches(report,"hybrid-matches")),button("Fotoğraf yükle",()=>uploadPhoto(report)),button("Fotoğrafı analiz et",()=>analyzeExistingPhoto(report)),button("Markayı yakından incele",()=>window.KayipBrandFocus.open({report,host:$("content"),request,loadPhoto:loadPrivateImage,onEdit:()=>window.KayipReportIdentity.open({report,host:$("content"),request,refresh:async()=>{await goto("mine");message("İlan düzeltmesi kaydedildi.");}})})),button("İlan bilgilerini düzelt",()=>window.KayipReportIdentity.open({report,host:$("content"),request,refresh:async()=>{await goto("mine");message("İlan başlığı ve marka alanı güncellendi. Fotoğraf markası AI tarafından doğrulanmış sayılmaz.");}})),button("Fotoğraf gizliliğini denetle",()=>checkExistingPhotoPrivacy(report)),button("Fotoğraf paylaşımı / maskeleme",()=>window.KayipPhotoShare.open({report,host:$("content"),request,loadPhoto:loadPrivateImage})));}if(journey) return journey.reportRow(info,actions,report,loadPrivateImage);attach(wrap,info,actions);return wrap;}
+  async function mine(el){
+    const revision = viewRevision;
+    const reports = await request("/api/v1/reports/mine");
+    if (revision !== viewRevision) return;
+    state.reports = reports;
+    const hd=create("div",{class:"section-heading"});attach(hd,node("h2","","İlanlarım"),button("Yeni ilan oluştur",()=>goto("create"),"primary"));el.append(hd);if(!state.reports.length){el.append(empty("Henüz kayıp veya bulunan eşya ilanın yok."));return;}const list=create("div",{class:"stack"});state.reports.forEach(r=>list.append(reportRow(r)));
+    if (!journey) { el.append(list); return; }
+    hd.classList.add("journey-ledger-heading");
+    list.classList.add("journey-ledger");
+    el.append(attach(node("div","journey-ledger-layout"), list, journey.strip()));
+  }
   function openMap(place) {
     // Deliberately no geolocation API, no background location sharing.
     if(!confirm("Konum metnin OpenStreetMap adlı HARİCİ siteye arama amacıyla gönderilecek. Kişisel konumunu içermediğini kontrol et. Devam edilsin mi?"))return;
@@ -214,7 +230,7 @@
     }
     attach(panel,list,node("p", "warning", "Marka tespit edilemediyse, ilandaki marka doğrulanmış sayılmaz. Gerekli düzeltmeler kullanıcı tarafından ve ayrıca yapılmalıdır."));
     $("content").prepend(panel);
-    panel.scrollIntoView({block:"nearest",behavior:"smooth"});
+    panel.scrollIntoView({block:"nearest",behavior:scrollMotion()});
   }
   async function analyzeExistingPhoto(report) {
     if(!confirm("Bu ilan için daha önce yüklediğin fotoğraf, yalnızca yerel Ollama modeliyle yeniden analiz edilsin mi? Sonuç otomatik kaydedilmeyecek.")) return;
@@ -250,29 +266,37 @@
     attach(panel,node("p","warning","Bu otomatik tarama bütün hassas bilgileri tespit edemez. Fotoğrafta kimlik, iletişim bilgisi, QR/barkod veya yüz varsa, paylaşmadan önce bunları kendin maskele ya da farklı fotoğraf yükle."),
       node("p","muted","Fotoğraf zaten özel depoda tutuluyor ve mevcut API fotoğrafı yalnızca ilan sahibine gösteriyor. Bu işlem fotoğrafı otomatik maskelemez veya yayımlamaz."));
     $("content").prepend(panel);
-    panel.scrollIntoView({block:"nearest",behavior:"smooth"});
+    panel.scrollIntoView({block:"nearest",behavior:scrollMotion()});
     message(safe.potentialRiskDetected?"Fotoğrafta olası gizlilik riskleri bulundu. Aşağıdaki uyarıları incele.":"Belirgin risk saptanmadı; fotoğraf yine de manuel kontrol gerektiriyor.");
   }
   async function matches(report, route) {
+    const trigger = document.activeElement;
     const hybrid = route === "hybrid-matches";
     const mode = hybrid ? "Hibrit eşleştirme" : "Metinsel eşleştirme";
     // Keep the current report list and replace only the previous results panel.
     if (state.page !== "mine") await goto("mine");
-    document.getElementById("match-results")?.remove();
+    if (state.page !== "mine" || !state.token) return;
+    const previous = document.getElementById("match-results");
+    if (previous) { journey?.stop(previous); previous.remove(); }
     const group = create("section", {class:"panel", id:"match-results"});
     group.setAttribute("aria-live", "polite");
     const hd = create("div", {class:"section-heading"});
     attach(hd, node("h2", "", `${mode}: ${report.title}`),
-      button("Kapat", () => group.remove()));
+      button("Kapat", () => { journey?.stop(group); group.remove(); trigger?.focus(); }));
     attach(group, hd, node("p", "muted", hybrid
       ? "Yöntem: metinsel özellikler ve varsa karşılaştırılabilir fotoğraflar."
       : "Yöntem: metin ve ilan özelliklerinin karşılaştırılması."));
     const feedback = node("p", "muted", "Eşleşmeler yükleniyor...");
     group.append(feedback);
     $("content").prepend(group);
-    group.scrollIntoView({block:"nearest", behavior:"smooth"});
+    group.scrollIntoView({block:"nearest", behavior:scrollMotion()});
+    if (journey) {
+      group.tabIndex = -1;
+      group.focus({preventScroll:true});
+    }
     try {
       const data = await request(`/api/v1/reports/${encodeURIComponent(report.id)}/${route}?minScore=0.45&limit=20`);
+      if (!group.isConnected) return;
       feedback.remove();
       if (!data.length) {
         group.append(empty("Eşik üzerinde eşleşme bulunamadı."));
@@ -312,8 +336,9 @@
           if (report.reportType === "Lost" && result.candidate.reportType === "Found") {
             acts.append(button("Sahiplik talebi oluştur", () => createClaim(report.id, result.candidate.id), "primary"));
           }
-          attach(r, info, acts);
           group.append(r);
+          if (journey) journey.matchPair(r, report, result.candidate, info, acts, result === data[0]);
+          else attach(r, info, acts);
         }
       }
       if (hybrid && data.length) {
@@ -323,6 +348,7 @@
       }
       group.append(node("p", "warning", "Eşleşme puanı sahiplik doğrulaması değildir."));
     } catch (error) {
+      if (!group.isConnected) return;
       feedback.textContent = `${mode} hatası: ${error.message}`;
       feedback.className = "warning";
     }
@@ -479,7 +505,7 @@
     attach(host, node("h2", "", "Başvuru ayrıntıları"), node("p", "muted", "Bilgiler yalnızca bu başvurunun yetkili taraflarına gösterilir."));
     const loading = node("p", "muted", "Ayrıntılar yükleniyor...");
     host.append(loading);
-    host.scrollIntoView({block:"nearest",behavior:"smooth"});
+    host.scrollIntoView({block:"nearest",behavior:scrollMotion()});
     try {
       const data = await request(`/api/v1/claims/${encodeURIComponent(item.id)}`);
       if (!host.isConnected || state.page !== "claims") return;
@@ -519,7 +545,7 @@
       node("p", "warning", "Mesajlar sahiplik kanıtı değildir. Fiziksel teslim ve sahiplik onayı ayrı işlemlerdir."));
     const loading = node("p", "muted", "Mesajlar yükleniyor...");
     host.append(loading);
-    host.scrollIntoView({block:"nearest",behavior:"smooth"});
+    host.scrollIntoView({block:"nearest",behavior:scrollMotion()});
     try {
       const data = await request(`/api/v1/claims/${encodeURIComponent(item.id)}/messages/`);
       if (!host.isConnected || state.page !== "claims") return;
