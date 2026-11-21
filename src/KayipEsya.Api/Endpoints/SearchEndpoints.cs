@@ -17,14 +17,30 @@ public static class SearchEndpoints
     }
 
     private static async Task<IResult> SearchAsync(
-        string q, ClaimsPrincipal principal, AppDbContext db,
-        ElasticsearchReportIndex search, CancellationToken ct, int limit = 20)
+        ClaimsPrincipal principal, AppDbContext db,
+        ElasticsearchReportIndex search, CancellationToken ct,
+        string? q = null, int limit = 20,
+        string? category = null, string? brand = null, string? color = null,
+        string? location = null, string? reportType = null,
+        string? from = null, string? to = null)
     {
         if (!CurrentUser.TryGetId(principal, out var currentUser))
             return Results.Unauthorized();
-        q = (q ?? "").Trim();
-        if (q.Length < 2 || q.Length > 120 || limit < 1 || limit > 50)
-            return Results.BadRequest(new { message = "q 2-120 karakter, limit 1-50 olmali." });
+        if (!ReportSearchFilters.TryCreate(q, category, brand, color,
+            location, reportType, from, to, limit, out var filters, out var error))
+            return Results.BadRequest(new { message = error });
+
+        // Structured filters must run in the database BEFORE taking a page.
+        // Filtering a bounded Elasticsearch candidate list AFTER retrieval
+        // would silently miss valid results. Keep ES only for legacy text-only
+        // lookups; in both paths the database checks current visibility.
+        if (filters.HasStructuredFilters)
+        {
+            var filtered = await filters.Apply(db.Reports.AsNoTracking(), currentUser)
+                .ToListAsync(ct);
+            return Results.Ok(filtered.Select(MatchPreview.From));
+        }
+        q = filters.Query!;
 
         // Elasticsearch is only a candidate generator. DB is always the authority.
         IReadOnlyList<Guid>? ids = null;
