@@ -100,7 +100,22 @@ try{
  try{$rng.GetBytes($bytes)}finally{$rng.Dispose()}
  $password=-join ($bytes|ForEach-Object {$_.ToString('x2')})
  $envfile=Join-Path $script:temp 'scratch.env'
- [IO.File]::WriteAllLines($envfile,@('POSTGRES_USER=ketest','POSTGRES_DB=ketest','POSTGRES_PASSWORD='+$password),[Text.UTF8Encoding]::new($false))
+ # Important for Windows PowerShell 5.1: construct every env-file line as an
+ # individual string. Do not rely on expression parsing inside an array literal.
+ $envLines=[string[]]@(
+  'POSTGRES_USER=ketest'
+  'POSTGRES_DB=ketest'
+  ('POSTGRES_PASSWORD=' + $password)
+ )
+ [IO.File]::WriteAllLines($envfile,$envLines,[Text.UTF8Encoding]::new($false))
+ $readEnv=[IO.File]::ReadAllLines($envfile,[Text.Encoding]::UTF8)
+ Assert-Ok 'Scratch env file contains correct non-empty password (secret not logged)' (
+  $password.Length -eq 64 -and
+  $readEnv.Count -eq 3 -and
+  $readEnv[0] -ceq 'POSTGRES_USER=ketest' -and
+  $readEnv[1] -ceq 'POSTGRES_DB=ketest' -and
+  $readEnv[2] -ceq ('POSTGRES_PASSWORD=' + $password)
+ )
  # Reserve a free loopback host port. Docker's "127.0.0.1::5432"
  # random-port form is not reliably reported on this Windows Docker setup.
  # Keep a named disposable container until finally, so exit logs can be
@@ -122,6 +137,14 @@ try{
  } finally { $ErrorActionPreference=$priorErrorPreference }
  if($runExit -ne 0){throw 'Scratch PostgreSQL startup failed (Docker run).'}
  $script:started=$true
+ # Inspect ONLY our newly created scratch container. Never output its env:
+ # credentials would be exposed in user-visible console logs.
+ $envJson=(& docker inspect --format '{{json .Config.Env}}' $script:container | Out-String).Trim()
+ if($LASTEXITCODE -ne 0){throw 'Cannot inspect temporary container environment'}
+ $dockerEnv=@(ConvertFrom-Json -InputObject $envJson)
+ Assert-Ok 'Docker received POSTGRES_PASSWORD for scratch DB (secret not logged)' (
+  $dockerEnv -ccontains ('POSTGRES_PASSWORD=' + $password)
+ )
  $portText=(& docker port $script:container '5432/tcp'|Out-String).Trim()
  Assert-Ok 'PostgreSQL port mapped only to expected loopback port' (
   $LASTEXITCODE -eq 0 -and
@@ -325,6 +348,12 @@ finally{
     Write-Host ('WARNING: inspect ONLY this scratch container: '+$script:container) -ForegroundColor Yellow
    }
   } finally { $ErrorActionPreference=$cleanupPreference }
+ }
+ # Delete the credential env-file even when a test fails and logs are retained.
+ # Local diagnostics must not preserve a plaintext PostgreSQL password.
+ $credentialFile=Join-Path $script:temp 'scratch.env'
+ if(Test-Path -LiteralPath $credentialFile){
+  Remove-Item -LiteralPath $credentialFile -Force -ErrorAction SilentlyContinue
  }
  if(Test-Path -LiteralPath $script:temp){
   if($script:success){
