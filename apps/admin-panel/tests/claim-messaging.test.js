@@ -17,8 +17,8 @@ test("messages are only presented in the authenticated claim section", () => {
 
 test("messages are rendered as text, not HTML, and no personal identifier is displayed", () => {
   const a = portal.indexOf("  async function claimConversation(item, isReceived)");
-  const b = portal.indexOf("  async function deliverClaim(item)", a);
-  assert.ok(a >= 0 && b > a);
+  const b = portal.indexOf("  function openHandover(item, receive)", a);
+  assert.ok(a >= 0 && b > a, "Claim chat must precede secure handover handler");
   const source = portal.slice(a, b);
   assert.ok(source.includes('node("p", "", m.body)'));
   assert.ok(!source.includes("innerHTML"));
@@ -31,7 +31,8 @@ test("messages are rendered as text, not HTML, and no personal identifier is dis
 
 test("message submission requires explicit privacy checkbox and 500-character limit", () => {
   const a = portal.indexOf("  async function claimConversation(item, isReceived)");
-  const b = portal.indexOf("  async function deliverClaim(item)", a);
+  const b = portal.indexOf("  function openHandover(item, receive)", a);
+  assert.ok(a >= 0 && b > a, "Claim chat must precede secure handover handler");
   const source = portal.slice(a, b);
   assert.ok(source.includes('maxlength:"500"'));
   assert.ok(source.includes('type:"checkbox",required:"required"'));
@@ -42,7 +43,8 @@ test("message submission requires explicit privacy checkbox and 500-character li
 
 test("read-only claims do not render a send form", () => {
   const a = portal.indexOf("  async function claimConversation(item, isReceived)");
-  const b = portal.indexOf("  async function deliverClaim(item)", a);
+  const b = portal.indexOf("  function openHandover(item, receive)", a);
+  assert.ok(a >= 0 && b > a, "Claim chat must precede secure handover handler");
   const source = portal.slice(a, b);
   assert.ok(source.includes("if (data.canSend)"));
   assert.ok(source.includes("mesaj gönderme kapalıdır"));
