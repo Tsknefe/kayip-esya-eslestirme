@@ -1359,9 +1359,16 @@ finally:
     } $c
     Expect-Status 'Mark synthetic comparison report Resolved' $filterResolved 200
 
-    $searchDay = [DateTimeOffset]::UtcNow.AddMinutes(-20).ToString('yyyy-MM-dd')
-    $searchPrior = [DateTimeOffset]::UtcNow.AddDays(-2).ToString('yyyy-MM-dd')
-    $searchNext = [DateTimeOffset]::UtcNow.AddDays(2).ToString('yyyy-MM-dd')
+    # Derive dates from the persisted synthetic report, not the wall clock;
+    # the E2E must also be stable if it happens to cross UTC midnight.
+    $filterReport = Send-Api 'GET' ("/api/v1/reports/$filterFoundId") $null $b
+    Expect-Status 'Finder reads synthetic report date' $filterReport 200
+    $storedOccurred = [DateTimeOffset]::Parse(
+        [string]$filterReport.Data.occurredAt,
+        [Globalization.CultureInfo]::InvariantCulture)
+    $searchDay = $storedOccurred.UtcDateTime.ToString('yyyy-MM-dd')
+    $searchPrior = $storedOccurred.UtcDateTime.AddDays(-2).ToString('yyyy-MM-dd')
+    $searchNext = $storedOccurred.UtcDateTime.AddDays(2).ToString('yyyy-MM-dd')
     $searchPath = '/api/v1/search/reports'
 
     Expect-Status 'Anonymous search remains unauthorized' (
