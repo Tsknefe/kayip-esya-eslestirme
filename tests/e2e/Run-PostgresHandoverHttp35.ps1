@@ -101,17 +101,32 @@ try{
  $password=-join ($bytes|ForEach-Object {$_.ToString('x2')})
  $envfile=Join-Path $script:temp 'scratch.env'
  [IO.File]::WriteAllLines($envfile,@('POSTGRES_USER=ketest','POSTGRES_DB=ketest','POSTGRES_PASSWORD='+$password),[Text.UTF8Encoding]::new($false))
- $run=@('run','--detach','--rm','--pull','never','--name',$script:container,'--label','com.kayipesya.scope=handover-pg-scratch',
- '--publish','127.0.0.1::5432','--tmpfs','/var/lib/postgresql/data:rw,size=512m,mode=0700',
- '--env-file',$envfile,'postgres:17-alpine')
- $created=& docker @run
- if($LASTEXITCODE -ne 0){throw 'Scratch PostgreSQL startup failed'}
+ # Reserve a free loopback host port. Docker's "127.0.0.1::5432"
+ # random-port form is not reliably reported on this Windows Docker setup.
+ # Keep a named disposable container until finally, so exit logs can be
+ # captured if PostgreSQL dies during startup (without touching Compose).
+ $portProbe=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0)
+ $portProbe.Start()
+ $pgPort=[int]$portProbe.LocalEndpoint.Port
+ $portProbe.Stop()
+ $publish='127.0.0.1:'+ $pgPort + ':5432'
+ $run=@('run','--detach','--pull','never','--name',$script:container,
+  '--label','com.kayipesya.scope=handover-pg-scratch',
+  '--publish',$publish,'--tmpfs','/var/lib/postgresql/data:rw,size=512m,mode=0700',
+  '--env-file',$envfile,'postgres:17-alpine')
+ $priorErrorPreference=$ErrorActionPreference
+ try {
+  $ErrorActionPreference='Continue'
+  $created=& docker @run 2>&1
+  $runExit=$LASTEXITCODE
+ } finally { $ErrorActionPreference=$priorErrorPreference }
+ if($runExit -ne 0){throw 'Scratch PostgreSQL startup failed (Docker run).'}
  $script:started=$true
  $portText=(& docker port $script:container '5432/tcp'|Out-String).Trim()
- Assert-Ok 'PostgreSQL port mapped only to 127.0.0.1' (
-  $LASTEXITCODE -eq 0 -and $portText -match '^127\.0\.0\.1:([0-9]{2,5})$'
+ Assert-Ok 'PostgreSQL port mapped only to expected loopback port' (
+  $LASTEXITCODE -eq 0 -and
+  $portText -ceq ('127.0.0.1:'+$pgPort)
  )
- $pgPort=[int]$Matches[1]
  $stable=0;$ready=$false
  for($i=0;$i -lt 110;$i++){
   $name=(& docker exec $script:container cat /proc/1/comm | Out-String).Trim()
@@ -290,9 +305,29 @@ finally{
   }catch{}
   $script:api.Dispose()
  }
- if($script:started -and $script:container -match '^ke-pg3545-[0-9a-f]{12}$'){
-  & docker stop $script:container *> $null
-  if($LASTEXITCODE -ne 0){Write-Host ('WARNING: scratch container may remain: '+$script:container) -ForegroundColor Yellow}
+ if($script:started -and $script:container -match '^ke-pg3545-[0-9a-f]{12}
+ if(Test-Path $script:temp){
+  if($script:success){Remove-Item $script:temp -Recurse -Force -ErrorAction SilentlyContinue}
+  else{Write-Host ('Local-only scratch API diagnostic logs: '+$script:temp) -ForegroundColor Yellow}
+ }
+ Write-Host 'No real PostgreSQL migration, backup changes, commit or push.' -ForegroundColor Cyan
+}
+){
+  # Remove only the uniquely named scratch container, not any Compose service.
+  # When it exited unexpectedly, retain startup logs locally for diagnosis.
+  $oldPref=$ErrorActionPreference
+  try {
+   $ErrorActionPreference='Continue'
+   if(-not $script:success){
+    $scratchLog=Join-Path $script:temp 'scratch-postgres.log'
+    & docker logs $script:container 2>&1 | Out-File -LiteralPath $scratchLog -Encoding utf8
+    Write-Host ('Scratch-only PostgreSQL log (local): '+$scratchLog) -ForegroundColor Yellow
+   }
+   & docker rm -f $script:container *> $null
+   if($LASTEXITCODE -ne 0){
+    Write-Host ('WARNING: inspect only this scratch container manually: '+$script:container) -ForegroundColor Yellow
+   }
+  } finally { $ErrorActionPreference=$oldPref }
  }
  if(Test-Path $script:temp){
   if($script:success){Remove-Item $script:temp -Recurse -Force -ErrorAction SilentlyContinue}
