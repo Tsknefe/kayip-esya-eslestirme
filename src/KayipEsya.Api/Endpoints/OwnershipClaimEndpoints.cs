@@ -11,6 +11,7 @@ public enum ClaimDecision { Approve = 1, Reject = 2 }
 
 public sealed record CreateOwnershipClaimRequest(Guid LostReportId, Guid FoundReportId);
 public sealed record ReviewOwnershipClaimRequest(ClaimDecision Decision, bool OwnershipVerified = false);
+public sealed record DeliverOwnershipClaimRequest(string? Code, bool PhysicalHandoverConfirmed = false);
 
 // No e-mail, phone, password hash or other claimants' private report description is returned.
 public sealed record OwnershipClaimResponse(
@@ -36,7 +37,10 @@ public static class OwnershipClaimEndpoints
         claims.MapGet("/{id:guid}", GetAsync);
         claims.MapPost("/{id:guid}/review", ReviewAsync);
         claims.MapPost("/{id:guid}/cancel", CancelAsync);
-        claims.MapPost("/{id:guid}/deliver", DeliverAsync);
+        claims.MapPost("/{id:guid}/handover-code", IssueHandoverCodeAsync)
+            .RequireRateLimiting("handover-issue");
+        claims.MapPost("/{id:guid}/deliver", DeliverAsync)
+            .RequireRateLimiting("handover-redeem");
         return app;
     }
 
@@ -191,29 +195,123 @@ public static class OwnershipClaimEndpoints
 
         return Results.Ok(OwnershipClaimResponse.From(cancelled));
     }
-    private static async Task<IResult> DeliverAsync(
+    // Lock the claim before reading the challenge or changing it. This uses
+    // the same database write-lock protocol as ClaimMessageEndpoints.
+    private static async Task<IResult> IssueHandoverCodeAsync(
         Guid id, ClaimsPrincipal principal, AppDbContext db,
+        HttpContext http, CancellationToken ct)
+    {
+        http.Response.Headers.CacheControl = "no-store";
+        if (!CurrentUser.TryGetId(principal, out var requesterId))
+            return Results.Unauthorized();
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        int locked = await db.OwnershipClaims
+            .Where(c => c.Id == id && c.RequesterId == requesterId)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(c => c.Status, c => c.Status), ct);
+        if (locked != 1) return Results.NotFound();
+
+        var claim = await db.OwnershipClaims.AsNoTracking()
+            .Include(c => c.LostReport).Include(c => c.FoundReport)
+            .FirstAsync(c => c.Id == id, ct);
+        if (claim.ReviewerId is not Guid reviewerId || reviewerId == requesterId ||
+            !OwnershipClaimRules.CanDeliver(claim, reviewerId))
+            return Results.Conflict(new { message = "Teslim kodu icin onayli ve aktif talep gerekir." });
+
+        var challenge = await db.ClaimHandoverTokens
+            .FirstOrDefaultAsync(x => x.OwnershipClaimId == id, ct);
+
+        if (challenge?.ConsumedAtUtc is not null)
+            return Results.Conflict(new { message = "Teslim kodu tuketilmis." });
+
+        DateTime now = DateTime.UtcNow;
+        // Persist a per-claim cooldown independent of the process rate limiter.
+        if (challenge is not null && now < challenge.IssuedAtUtc.AddSeconds(5))
+            return Results.StatusCode(StatusCodes.Status429TooManyRequests);
+
+        if (challenge is null)
+        {
+            challenge = new ClaimHandoverToken { OwnershipClaimId = id };
+            db.ClaimHandoverTokens.Add(challenge);
+        }
+
+        string code = HandoverTokenCodec.Generate();
+        challenge.CodeSha256 = HandoverTokenCodec.Hash(code);
+        challenge.IssuedAtUtc = now;
+        challenge.ExpiresAtUtc = now.AddMinutes(HandoverTokenCodec.MaxAgeMinutes);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+
+        // Never put this code in a URL, event or persistent notification.
+        return Results.Ok(new { code, expiresAtUtc = challenge.ExpiresAtUtc });
+    }
+
+    private static async Task<IResult> DeliverAsync(
+        Guid id, DeliverOwnershipClaimRequest? request, ClaimsPrincipal principal, AppDbContext db,
         RabbitMqReportPublisher events, CancellationToken ct)
     {
         if (!CurrentUser.TryGetId(principal, out var reviewerId)) return Results.Unauthorized();
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        var claim = await db.OwnershipClaims
+
+        int locked = await db.OwnershipClaims
+            .Where(c => c.Id == id && c.FoundReport.OwnerId == reviewerId)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(c => c.Status, c => c.Status), ct);
+        if (locked != 1) return Results.NotFound();
+
+        var claim = await db.OwnershipClaims.AsNoTracking()
             .Include(c => c.LostReport).Include(c => c.FoundReport)
-            .FirstOrDefaultAsync(c => c.Id == id && c.FoundReport.OwnerId == reviewerId, ct);
-        if (claim is null) return Results.NotFound();
-        if (!OwnershipClaimRules.CanDeliver(claim, reviewerId))
+            .FirstAsync(c => c.Id == id, ct);
+        if (!OwnershipClaimRules.CanDeliver(claim, reviewerId) ||
+            claim.RequesterId == reviewerId)
             return Results.Conflict(new { message = "Teslim icin onayli ve aktif bir talep gerekir." });
 
-        claim.Status = OwnershipClaimStatus.Delivered;
-        claim.DeliveredAtUtc = DateTime.UtcNow;
-        claim.LostReport.Status = ReportStatus.Resolved;
-        claim.FoundReport.Status = ReportStatus.Resolved;
+        if (request is null || !request.PhysicalHandoverConfirmed ||
+            !HandoverTokenCodec.IsWellFormed(request.Code))
+            return Results.BadRequest(new { message = "Teslim kodu ve fiziksel teslim dogrulamasi gerekir." });
+
+        var challenge = await db.ClaimHandoverTokens
+            .FirstOrDefaultAsync(x => x.OwnershipClaimId == id, ct);
+        DateTime now = DateTime.UtcNow;
+        if (challenge is null || challenge.ConsumedAtUtc is not null ||
+            now < challenge.IssuedAtUtc || now >= challenge.ExpiresAtUtc ||
+            !HandoverTokenCodec.Verify(request.Code, challenge.CodeSha256))
+            return Results.Conflict(new { message = "Teslim kodu gecersiz, suresi dolmus veya kullanilmis." });
+
+        // Conditional updates prevent a stale report snapshot from overwriting
+        // cancellation, moderation or delivery by another claim. If either
+        // report is no longer eligible, the transaction rolls back both.
+        int reportsChanged = await db.Reports
+            .Where(r => r.Status == ReportStatus.Active && !r.IsHidden &&
+                ((r.Id == claim.LostReportId && r.OwnerId == claim.RequesterId) ||
+                 (r.Id == claim.FoundReportId && r.OwnerId == reviewerId)))
+            .ExecuteUpdateAsync(setters => setters.SetProperty(r => r.Status, ReportStatus.Resolved), ct);
+        if (reportsChanged != 2)
+            return Results.Conflict(new { message = "Teslim icin iki aktif ilan gerekir." });
+
+        now = DateTime.UtcNow;
+        if (now < challenge.IssuedAtUtc || now >= challenge.ExpiresAtUtc)
+            return Results.Conflict(new { message = "Teslim kodunun suresi dolmus." });
+
+        int claimChanged = await db.OwnershipClaims
+            .Where(c => c.Id == id && c.Status == OwnershipClaimStatus.Approved &&
+                c.ReviewerId == reviewerId)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(c => c.Status, OwnershipClaimStatus.Delivered)
+                .SetProperty(c => c.DeliveredAtUtc, now), ct);
+        if (claimChanged != 1)
+            return Results.Conflict(new { message = "Talep durumu degismis." });
+
+        challenge.ConsumedAtUtc = now;
+        challenge.ConsumedById = reviewerId;
         UserNotificationService.Queue(
             db, claim.RequesterId, reviewerId,
             UserNotificationKind.ClaimDelivered, claim.Id,
             $"claim:{claim.Id:N}:delivered");
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
+
+        claim.Status = OwnershipClaimStatus.Delivered;
+        claim.DeliveredAtUtc = now;
         await events.PublishChangedAsync(claim.LostReportId, ct);
         await events.PublishChangedAsync(claim.FoundReportId, ct);
         return Results.Ok(OwnershipClaimResponse.From(claim));
