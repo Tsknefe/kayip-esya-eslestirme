@@ -12,7 +12,8 @@ public static class SearchEndpoints
     public static IEndpointRouteBuilder MapSearchEndpoints(this IEndpointRouteBuilder app)
     {
         app.MapGet("/api/v1/search/reports", SearchAsync)
-            .RequireAuthorization().WithTags("Search");
+            .RequireAuthorization().RequireRateLimiting("report-search")
+            .WithTags("Search");
         return app;
     }
 
