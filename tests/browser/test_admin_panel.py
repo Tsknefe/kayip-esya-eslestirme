@@ -3,10 +3,12 @@
 No PostgreSQL, SQLite, real JWTs, external network, Docker or photo access.
 Requires Python package 'playwright' and locally installed Google Chrome.
 Run: python -m unittest discover -s tests/browser -p "test_*.py" -v
+Set ADMIN_BROWSER_EXECUTABLE to use a local Chromium executable.
 """
 from __future__ import annotations
 
 import json
+import os
 import threading
 import time
 import unittest
@@ -110,6 +112,11 @@ class Handler(SimpleHTTPRequestHandler):
 
     def log_message(self, *_args) -> None:
         pass
+
+    def translate_path(self, path: str) -> str:
+        if path.startswith("/demo/admin/"):
+            path = path.removeprefix("/demo/admin")
+        return super().translate_path(path)
 
     def send_json(self, status: int, value: object) -> None:
         data = json.dumps(value, ensure_ascii=False).encode("utf-8")
@@ -323,7 +330,9 @@ class BrowserTests(unittest.TestCase):
             raise RuntimeError("Admin panel files missing: " + str(UI_DIR))
         cls.playwright = sync_playwright().start()
         try:
-            cls.browser = cls.playwright.chromium.launch(channel="chrome", headless=True)
+            executable = os.environ.get("ADMIN_BROWSER_EXECUTABLE")
+            browser = {"executable_path": executable} if executable else {"channel": "chrome"}
+            cls.browser = cls.playwright.chromium.launch(headless=True, **browser)
         except Exception:
             cls.playwright.stop()
             raise
@@ -435,7 +444,8 @@ class BrowserTests(unittest.TestCase):
         self.page.locator("#action-dialog").get_by_role("button", name="İlanı gizle").click()
         self.assertTrue(self.data.reports[0]["isHidden"])
         self.go("Genel bakış")
-        expect(self.page.get_by_text("Gizli ilanlar").locator("..")).to_contain_text("1")
+        expect(self.page.locator(".metric").filter(has_text="Gizli ilanlar")
+               .locator(".metric-value")).to_have_text("1")
         self.go("Eşya ilanları")
         self.page.get_by_label("Görünürlük").select_option("true")
         self.page.get_by_role("button", name="Geri aç").click()
@@ -515,6 +525,81 @@ class BrowserTests(unittest.TestCase):
         self.data.fail_users_status = 500
         self.page.get_by_role("button", name="Yenile").click()
         expect(self.page.locator("#toast")).to_contain_text("HTTP 500")
+        self.data.fail_users_status = 403
+        self.page.get_by_role("button", name="Yenile").click()
+        expect(self.page.locator("#toast")).to_have_attribute("data-kind", "denied")
+
+    def test_mobile_detail_and_filter_keep_keyboard_focus(self) -> None:
+        self.page.set_viewport_size({"width": 320, "height": 780})
+        self.page.emulate_media(reduced_motion="reduce")
+        self.login("admin@test.invalid")
+        toggle = self.page.locator("#menu-toggle")
+        toggle.press("Enter")
+        expect(self.page.locator("#menu [aria-current=page]")).to_be_focused()
+        self.page.keyboard.press("Escape")
+        expect(toggle).to_be_focused()
+        toggle.click()
+        self.go("Eşya ilanları")
+        expect(self.page.locator("#section-title")).to_be_focused()
+        control = self.page.get_by_label("İlan türü")
+        control.focus()
+        control.select_option("Lost")
+        expect(control).to_be_focused()
+        detail = self.page.get_by_role("button", name="İlan detayı")
+        detail.press("Enter")
+        expect(self.page.get_by_role("dialog")).to_contain_text("Kütüphane")
+        expect(self.page.locator("#dialog-submit")).to_be_hidden()
+        self.page.keyboard.press("Escape")
+        expect(detail).to_be_focused()
+        self.assertEqual(self.page.evaluate("document.getAnimations().length"), 0)
+        self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+
+    def test_pending_write_waits_for_api_and_disallows_repetition(self) -> None:
+        self.login("admin@test.invalid")
+        self.go("Moderasyon")
+        self.page.get_by_role("button", name="Karar", exact=True).click()
+        self.page.get_by_label("Gerekçe").fill("Sentetik dosya için bağımsız karar.")
+        actions = []
+        def delay(route):
+            actions.append((route, route.fetch()))
+        self.page.route("**/decision", delay)
+        submit = self.page.locator("#dialog-submit")
+        submit.click()
+        expect(self.page.locator("#dialog-progress")).to_contain_text("API yanıtı")
+        expect(submit).to_be_disabled()
+        self.page.keyboard.press("Escape")
+        expect(self.page.get_by_role("dialog")).to_be_visible()
+        self.page.locator("#action-form").dispatch_event("submit", {"cancelable": True})
+        self.assertEqual(len(actions), 1)
+        expect(self.page.locator("#toast")).not_to_contain_text("İşlem tamamlandı")
+        actions[0][0].fulfill(response=actions[0][1])
+        expect(self.page.locator("#toast")).to_contain_text("İşlem tamamlandı")
+        expect(self.page.get_by_role("dialog")).to_be_hidden()
+
+    def test_portable_path_uses_current_origin_and_csp(self) -> None:
+        csp_errors = []
+        self.page.on("console", lambda message:
+            csp_errors.append(message.text) if "content security policy" in message.text.lower() else None)
+        self.page.goto(self.base + "/demo/admin/")
+        api = self.page.get_by_label("Backend API adresi")
+        expect(api).to_have_value(self.base)
+        self.assertTrue(api.evaluate("element => element.readOnly"))
+        self.page.get_by_label("E-posta").fill("admin@test.invalid")
+        self.page.get_by_label("Şifre").fill("test-password")
+        self.page.get_by_role("button", name="Giriş yap").click()
+        expect(self.page.locator(".metric")).to_have_count(8)
+        expect(self.page.locator("#api-status")).to_have_text("API yanıt verdi · Yerel HTTP")
+        self.assertEqual(csp_errors, [])
+
+    def test_non_loopback_http_is_rejected_before_network(self) -> None:
+        destinations = []
+        self.page.on("request", lambda request: destinations.append(request.url))
+        self.page.get_by_label("Backend API adresi").fill("http://example.invalid")
+        self.page.get_by_label("E-posta").fill("admin@test.invalid")
+        self.page.get_by_label("Şifre").fill("test-password")
+        self.page.get_by_role("button", name="Giriş yap").click()
+        expect(self.page.locator("#login-error")).to_contain_text("HTTPS")
+        self.assertEqual(destinations, [])
 
     def test_unsafe_report_title_is_rendered_as_plain_text(self) -> None:
         self.data.reports[0]["title"] = '<img src=x onerror="window.__unsafe=true">'

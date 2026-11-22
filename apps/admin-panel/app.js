@@ -13,8 +13,20 @@
     limit: 20,
     filters: {},
     dialogAction: null,
+    dialogTrigger: null,
+    dialogPending: false,
+    detailAbort: null,
     viewLoadSerial: 0,
     viewAbort: null
+  };
+  const mobile = matchMedia("(max-width: 820px)");
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  const animations = new Set();
+  const portableDemo = window.location.hostname === "127.0.0.1" &&
+    window.location.pathname.startsWith("/demo/admin/");
+  const viewCapabilities = {
+    overview: "canViewDashboard", reports: "canViewReports", claims: "canViewClaims",
+    moderation: "canReviewModeration", users: "canViewUsers", audit: "canViewAudit"
   };
   const titles = {
     overview: ["KONTROL MERKEZİ", "Genel bakış", "Kayıp eşya kayıtları ve teslim süreçlerinin özeti"],
@@ -51,12 +63,39 @@
   const shortId = (s) => (typeof s === "string" ? s.slice(0, 8) : "—");
   const safeText = (s) => (s === null || s === undefined || s === "" ? "—" : String(s));
   function ability(name) { return !!(state.session && state.session.capabilities[name]); }
-  function toast(message, failed = false) {
+  function settle(element) {
+    if (reduced.matches || typeof element.animate !== "function") return;
+    const animation = element.animate([{transform:"translateY(5px)"}, {transform:"none"}],
+      {duration:190, easing:"ease-out"});
+    animations.add(animation);
+    const clean = () => animations.delete(animation);
+    animation.finished.then(clean, clean);
+  }
+  function stopMotion() {
+    for (const animation of animations) animation.cancel();
+    animations.clear();
+  }
+  function feedbackKind(status) {
+    return status === 403 ? "denied" : status === 409 ? "conflict" : "error";
+  }
+  function toast(message, failed = false, status) {
     const target = $("toast");
     target.textContent = message;
     target.className = failed ? "error" : "";
+    if (failed) target.dataset.kind = feedbackKind(status);
+    else delete target.dataset.kind;
+  }
+  function abortDetail() {
+    state.detailAbort?.abort();
+    state.detailAbort = null;
+  }
+  function closeMenu(restoreFocus = false) {
+    document.querySelector(".sidebar").classList.remove("open");
+    $("menu-toggle").setAttribute("aria-expanded", "false");
+    if (restoreFocus) $("menu-toggle").focus();
   }
   function normalizeBase(urlText) {
+    if (portableDemo) return window.location.origin;
     const url = new URL(urlText);
     if (url.username || url.password || url.search || url.hash ||
         (url.protocol !== "https:" && url.protocol !== "http:") ||
@@ -68,27 +107,37 @@
     }
     return url.origin;
   }
-  async function http(method, path, body, authorized = true) {
+  async function http(method, path, body, authorized = true, detailSignal) {
     if (authorized && !state.token) throw new Error("Oturum bulunamadı.");
+    const token = state.token;
+    const viewSignal = authorized && method === "GET" ? state.viewAbort?.signal : undefined;
+    const signal = viewSignal && detailSignal ? AbortSignal.any([viewSignal, detailSignal]) : viewSignal || detailSignal;
+    function assertCurrent() {
+      if (authorized && token !== state.token) throw new DOMException("Oturum değişti.", "AbortError");
+      signal?.throwIfAborted();
+    }
     let response;
     try {
       response = await fetch(state.base + path, {
         method,
         headers: Object.assign(
           { Accept: "application/json" },
-          authorized ? { Authorization: "Bearer " + state.token } : {},
+          authorized ? { Authorization: "Bearer " + token } : {},
           body === undefined ? {} : { "Content-Type": "application/json" }
         ),
         body: body === undefined ? undefined : JSON.stringify(body),
         credentials: "omit",
         cache: "no-store",
         referrerPolicy: "no-referrer",
-        signal: authorized && method === "GET" ? state.viewAbort?.signal : undefined
+        redirect: "error",
+        signal
       });
     } catch (error) {
+      assertCurrent();
       if (error?.name === "AbortError") throw error;
       throw new Error("API'ye bağlanılamadı. Backend adresini ve CORS ayarını kontrol edin.");
     }
+    assertCurrent();
     if (!response.ok) {
       if (response.status === 401) throw Object.assign(
         new Error("Oturum geçersiz veya süresi dolmuş. Tekrar giriş yapın."),
@@ -107,29 +156,32 @@
         { status: response.status });
     }
     if (response.status === 204) return null;
-    return response.json();
+    const data = await response.json();
+    assertCurrent();
+    return data;
   }
   async function refreshIdentity() {
     state.session = await http("GET", "/api/v1/admin/me");
     $("account-name").textContent = state.session.displayName;
     $("account-role").textContent = state.session.bootstrapAdministrator ?
       "Başlangıç Yöneticisi" : state.session.role;
-    for (const button of document.querySelectorAll("[data-cap]")) {
-      button.hidden = !ability(button.dataset.cap);
+    for (const button of document.querySelectorAll("[data-view]")) {
+      button.hidden = !ability(viewCapabilities[button.dataset.view]);
     }
-    const capabilitiesByView = {
-      overview: "canViewDashboard", reports: "canViewReports",
-      claims: "canViewClaims", moderation: "canReviewModeration",
-      users: "canViewUsers", audit: "canViewAudit"
-    };
-    if (!ability(capabilitiesByView[state.view])) state.view = "overview";
+    if (!ability(viewCapabilities[state.view])) state.view = "overview";
+    $("api-status").textContent = new URL(state.base).protocol === "https:" ?
+      "API yanıt verdi · HTTPS" : "API yanıt verdi · Yerel HTTP";
   }
   function resetSession() {
     state.viewLoadSerial++;
+    abortDetail();
+    stopMotion();
+    closeMenu();
     state.viewAbort?.abort();
     state.viewAbort = null;
     state.token = null;
     state.session = null;
+    $("api-status").textContent = "Oturum bekleniyor";
     state.view = "overview";
     state.filters = {};
     state.offset = 0;
@@ -137,12 +189,15 @@
     $("app-shell").hidden = true;
     $("skip-link").hidden = true;
     $("sign-in").hidden = false;
-    closeDialog();
+    closeDialog(false);
+    clear($("view-content"));
+    toast("");
     $("email").focus();
   }
   async function signIn(event) {
     event.preventDefault();
     const button = $("login-button");
+    if (button.disabled) return;
     button.disabled = true;
     $("login-error").textContent = "";
     try {
@@ -161,16 +216,17 @@
       $("app-shell").hidden = false;
       $("skip-link").hidden = false;
       $("password").value = "";
-      await loadView();
+      setView("overview");
     } catch (error) {
       state.token = null;
+      state.session = null;
       $("login-error").textContent = error.message || "Giriş başarısız.";
     } finally {
       button.disabled = false;
     }
   }
   function setView(view) {
-    if (!titles[view]) return;
+    if (!titles[view] || !ability(viewCapabilities[view]) || state.dialogPending) return;
     state.view = view;
     state.offset = 0;
     state.filters = {};
@@ -180,22 +236,26 @@
       if (active) button.setAttribute("aria-current", "page");
       else button.removeAttribute("aria-current");
     });
-    document.querySelector(".sidebar").classList.remove("open");
-    $("menu-toggle").setAttribute("aria-expanded", "false");
+    closeMenu();
     loadView();
+    $("section-title").focus();
   }
-  async function loadView() {
+  async function loadView({focusSelector} = {}) {
     if (!state.session) return;
     const serial = ++state.viewLoadSerial;
+    abortDetail();
+    stopMotion();
     state.viewAbort?.abort();
     state.viewAbort = new AbortController();
     $("view-content").setAttribute("aria-busy", "true");
+    document.body.dataset.view = state.view;
     const [eyebrow, title, desc] = titles[state.view];
     $("section-eyebrow").textContent = eyebrow;
     $("section-title").textContent = title;
     $("section-description").textContent = desc;
     toast("");
-    clear($("view-content")).append(make("div", "loading", "Veriler yükleniyor…"));
+    toast("Veriler yükleniyor…");
+    clear($("view-content")).append(make("div", "loading", "Kayıtlar hazırlanıyor…"));
     const currentView = state.view;
     try {
       // Permission changes take effect immediately in the API; UI also refreshes
@@ -203,6 +263,7 @@
       try {
         await refreshIdentity();
       } catch (error) {
+        if (serial !== state.viewLoadSerial || error.name === "AbortError") return;
         if (error.status === 401 || error.status === 403) {
           resetSession();
           $("login-error").textContent = error.message;
@@ -210,6 +271,7 @@
         }
         throw error;
       }
+      if (serial !== state.viewLoadSerial) return;
       if (state.view !== currentView) { setView(state.view); return; }
       if (currentView === "overview") await showOverview();
       if (currentView === "reports") await showReports();
@@ -217,6 +279,12 @@
       if (currentView === "moderation") await showModeration();
       if (currentView === "users") await showUsers();
       if (currentView === "audit") await showAudit();
+      if (serial !== state.viewLoadSerial) return;
+      toast("");
+      settle($("view-content"));
+      if (focusSelector && document.activeElement === document.body) {
+        ($("view-content").querySelector(focusSelector + ":not(:disabled)") || $("section-title")).focus();
+      }
     } catch (error) {
       if (serial !== state.viewLoadSerial || error?.name === "AbortError") return;
       if (error.status === 401 || (error.status === 403 && currentView === "overview")) {
@@ -225,7 +293,7 @@
         return;
       }
       clear($("view-content")).append(make("div", "empty", "Veriler yüklenemedi."));
-      toast(error.message || "Bilinmeyen hata.", true);
+      toast(error.message || "Bilinmeyen hata.", true, error.status);
     } finally {
       if (serial === state.viewLoadSerial)
         $("view-content").setAttribute("aria-busy", "false");
@@ -253,20 +321,23 @@
     const controls = make("div", "pager-actions");
     const prev = actionButton("← Önceki", () => {
       state.offset = Math.max(0, state.offset - state.limit);
-      loadView();
+      loadView({focusSelector:"[data-page-action=prev]"});
     });
+    prev.dataset.pageAction = "prev";
     prev.disabled = state.offset === 0;
     const next = actionButton("Sonraki →", () => {
       state.offset += state.limit;
-      loadView();
+      loadView({focusSelector:"[data-page-action=next]"});
     });
-    next.disabled = count < state.limit;
+    next.dataset.pageAction = "next";
+    next.disabled = count < state.limit || state.offset + state.limit > 10000;
     put(controls, prev, next);
     return put(wrapper, controls);
   }
   function filterSelect(label, key, options) {
     const select = make("select");
     select.setAttribute("aria-label", label);
+    select.dataset.filter = key;
     for (const [value, title] of options) {
       const option = document.createElement("option");
       option.value = value;
@@ -277,7 +348,7 @@
     select.addEventListener("change", () => {
       state.filters[key] = select.value;
       state.offset = 0;
-      loadView();
+      loadView({focusSelector:`[data-filter=${key}]`});
     });
     return select;
   }
@@ -301,21 +372,30 @@
       const wrap = make("div", "table-wrap");
       const table = make("table");
       table.setAttribute("aria-label", heading);
+      table.setAttribute("role", "table");
       const thead = make("thead");
       const heads = make("tr");
+      thead.setAttribute("role", "rowgroup");
+      heads.setAttribute("role", "row");
       for (const column of cols) {
         const th = make("th", "", column.label);
         th.scope = "col";
+        th.setAttribute("role", "columnheader");
         put(heads, th);
       }
       thead.append(heads);
       const tbody = make("tbody");
+      tbody.setAttribute("role", "rowgroup");
       for (const row of rows) {
         const tr = make("tr");
+        tr.setAttribute("role", "row");
         for (const column of cols) {
           const td = make("td", column.important ? "primary-cell" : "");
-          let value = column.render(row);
-          put(td, value === undefined || value === null ? "—" : value);
+          td.setAttribute("role", "cell");
+          const value = column.render(row);
+          const label = make("span", "cell-label", column.label);
+          label.setAttribute("aria-hidden", "true");
+          put(td, label, put(make("div", "cell-value"), value ?? "—"));
           tr.append(td);
         }
         tbody.append(tr);
@@ -336,37 +416,77 @@
     });
     return "?" + params.toString();
   }
+  function routeLine() {
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", "0 0 240 65");
+    svg.setAttribute("class", "route");
+    svg.setAttribute("aria-hidden", "true");
+    const path = document.createElementNS(ns, "path");
+    path.setAttribute("class", "plan-route");
+    path.setAttribute("pathLength", "1");
+    path.setAttribute("fill", "none");
+    path.setAttribute("d", "M15 31C62 31 59 13 98 13S143 53 176 45 204 27 225 29");
+    svg.append(path);
+    for (const [x, y] of [[15,31],[225,29]]) {
+      const dot = document.createElementNS(ns, "circle");
+      dot.setAttribute("class", "plan-stop");
+      dot.setAttribute("cx", x);
+      dot.setAttribute("cy", y);
+      dot.setAttribute("r", "4");
+      svg.append(dot);
+    }
+    return svg;
+  }
   async function showOverview() {
     const summary = await http("GET", "/api/v1/admin/summary");
-    const metrics = [
-      ["Kayıp ilanlar", summary.activeLost, "Aktif ve görünür"],
-      ["Bulunan ilanlar", summary.activeFound, "Aktif ve görünür"],
-      ["Bekleyen talepler", summary.pendingClaims, "Sahiplik başvuruları"],
-      ["Tamamlanan teslimler", summary.deliveredClaims, "Başarıyla teslim edilen"],
-      ["Kayıtlı kullanıcı", summary.users, "Toplam kullanıcı"],
-      ["Gizli ilanlar", summary.hiddenReports, "Moderasyonla gizlenen"],
-      ["Çözümlenmiş ilanlar", summary.resolvedReports, "Çözüm durumundaki"],
-      ["Onaylanan talepler", summary.approvedClaims, "Teslim öncesi onaylanan"]
+    const groups = [
+      ["İlan durumu", [
+        ["Kayıp ilanlar", summary.activeLost, "Aktif ve görünür"],
+        ["Bulunan ilanlar", summary.activeFound, "Aktif ve görünür"],
+        ["Gizli ilanlar", summary.hiddenReports, "Görünürlük denetimi"],
+        ["Çözümlenmiş ilanlar", summary.resolvedReports, "Teslim veya çözüm kaydı"]
+      ]],
+      ["Sahiplik ve hesaplar", [
+        ["Bekleyen talepler", summary.pendingClaims, "Sahiplik başvuruları"],
+        ["Onaylanan talepler", summary.approvedClaims, "Teslim öncesi onaylanan"],
+        ["Tamamlanan teslimler", summary.deliveredClaims, "Teslim edildi"],
+        ["Kayıtlı kullanıcı", summary.users, "Toplam hesap"]
+      ]]
     ];
-    const grid = make("section", "metrics");
-    for (const [name, value, detail] of metrics) {
-      const card = make("article", "metric");
-      put(card, make("div", "metric-title", name), make("div", "metric-value", safeText(value)),
-        make("div", "metric-foot", detail));
-      grid.append(card);
+    const layout = make("div", "overview-spread");
+    const grid = make("div", "metrics");
+    for (const [heading, entries] of groups) {
+      const group = make("section", "metric-group");
+      const ledger = make("dl", "metric-ledger");
+      for (const [name, value, detail] of entries) {
+        const term = put(make("dt", "metric-title"), make("span", "", name), make("p", "metric-foot", detail));
+        ledger.append(put(make("div", "metric"), term, make("dd", "metric-value", safeText(value))));
+      }
+      grid.append(put(group, make("h2", "", heading), ledger));
     }
-    const box = make("div", "two-columns");
-    const first = make("section", "panel info-panel");
-    put(first, make("h3", "", "Yönetim akışı"),
-      make("p", "", "İlanları ve eşleşme başvurularını izleyin. Şüpheli kayıtları ayrı moderasyon kuyruğunda inceleyin."),
-      make("p", "", "Gizleme ve teslim onayı farklı süreçlerdir. Sahiplik, yalnızca eşleşme puanıyla doğrulanmaz."));
-    const second = make("section", "panel info-panel");
-    put(second, make("h3", "", "Hesap yetkileri"),
-      make("p", "", "Veritabanı rolü: " + state.session.role),
-      make("p", "", "Başlangıç yöneticisi: " + (state.session.bootstrapAdministrator ? "Evet" : "Hayır")),
-      make("p", "", "Yetkilendirme her istekte sunucu tarafında tekrar kontrol edilir."));
-    put(box, first, second);
-    clear($("view-content")).append(grid, box);
+    const aside = make("aside", "overview-aside");
+    const actions = put(make("div", "quick-actions"),
+      actionButton("İlan kuyruğunu aç", () => setView("reports")),
+      actionButton("Başvurulara git", () => setView("claims")));
+    const queue = put(make("section", "queue-note"),
+      make("h2", "", "İnceleme önceliği"),
+      make("p", "muted", "Eşleşme puanı sahiplik kanıtı değildir. Gizleme ve teslim onayı ayrı işlemlerdir."));
+    if (ability("canReviewModeration")) {
+      actions.append(actionButton("Şikâyet kuyruğuna git", () => setView("moderation")));
+      try {
+        const [pending, escalated] = await Promise.all(["Pending", "Escalated"].map(status =>
+          http("GET", "/api/v1/admin/moderation?limit=5&offset=0&status=" + status)));
+        const count = list => list.length === 5 ? "En az 5" : String(list.length);
+        put(queue, make("p", "", "Bekleyen dosya · " + count(pending)),
+          make("p", "", "Üst incelemedeki dosya · " + count(escalated)));
+      } catch (error) {
+        if (error.name === "AbortError" || error.status === 401) throw error;
+        queue.append(make("p", "muted", "Moderasyon kuyruk özeti alınamadı."));
+      }
+    }
+    put(aside, routeLine(), actions, queue);
+    clear($("view-content")).append(put(layout, grid, aside));
   }
   async function showReports() {
     const status = state.filters.status || "";
@@ -382,10 +502,17 @@
       { label: "GÖRÜNÜRLÜK", render: (r) => badge(r.isHidden ? "Gizli" : "Görünür") },
       { label: "TARİH", render: (r) => date(r.createdAtUtc) },
       { label: "İŞLEM", render: (r) => {
-        if (r.isHidden && ability("canRestoreReports")) return actionButton("Geri aç", () => changeVisibility(r, false));
+        const bar = put(make("div", "action-bar"), actionButton("İlan detayı", () =>
+          showReadOnly("İlan detayı", "Yönetim listesinde sunulan ilan bilgileri.", [
+            ["İlan",r.title],["İlan kimliği",r.id],["Kategori",r.category],["Tür",r.reportType],
+            ["Konum",r.locationText],["Kayıt tarihi",date(r.createdAtUtc)],["Durum",r.status],
+            ["Görünürlük",r.isHidden ? "Gizli" : "Görünür"]
+          ])));
+        if (r.isHidden && ability("canRestoreReports") && r.ownerId !== state.session.id)
+          bar.append(actionButton("Geri aç", () => changeVisibility(r, false)));
         if (!r.isHidden && ability("canHideReports") && r.ownerId !== state.session.id)
-          return actionButton("Gizle", () => changeVisibility(r, true), true);
-        return "—";
+          bar.append(actionButton("Gizle", () => changeVisibility(r, true), true));
+        return bar;
       } }
     ];
     const controls = [
@@ -410,7 +537,13 @@
       { label: "BULUNAN İLAN", render: (r) => shortId(r.foundReportId) },
       { label: "DURUM", render: (r) => badge(r.status) },
       { label: "OLUŞTURULDU", render: (r) => date(r.createdAtUtc) },
-      { label: "TESLİM", render: (r) => date(r.deliveredAtUtc) }
+      { label: "TESLİM", render: (r) => date(r.deliveredAtUtc) },
+      { label: "AYRINTI", render: (r) => actionButton("Talep detayı", () =>
+        showReadOnly("Talep detayı", "Sahiplik doğrulaması ve teslim işlemi yetkili taraflarca yapılır.", [
+          ["Talep",r.id],["Kayıp ilan kimliği",r.lostReportId],["Bulunan ilan kimliği",r.foundReportId],
+          ["Başvuran kimliği",r.requesterId],["Durum",r.status],["Oluşturuldu",date(r.createdAtUtc)],
+          ["İncelendi",date(r.reviewedAtUtc)],["Teslim",date(r.deliveredAtUtc)]
+        ])) }
     ];
     const controls = [filterSelect("Sahiplik talebi durumu", "status", [
       ["", "Tüm talepler"], ["Pending", "Bekleyen"], ["Approved", "Onaylanan"],
@@ -428,14 +561,15 @@
       { label: "HEDEF", render: (r) => badge(r.targetType) },
       { label: "GEREKÇE", render: (r) => safeText(r.reason) },
       { label: "DURUM", render: (r) => badge(r.status) },
-      { label: "TARİH", render: (r) => date(r.createdAtUtc) },
+      { label: "OLUŞTURULDU", render: (r) => date(r.createdAtUtc) },
+      { label: "İNCELENDİ", render: (r) => date(r.reviewedAtUtc) },
       { label: "İŞLEMLER", render: (r) => {
         const wrap = make("div", "action-bar");
         put(wrap, actionButton("İncele", () => showCaseDetail(r.id)));
         if (r.status === "Pending" && r.reporterId !== state.session.id) {
           put(wrap, actionButton("Karar", () => decideCase(r)));
         }
-        if (r.status === "Escalated" && r.targetType === "Report" && ability("canHideReports")) {
+        if (r.status === "Escalated" && r.targetType === "Report" && ability("canHideReports") && r.reporterId !== state.session.id) {
           put(wrap, actionButton("İlanı gizle", () =>
             changeVisibility({ id: r.targetId, title: "İncelenen ilan", isHidden: false }, true, r.id), true));
         }
@@ -455,12 +589,18 @@
       { label: "KULLANICI", important: true, render: (r) => safeText(r.displayName) },
       { label: "KİMLİK", render: (r) => shortId(r.id) },
       { label: "ROL", render: (r) => badge(r.role) },
+      { label: "İZİN KAPSAMI", render: (r) => ({
+        User: "Kullanıcı portalı",
+        Staff: "İlan ve talep kayıtlarını görüntüleme",
+        Moderator: "Kullanıcı listesi ve moderasyon işlemleri",
+        Administrator: "Denetim kayıtları ve ilan görünürlüğü yönetimi"
+      })[r.role] ?? "—" },
       { label: "KAYIT TARİHİ", render: (r) => date(r.createdAtUtc) },
       { label: "İŞLEM", render: (r) => ability("canManageRoles") ?
         actionButton("Rol değiştir", () => changeRole(r)) : "—" }
     ];
     clear($("view-content")).append(makeTable("Kullanıcı hesapları",
-      "Kişisel e-posta ve parola verileri bu listede bulunmaz.", cols, rows,
+      "Bu liste kayıtlı rolleri gösterir. Rol atama yetkisi başlangıç yöneticisine aittir.", cols, rows,
       { paged: true }));
   }
   async function showAudit() {
@@ -471,10 +611,11 @@
     ]);
     const roleTable = makeTable("Rol değişiklikleri", "Kim, hangi rolü ne zaman değiştirdi?",
       [
-        { label: "HEDEF", render: (r) => shortId(r.targetUserId) },
+        { label: "HEDEF", render: (r) => safeText(r.targetUserId) },
+        { label: "İŞLEM", render: (r) => r.action === "user_role_changed" ? "Rol değişikliği" : safeText(r.action) },
         { label: "ESKİ ROL", render: (r) => badge(r.oldRole) },
         { label: "YENİ ROL", render: (r) => badge(r.newRole) },
-        { label: "İŞLEM YAPAN", render: (r) => shortId(r.actorId) },
+        { label: "İŞLEM YAPAN", render: (r) => safeText(r.actorId) },
         { label: "ZAMAN", render: (r) => date(r.occurredAtUtc) }
       ], roles);
     const visTable = makeTable("İlan görünürlük geçmişi", "Gizleme ve geri açma gerekçeleri",
@@ -482,7 +623,7 @@
         { label: "İLAN", render: (r) => shortId(r.reportId) },
         { label: "İŞLEM", render: (r) => badge(r.isHidden ? "Gizli" : "Görünür") },
         { label: "GEREKÇE", render: (r) => safeText(r.reason) },
-        { label: "İŞLEM YAPAN", render: (r) => shortId(r.actorId) },
+        { label: "İŞLEM YAPAN", render: (r) => safeText(r.actorId) },
         { label: "ZAMAN", render: (r) => date(r.occurredAtUtc) }
       ], visibility);
     const container = clear($("view-content"));
@@ -517,41 +658,105 @@
     put(wrapper, name, field);
     return wrapper;
   }
-  function openDialog(title, description, fields, buttonText, callback) {
+  function presentDialog(title, description, action, trigger = document.activeElement) {
+    const dialog = $("action-dialog");
+    if (state.dialogPending || dialog.open) return false;
+    abortDetail();
+    state.dialogTrigger = trigger;
+    state.dialogAction = action;
     $("dialog-title").textContent = title;
     $("dialog-description").textContent = description;
-    $("dialog-submit").textContent = buttonText;
+    $("dialog-progress").textContent = "";
     $("dialog-error").textContent = "";
+    delete $("dialog-error").dataset.kind;
+    $("dialog-submit").hidden = !action;
+    $("dialog-cancel").textContent = action ? "Vazgeç" : "Kapat";
+    return true;
+  }
+  function displayDialog() {
+    $("action-dialog").showModal();
+    settle($("action-dialog"));
+  }
+  function openDialog(title, description, fields, buttonText, callback) {
+    if (!presentDialog(title, description, callback)) return;
+    $("dialog-submit").textContent = buttonText;
     const formFields = clear($("dialog-fields"));
     fields.forEach((field) => formFields.append(dialogField(...field)));
-    state.dialogAction = callback;
-    $("action-dialog").showModal();
+    displayDialog();
   }
-  function closeDialog() {
+  function closeDialog(restoreFocus = true) {
     state.dialogAction = null;
+    const trigger = state.dialogTrigger;
+    state.dialogTrigger = null;
     if ($("action-dialog").open) $("action-dialog").close();
+    clear($("dialog-fields"));
+    if (restoreFocus && trigger?.isConnected) trigger.focus();
   }
   async function doDialog(event) {
     event.preventDefault();
-    if (!state.dialogAction) return;
+    if (!state.dialogAction || state.dialogPending) return;
     const action = state.dialogAction;
-    const button = $("dialog-submit");
-    button.disabled = true;
-    $("dialog-error").textContent = "";
-    const values = {};
-    for (const input of $("dialog-fields").querySelectorAll("input,select,textarea")) {
-      values[input.id] = input.value.trim();
+    const serial = state.viewLoadSerial;
+    const token = state.token;
+    const submit = $("dialog-submit");
+    const cancel = $("dialog-cancel");
+    const progress = $("dialog-progress");
+    const errorBox = $("dialog-error");
+    const inputs = [...$("dialog-fields").querySelectorAll("input,select,textarea")];
+    const values = Object.fromEntries(inputs.map(input => [input.id, input.value.trim()]));
+    const note = values["decision-note"] ?? values["visibility-reason"];
+    if (note !== undefined && note.length < 10) {
+      errorBox.textContent = "Gerekçe en az 10 karakter olmalı.";
+      return;
     }
+    state.dialogPending = true;
+    errorBox.textContent = "";
+    delete errorBox.dataset.kind;
+    progress.textContent = "İşlem API yanıtı bekliyor…";
+    progress.tabIndex = -1;
+    progress.focus();
+    submit.disabled = cancel.disabled = true;
+    inputs.forEach(input => { input.disabled = true; });
     try {
       await action(values);
-      closeDialog();
-      await loadView();
-      toast("İşlem tamamlandı; kayıtlar yenilendi.");
     } catch (error) {
-      $("dialog-error").textContent = error.message || "İşlem başarısız.";
+      if (serial !== state.viewLoadSerial || token !== state.token || error.name === "AbortError") return;
+      if (error.status === 401) {
+        resetSession();
+        $("login-error").textContent = error.message;
+      } else {
+        errorBox.dataset.kind = feedbackKind(error.status);
+        errorBox.textContent = error.message || "İşlem başarısız.";
+      }
+      return;
     } finally {
-      button.disabled = false;
+      state.dialogPending = false;
+      submit.disabled = cancel.disabled = false;
+      inputs.forEach(input => { input.disabled = false; });
+      if ($("action-dialog").open && errorBox.textContent) submit.focus();
+      progress.textContent = "";
     }
+    if (serial !== state.viewLoadSerial || token !== state.token) return;
+    closeDialog(false);
+    const reload = loadView();
+    const reloadSerial = state.viewLoadSerial;
+    $("section-title").focus();
+    await reload;
+    if (state.viewLoadSerial === reloadSerial && state.token === token &&
+        !$("toast").classList.contains("error")) {
+      toast("İşlem tamamlandı; kayıtlar yenilendi.");
+      settle($("toast"));
+    }
+  }
+  function showReadOnly(title, description, rows, notes = [], trigger) {
+    if (!presentDialog(title, description, null, trigger)) return;
+    const grid = make("div", "details-grid");
+    for (const [label, value] of rows) {
+      grid.append(put(make("div", "details-row"), make("small", "", label),
+        make("span", "", safeText(value))));
+    }
+    put(clear($("dialog-fields")), grid, ...notes.filter(Boolean).map(note => make("p", "detail-note", note)));
+    displayDialog();
   }
   function changeRole(user) {
     openDialog("Kullanıcı rolünü değiştir", safeText(user.displayName) +
@@ -592,52 +797,72 @@
     if (hidden && caseId) $("case-id").value = caseId;
   }
   async function showCaseDetail(id) {
+    abortDetail();
+    const detail = new AbortController();
+    state.detailAbort = detail;
+    const trigger = document.activeElement;
+    const serial = state.viewLoadSerial;
+    toast("Dosya ayrıntıları yükleniyor…");
     try {
-      const info = await http("GET", "/api/v1/admin/moderation/" + encodeURIComponent(id));
-      const rows = [
-        ["Dosya kimliği", info.id], ["Hedef", info.targetType],
-        ["Hedef kimliği", info.targetId], ["Gerekçe kategorisi", info.reason],
-        ["Şikâyet eden", shortId(info.reporterId)], ["Durum", info.status],
-        ["Oluşturuldu", date(info.createdAtUtc)], ["İnceleyen", shortId(info.reviewerId)],
-        ["İnceleme tarihi", date(info.reviewedAtUtc)]
-      ];
-      const fields = clear($("dialog-fields"));
-      const grid = make("div", "details-grid");
-      rows.forEach(([title, value]) => {
-        const row = make("div", "details-row");
-        put(row, make("small", "", title), make("span", "", safeText(value)));
-        grid.append(row);
-      });
-      put(fields, grid, make("div", "detail-note", safeText(info.note)));
-      if (info.reviewNote) put(fields, make("div", "detail-note", info.reviewNote));
-      $("dialog-title").textContent = "Moderasyon dosyası";
-      $("dialog-description").textContent = "Yalnızca yetkili görüntüleme";
-      $("dialog-submit").hidden = true;
-      $("dialog-error").textContent = "";
-      state.dialogAction = null;
-      $("action-dialog").showModal();
-    } catch (error) { toast(error.message, true); }
+      const info = await http("GET", "/api/v1/admin/moderation/" + encodeURIComponent(id),
+        undefined, true, detail.signal);
+      if (serial !== state.viewLoadSerial || detail.signal.aborted) return;
+      toast("");
+      showReadOnly("Moderasyon dosyası", "Dosya ve inceleme gerekçeleri.", [
+        ["Dosya kimliği", info.id], ["Hedef", info.targetType], ["Hedef kimliği", info.targetId],
+        ["Gerekçe kategorisi", info.reason], ["Şikâyet eden", shortId(info.reporterId)],
+        ["Durum", info.status], ["Oluşturuldu", date(info.createdAtUtc)],
+        ["İnceleyen", shortId(info.reviewerId)], ["İnceleme tarihi", date(info.reviewedAtUtc)]
+      ], [info.note, info.reviewNote], trigger);
+    } catch (error) {
+      if (serial === state.viewLoadSerial && !detail.signal.aborted && error.name !== "AbortError")
+        toast(error.message, true, error.status);
+    } finally {
+      if (state.detailAbort === detail) state.detailAbort = null;
+    }
   }
   $("login-form").addEventListener("submit", signIn);
   $("logout").addEventListener("click", resetSession);
-  $("refresh").addEventListener("click", loadView);
+  $("refresh").addEventListener("click", () => { if (!state.dialogPending) loadView(); });
   $("menu-toggle").addEventListener("click", () => {
-    const open = document.querySelector(".sidebar").classList.toggle("open");
-    $("menu-toggle").setAttribute("aria-expanded", String(open));
+    if (!mobile.matches) return;
+    const toggle = $("menu-toggle");
+    if (toggle.getAttribute("aria-expanded") === "true") { closeMenu(true); return; }
+    document.querySelector(".sidebar").classList.add("open");
+    toggle.setAttribute("aria-expanded", "true");
+    const menu = $("menu");
+    (menu.querySelector('[aria-current="page"]:not([hidden])') || menu.querySelector("button:not([hidden])"))?.focus();
+    settle($("menu"));
   });
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && !($("action-dialog").open)) {
-      document.querySelector(".sidebar").classList.remove("open");
-      $("menu-toggle").setAttribute("aria-expanded", "false");
+    if (event.key === "Escape" && !$("action-dialog").open &&
+        $("menu-toggle").getAttribute("aria-expanded") === "true") {
+      event.preventDefault();
+      closeMenu(true);
     }
   });
+  mobile.addEventListener("change", () => {
+    const inMenu = $("menu").contains(document.activeElement);
+    const onToggle = document.activeElement === $("menu-toggle");
+    closeMenu(mobile.matches && inMenu);
+    if (!mobile.matches && onToggle) $("menu").querySelector('[aria-current="page"]')?.focus();
+  });
+  reduced.addEventListener("change", stopMotion);
+  window.addEventListener("pagehide", stopMotion);
   document.querySelectorAll("[data-view]").forEach((button) => {
     button.addEventListener("click", () => setView(button.dataset.view));
   });
   $("action-form").addEventListener("submit", doDialog);
-  $("dialog-cancel").addEventListener("click", closeDialog);
-  $("action-dialog").addEventListener("close", () => {
-    state.dialogAction = null;
-    $("dialog-submit").hidden = false;
+  $("dialog-cancel").addEventListener("click", () => closeDialog());
+  $("action-dialog").addEventListener("cancel", event => {
+    event.preventDefault();
+    if (!state.dialogPending) closeDialog();
   });
+  if (portableDemo) {
+    $("api-url").value = window.location.origin;
+    $("api-url").readOnly = true;
+    const portal = make("a", "", "Kullanıcı portalına git");
+    portal.href = "/demo/portal/";
+    put(document.querySelector(".login-footnote"), document.createElement("br"), portal);
+  }
 })();

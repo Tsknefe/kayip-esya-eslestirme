@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
   <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https: http:; base-uri 'none'; form-action 'none'; object-src 'none'">
   <title>Kayıp Eşya | Yönetim Paneli</title>
   <link rel="stylesheet" href="./styles.css">
   <script src="./app.js" defer></script>
@@ -12,11 +13,20 @@
 <body>
   <a id="skip-link" class="skip-link" href="#main-content" hidden>Ana içeriğe geç</a>
   <div id="sign-in" class="login-shell">
+    <div class="login-art" aria-hidden="true">
+      <svg viewBox="0 0 640 480" fill="none">
+        <path class="plan-grid" d="M65 85h510M65 170h510M65 255h510M65 340h510M65 425h510M95 65v385M195 65v385M295 65v385M395 65v385M495 65v385"/>
+        <path class="plan-building" d="M119 314l80-42V177l75-40 96 38v-52l55-31 67 33v150l49 31-139 76zM199 177l86 33 85-35m-85 35v99m85-186 55 31 67-29m-67 29v116M199 272l86 37 85-40 55 21 67-15"/>
+        <path class="plan-guide" d="M77 370C156 370 184 316 257 341S345 406 416 353 476 311 553 321"/>
+        <path class="plan-route" pathLength="1" d="M77 370C156 370 184 316 257 341S345 406 416 353 476 311 553 321"/>
+        <circle class="plan-stop" cx="77" cy="370" r="6"/><circle class="plan-stop" cx="553" cy="321" r="7"/>
+      </svg>
+    </div>
     <section class="login-card" aria-labelledby="login-title">
       <div class="identity-symbol" aria-hidden="true">KE</div>
-      <div class="eyebrow">SELÇUK ÜNİVERSİTESİ · PROJE PROTOTİPİ</div>
+      <div class="eyebrow">CAMPUS JOURNEY</div>
       <h1 id="login-title">Yönetim paneli</h1>
-      <p class="muted">İlanları, eşya taleplerini ve moderasyon süreçlerini güvenli biçimde yönetin.</p>
+      <p class="muted">Kampüsteki ilanları, sahiplik taleplerini ve inceleme kuyruğunu yönetin.</p>
       <form id="login-form" autocomplete="on">
         <label for="api-url">Backend API adresi</label>
         <input id="api-url" name="apiUrl" type="url" value="http://127.0.0.1:5080" spellcheck="false" required>
@@ -32,41 +42,39 @@
   </div>
 
   <div id="app-shell" class="app-shell" hidden>
+    <header class="topbar">
+      <button id="menu-toggle" type="button" class="icon-button mobile-only" aria-label="Menüyü aç" aria-expanded="false" aria-controls="menu">☰ <span>Bölümler</span></button>
+      <span class="topbar-label">KAMPÜS KAYIP EŞYA YÖNETİMİ</span>
+      <div class="topbar-right">
+        <span id="account-role" class="role-chip">—</span>
+        <span id="account-name" class="account-name">—</span>
+        <button id="logout" type="button" class="button subtle">Çıkış</button>
+      </div>
+    </header>
     <aside class="sidebar" aria-label="Yönetim menüsü">
       <div class="brand">
         <div class="brand-mark">KE</div>
         <div><strong>Kayıp Eşya</strong><small>Yönetim sistemi</small></div>
       </div>
       <div class="side-label">YÖNETİM</div>
-      <nav id="menu">
-        <button type="button" data-view="overview" class="nav-link active" aria-current="page"><span aria-hidden="true">◫</span> Genel bakış</button>
-        <button type="button" data-view="reports" class="nav-link"><span aria-hidden="true">▤</span> Eşya ilanları</button>
-        <button type="button" data-view="claims" class="nav-link"><span aria-hidden="true">⇄</span> Sahiplik talepleri</button>
-        <button type="button" data-view="moderation" data-cap="canReviewModeration" class="nav-link"><span aria-hidden="true">⚑</span> Moderasyon</button>
-        <button type="button" data-view="users" data-cap="canViewUsers" class="nav-link"><span aria-hidden="true">♧</span> Kullanıcılar</button>
-        <button type="button" data-view="audit" data-cap="canViewAudit" class="nav-link"><span aria-hidden="true">≡</span> Denetim kayıtları</button>
+      <nav id="menu" aria-label="Yönetim bölümleri">
+        <button type="button" data-view="overview" class="nav-link active" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v16H3z M3 10h18 M10 10v10"/></svg> Genel bakış</button>
+        <button type="button" data-view="reports" class="nav-link"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4z M8 9h8 M8 13h8 M8 17h5"/></svg> Eşya ilanları</button>
+        <button type="button" data-view="claims" class="nav-link"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h15l-4-4 M20 16H5l4 4"/></svg> Sahiplik talepleri</button>
+        <button type="button" data-view="moderation" class="nav-link"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h14l-3 4 3 4H5"/></svg> Moderasyon</button>
+        <button type="button" data-view="users" class="nav-link"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M5 21v-2a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v2"/></svg> Kullanıcılar</button>
+        <button type="button" data-view="audit" class="nav-link"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h14 M6 12h14 M6 19h14 M3 5h.1 M3 12h.1 M3 19h.1"/></svg> Denetim kayıtları</button>
       </nav>
       <div class="side-footer">
-        <span class="status-dot" aria-hidden="true"></span> Güvenli API bağlantısı
-        <small>Yerel geliştirme arayüzü</small>
+        <span id="api-status">Oturum bekleniyor</span>
       </div>
     </aside>
 
     <div class="main-column">
-      <header class="topbar">
-        <button id="menu-toggle" type="button" class="icon-button mobile-only" aria-label="Menüyü aç" aria-expanded="false" aria-controls="menu">☰</button>
-        <span class="topbar-label">KAMPÜS KAYIP EŞYA YÖNETİMİ</span>
-        <div class="topbar-right">
-          <span id="account-role" class="role-chip">—</span>
-          <span id="account-name" class="account-name">—</span>
-          <button id="logout" type="button" class="button subtle">Çıkış</button>
-        </div>
-      </header>
-
       <main id="main-content" class="content" tabindex="-1">
         <div class="heading-row">
           <div><div id="section-eyebrow" class="eyebrow">KONTROL MERKEZİ</div>
-            <h1 id="section-title">Genel bakış</h1><p id="section-description" class="muted">Sistem genelindeki kayıtların özeti</p>
+            <h1 id="section-title" tabindex="-1">Genel bakış</h1><p id="section-description" class="muted">Sistem genelindeki kayıtların özeti</p>
           </div>
           <button id="refresh" type="button" class="button secondary">↻ Yenile</button>
         </div>
@@ -81,6 +89,7 @@
       <div class="modal-head"><div class="eyebrow">YETKİLİ İŞLEM</div><h2 id="dialog-title">İşlemi onayla</h2></div>
       <p id="dialog-description" class="muted"></p>
       <div id="dialog-fields"></div>
+      <p id="dialog-progress" class="muted" role="status"></p>
       <p id="dialog-error" class="error-text" role="alert"></p>
       <div class="modal-actions">
         <button type="button" id="dialog-cancel" class="button secondary">Vazgeç</button>
