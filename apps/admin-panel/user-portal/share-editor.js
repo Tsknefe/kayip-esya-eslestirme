@@ -119,7 +119,7 @@
     buttons.append(add,clear,prepare,publish,revoke);
     panel.append(canvas,tools,maskList,buttons,reviewRow,status,
       create("p","warning","Yapay zekânın risk bulmaması güvenlik garantisi değildir. Kimlik, öğrenci numarası, QR/barkod, adres ve yüz gibi bilgileri kapat. Onay verilmez veya model çalışmazsa paylaşım başlamaz."));
-    host.prepend(panel);panel.scrollIntoView({block:"nearest",behavior:"smooth"});
+    host.prepend(panel);panel.scrollIntoView({block:"nearest",behavior:window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth"});
 
     const loc=(evt)=>{const rect=canvas.getBoundingClientRect();return {x:Math.max(0,Math.min(1,(evt.clientX-rect.left)/rect.width)),y:Math.max(0,Math.min(1,(evt.clientY-rect.top)/rect.height))};};
     canvas.addEventListener("pointerdown",evt=>{if(!base||busy)return;drawing=loc(evt);canvas.setPointerCapture(evt.pointerId);});
@@ -150,7 +150,7 @@
       if(panel.isConnected){canvas.width=image.width;canvas.height=image.height;canvas.getContext("2d").drawImage(image,0,0);}
       image.close();
     }catch(err){note.textContent="Paylaşılmış fotoğraf yok veya görüntüye erişilemiyor.";}
-    panel.scrollIntoView({block:"nearest",behavior:"smooth"});
+    panel.scrollIntoView({block:"nearest",behavior:window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth"});
   }
 
   const exposed={validate,safeRegions,percentRect,open,viewShared};

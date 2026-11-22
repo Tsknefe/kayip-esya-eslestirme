@@ -65,3 +65,66 @@ dizininde bulunur. Ekran görüntülerindeki ilanlar test verisidir.
    tekrarlayın.
 4. Harita ve gizlilik sayfalarında kontrast, dokunmatik hedefler ve klavye
    erişimini kontrol edin. Dış harita ve mikrofon onaylarını koruyun.
+
+## Phase 2.1
+
+- Masaüstünde bölüm düğmeleri satıra sığmadığında alt satıra geçer. Dar
+  ekranlarda tek açılır bölüm seçici aynı navigasyon öğelerini kullanır.
+  Açıldığında etkin bölüm, Escape sonrasında açma düğmesi ve bölüm
+  değiştiğinde yeni sayfanın başlığı odaklanır.
+- İlan detayında metinsel ve hibrit eşleşme ile fotoğraf yükleme açık
+  kalır. Harita, analiz, ilan bilgileri ve gizlilik işlemleri yerleşik
+  HTML açılır bölümlerindedir. Escape önce iç bölümü kapatır.
+- Bölüm değişiminde eski görünüm DOM'dan çıkar, okuma istekleri iptal
+  edilir ve artık geçerli olmayan yanıtlar ekrana işlenmez. Gönderilmiş
+  yazma isteği sunucuda tamamlanabilir. Arama ve eşleşmede yeni istek,
+  önceki sonucu devralır. Çalışma ekranlarının başlığı kompakt tutulur.
+- Sabit geliştirme etiketi kaldırıldı. Kayıt ve ilan düzeltme onayları
+  işlemi tarif eder. Kurulum ortamına özel mesajlar gelecekte dağıtım
+  yapılandırmasından sağlanabilir.
+
+### Windows demo uyumluluğu
+
+Mevcut Windows EXE, Kestrel'i loopback üzerinde işletim sisteminin ayırdığı
+bir portta açar. Uygulama `/demo/portal/` ve API'yi aynı origin'den sunar.
+Paketlenmiş portal bu yol ve `127.0.0.1` altında
+`window.location.origin` kullanır. Sunucudaki CSP başlığı yalnızca aynı
+origin'e bağlantı verir. Demo HTML'indeki CSP de aynı origin'e izin verir.
+
+Phase 2.1 tarayıcı portalı geliştirme için mevcut `http://127.0.0.1:5080`
+API konumunu ve mevcut CSP'yi korur. Yeni bir Windows paketi hazırlanırken
+portal kaynakları ve yerel bağımlılıkları `demo-web/portal` altına alınmalı,
+demo kopyasında API yolu origin'e göre çözümlenmeli ve demo HTML'indeki
+`connect-src 'self'` korunmalı. İki CSP politikası birlikte uygulanır.
+Demo başlığına kaynak eklemek, HTML politikasındaki kısıtı kaldırmaz.
+Mevcut paketleme, Windows portalına özel yönetim bağlantısını ve
+kapatılmış özelliklere ilişkin demo davranışını da korumalı. Host ve
+Origin denetimleri sunucuda olduğu gibi kalmalı.
+
+Bu yaklaşım mevcut ZIP ve paketleyici kaynağı okunarak doğrulandı.
+Phase 2.1 içeren Windows EXE bu aşamada yeniden paketlenmedi veya
+Windows'ta çalıştırılmadı.
+
+### Phase 2.1 doğrulaması
+
+- Mevcut 94 JavaScript testi, değişen JavaScript dosyalarının sözdizimi ve
+  `git diff --check` geçti.
+- Linux Chromium 156, yerel ASP.NET Core API, geçici SQLite ve sentetik
+  hesaplarla 320, 390, 768, 1440 ve 1920 pikselde test edildi. Dokunmatik
+  menü, klavye odağı ve Escape, ilan detay grupları, mobil yatay taşma,
+  yetkili küçük fotoğraf ve gerçek metinsel/hibrit puan doğrulandı.
+  390 piksel koşusunda azaltılmış hareket açıkken animasyon görülmedi.
+- Sahiplik talebi oluşturma, ikinci hesapla onaylama ve teslim kısayolu
+  doğrulandı. Geciktirilen ilan listesi yanıtı ve başarılı konum kaldırma
+  yanıtı, gezinme sonrasında açık ekranı değiştirmedi. Tema kapatıldığında
+  eski ilan ve eşleştirme görünümü gerçek API ile açıldı.
+- CSP metni önceki sürümle aynı. Test sırasında tarayıcı JavaScript hatası,
+  CSP ihlali veya harici istek gözlenmedi. Fotoğraf yükleme, yetkili
+  görüntüleme, özel maskeli önizleme ve ilan başlığı değişikliği gerçek API
+  ile tamamlandı. Yerel AI etkin olmadığı için fotoğraf analizi, gizlilik
+  denetimi ve marka incelemesinde 503 akışı doğrulandı. Fotoğraf yayımlama,
+  canlı harita altlığı, fiziksel mobil cihaz, ekran okuyucu ve Windows
+  tarayıcı koşusu kapsam dışındaydı.
+
+Ekran görüntüleri çalışma alanında
+`shared/downloads/campus-journey-phase-2-1` dizinindedir.

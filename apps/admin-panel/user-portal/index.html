@@ -90,8 +90,24 @@
     </figure>
     </section>
     <section id="workspace" class="workspace" hidden>
-      <div class="heading"><div><span class="eyebrow">KULLANICI İŞLEMLERİ</span><h1 tabindex="-1">İlan ve eşleştirme merkezi</h1><p>Gerçek kayıtlarla çalışan kullanıcı arayüzü</p></div><span class="environment">Yerel geliştirme ortamı</span></div>
-      <nav class="nav" aria-label="Bölümler"><button data-page="home" class="active">Genel bakış</button><button data-page="mine">İlanlarım</button><button data-page="create">Yeni ilan</button><button data-page="search">İlan ara</button><button data-page="claims">Sahiplik talepleri</button><button data-page="notifications">Bildirimler</button><button data-page="map">Kampus haritasi</button><button data-page="pickup-chat">Teslim noktasi mesajlari</button><button data-page="privacy">Gizlilik / İzinler</button></nav>
+      <div class="journey-navigation">
+        <button id="section-toggle" class="journey-nav-toggle" type="button" aria-expanded="false" aria-controls="section-nav">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+          Bölümler
+        </button>
+        <nav id="section-nav" class="nav" aria-label="Bölümler">
+          <button type="button" data-page="home" class="active" aria-current="page">Genel bakış</button>
+          <button type="button" data-page="mine">İlanlarım</button>
+          <button type="button" data-page="create">Yeni ilan</button>
+          <button type="button" data-page="search">İlan ara</button>
+          <button type="button" data-page="claims">Sahiplik talepleri</button>
+          <button type="button" data-page="notifications">Bildirimler</button>
+          <button type="button" data-page="map">Kampüs haritası</button>
+          <button type="button" data-page="pickup-chat">Teslim noktası mesajları</button>
+          <button type="button" data-page="privacy">Gizlilik / İzinler</button>
+        </nav>
+      </div>
+      <div class="heading" data-portal-page="home"><div><span class="eyebrow">KULLANICI İŞLEMLERİ</span><h1 tabindex="-1">İlan ve eşleştirme merkezi</h1></div></div>
       <div id="content" aria-live="polite"></div>
     </section>
   </main>

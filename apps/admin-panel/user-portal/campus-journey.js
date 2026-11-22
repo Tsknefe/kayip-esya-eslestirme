@@ -4,6 +4,9 @@
   if (!document.documentElement.hasAttribute("data-campus-journey")) return;
 
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  const narrow = matchMedia("(max-width: 820px)");
+  const navigation = document.getElementById("section-nav");
+  const toggle = document.getElementById("section-toggle");
   const active = new Set();
   const make = (tag, css, text) => {
     const element = document.createElement(tag);
@@ -40,6 +43,41 @@
   function appear(el, transform, duration, delay) {
     play(el, [{opacity: 0, transform}, {opacity: 1, transform: "none"}], duration, delay);
   }
+
+  function closeNavigation(restoreFocus = false) {
+    toggle.setAttribute("aria-expanded", "false");
+    navigation.hidden = narrow.matches;
+    if (restoreFocus) toggle.focus();
+  }
+
+  toggle.addEventListener("click", () => {
+    if (!navigation.hidden) {
+      closeNavigation();
+      return;
+    }
+    toggle.setAttribute("aria-expanded", "true");
+    navigation.hidden = false;
+    appear(navigation, "translateY(-4px)", 160);
+    navigation.querySelector('[aria-current="page"]')?.focus();
+  });
+  toggle.parentElement.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || !narrow.matches || navigation.hidden) return;
+    event.preventDefault();
+    closeNavigation(true);
+  });
+  document.addEventListener("pointerdown", event => {
+    if (narrow.matches && !navigation.hidden && !toggle.parentElement.contains(event.target)) {
+      closeNavigation(navigation.contains(document.activeElement));
+    }
+  });
+  narrow.addEventListener("change", () => {
+    const restoreFocus = narrow.matches && navigation.contains(document.activeElement);
+    closeNavigation(restoreFocus);
+    if (!narrow.matches && document.activeElement === toggle) {
+      navigation.querySelector('[aria-current="page"]')?.focus();
+    }
+  });
+  closeNavigation();
 
   function route(path, delay = 0, duration = 820) {
     play(path, [{strokeDasharray: "1", strokeDashoffset: "1"}, {strokeDasharray: "1", strokeDashoffset: "0"}],
@@ -83,7 +121,7 @@
     return mark;
   }
 
-  function reportRow(info, actions, report, loadPrivateImage) {
+  function reportRow(info, actions, groups, report, loadPrivateImage) {
     const row = make("details", "journey-report");
     const summary = make("summary", "journey-report-summary");
     const heading = make("span", "journey-report-name");
@@ -104,7 +142,11 @@
     if (report.description) text.append(make("p", "", report.description));
     const time = info.querySelector("p");
     if (time) text.append(time);
-    detail.append(text, actions);
+    detail.append(text);
+    if (actions.childElementCount) {
+      actions.classList.add("journey-main-actions");
+      detail.append(actions);
+    }
     row.append(summary, detail);
 
     const photo = make("div", "journey-photo");
@@ -113,7 +155,25 @@
     const feedback = make("p", "");
     feedback.setAttribute("role", "status");
     photo.append(showPhoto, feedback);
-    detail.append(photo);
+    const tools = make("div", "journey-detail-tools");
+    for (const [title, buttons] of groups) {
+      const photoTools = title === "Fotoğraf analizi";
+      if (buttons.length === 0 && !photoTools) continue;
+      const disclosure = make("details", "journey-tool-group");
+      const content = make("div", "journey-tool-content");
+      content.append(...buttons);
+      if (photoTools) content.append(photo);
+      disclosure.append(make("summary", "", title), content);
+      disclosure.addEventListener("keydown", event => {
+        if (event.key !== "Escape" || !disclosure.open) return;
+        event.preventDefault();
+        event.stopPropagation();
+        disclosure.open = false;
+        disclosure.querySelector("summary").focus();
+      });
+      tools.append(disclosure);
+    }
+    detail.append(tools);
     let thumbnail;
     showPhoto.addEventListener("click", async () => {
       if (thumbnail) {
@@ -152,7 +212,7 @@
     });
 
     row.addEventListener("toggle", () => {
-      if (row.open && row.isConnected) appear(detail, "translateY(7px)", 240);
+      if (row.open && row.isConnected) appear(detail, "translateY(5px)", 210);
       else stop(detail);
     });
     row.addEventListener("keydown", event => {
@@ -193,12 +253,9 @@
       if (!container.isConnected) return;
       stop(container);
       const mobile = matchMedia("(max-width: 620px)").matches;
-      appear(left, mobile ? "translateY(-13px)" : "translateX(-26px)", 440);
-      appear(right, mobile ? "translateY(16px) scale(.98)" : "translateX(25px) scale(.98)", 485, 155);
-      route(line.querySelector(".journey-stroke"), 490, 820);
-      appear(info, "translateY(7px)", 250, 1300);
-      // Keep claim and replay visible and focusable even during choreography.
-      play(actions, [{transform: "translateY(4px)"}, {transform: "none"}], 240, 1470);
+      appear(left, mobile ? "translateY(-9px)" : "translateX(-16px)", 320);
+      appear(right, mobile ? "translateY(10px)" : "translateX(16px)", 360, 70);
+      route(line.querySelector(".journey-stroke"), 165, 580);
     }
 
     replay.addEventListener("click", playPair);
@@ -212,10 +269,8 @@
     route(document.querySelector(".campus-route"), 380, 900);
   }
 
-  function enterPortal() {
-    stop();
-    appear(document.querySelector("#workspace .heading"), "translateY(8px)", 310);
-    document.querySelector("#workspace h1")?.focus({preventScroll: true});
+  function transitionHeading(heading) {
+    play(heading.querySelector("h1"), [{transform: "translateY(4px)"}, {transform: "none"}], 200);
   }
 
   reduced.addEventListener("change", () => stop());
@@ -224,6 +279,6 @@
     const result = event.target.closest(".journey-result");
     if (result) stop(result);
   });
-  window.KayipCampusJourney = {welcome, enterPortal, stop, reportRow, matchPair, strip};
+  window.KayipCampusJourney = {welcome, transitionHeading, closeNavigation, stop, reportRow, matchPair, strip};
   welcome();
 })();

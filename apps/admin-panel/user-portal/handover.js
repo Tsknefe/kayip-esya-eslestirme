@@ -73,7 +73,7 @@
     const {node, button, attach} = ui;
     host.replaceChildren();
     host.hidden = false;
-    host.scrollIntoView({block:"nearest",behavior:"smooth"});
+    host.scrollIntoView({block:"nearest",behavior:window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth"});
     attach(host, node("h2", "", title));
     const content = ui.create("div", {class:"handover-view"});
     host.append(content);
@@ -103,7 +103,7 @@
         const result = validateIssued(await request(
           "/api/v1/claims/" + encodeURIComponent(claim.id) + "/handover-code",
           {method:"POST"}));
-        if (!host.isConnected || !isActive()) return;
+        if (!content.isConnected || !isActive()) return;
         const codeText = node("code", "handover-code-text", result.code);
         const codeLabel = node("p", "muted", "QR okunmazsa bu kodu karşı tarafın ekranına elle gir:");
         const qr = renderQrSvg(host.ownerDocument, result.code, root && root.qrcode);
@@ -112,7 +112,7 @@
           node("p", "warning", "Kod 10 dakika sonra sona erer. Yeni kod üretmek önceki kodu geçersiz kılar."));
         generate.textContent = "Yeni kod üret (öncekini iptal et)";
       } catch (err) {
-        if (host.isConnected && isActive()) {
+        if (content.isConnected && isActive()) {
           secret.replaceChildren(node("p", "warning",
             "Teslim kodu oluşturulamadı. Tekrar denemeden önce talebin durumunu kontrol et."));
           message(err.message || "Kod oluşturulamadı.", true);
@@ -163,13 +163,15 @@
         });
         codeField.value = "";
         physical.checked = false;
-        if (!host.isConnected || !isActive()) return;
-        await goto("claims");
-        message("Fiziksel teslim doğrulandı. Kod tüketildi ve ilgili ilanlar çözüldü durumuna geçti.");
+        if (!content.isConnected || !isActive()) return;
+        await goto("claims", {
+          focus:true,
+          notice:"Fiziksel teslim doğrulandı. Kod tüketildi ve ilgili ilanlar çözüldü durumuna geçti."
+        });
       } catch (error) {
         codeField.value = "";
         physical.checked = false;
-        if (host.isConnected && isActive()) {
+        if (content.isConnected && isActive()) {
           message(error.message || "Teslim doğrulanamadı.", true);
         }
       } finally {

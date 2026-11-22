@@ -85,7 +85,7 @@
     });
     const actions=el("div","share-actions");actions.append(action,edit);
     panel.append(heading,el("p","warning","Yalnızca fotoğrafta okunabilir logo / marka yazısı varsa sonuç bekleyin. Tek fotoğraf yeterli olmayabilir. Model hiçbir zaman ilanı otomatik düzeltmez."),canvas,grid,actions,feedback);
-    host.prepend(panel);panel.scrollIntoView({block:"nearest",behavior:"smooth"});
+    host.prepend(panel);panel.scrollIntoView({block:"nearest",behavior:window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth"});
     (async()=>{
       try{
         const imageBlob=await loadPhoto(`/api/v1/reports/${encodeURIComponent(report.id)}/photo/`);

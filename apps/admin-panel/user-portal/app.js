@@ -5,7 +5,8 @@
   const API = "http://127.0.0.1:5080";
   const $ = (id) => document.getElementById(id);
   const journey = window.KayipCampusJourney;
-  let viewRevision = 0;
+  let view = new AbortController();
+  let badgeRevision = 0;
   const state = { token: "", user: null, page: "home", reports: [], sent: [], received: [] };
   const create = (tag, attrs = {}, content = undefined) => {
     const el = document.createElement(tag);
@@ -27,18 +28,45 @@
   const message = (s, error=false) => { const n=$("notice");n.textContent=s;n.className="show"+(error?" error":"");n.scrollIntoView({block:"nearest",behavior:scrollMotion()}); };
   const hideMessage=()=>{$("notice").className="";$("notice").textContent=""};
   const statusNames = {Active:"Aktif",Resolved:"Çözüldü",Cancelled:"İptal",Pending:"Beklemede",Approved:"Onaylandı",Rejected:"Reddedildi",Delivered:"Teslim edildi"};
-  function button(label, fn, kind="secondary") { const b=create("button",{class:"btn "+kind,type:"button"},label);b.addEventListener("click",()=>Promise.resolve(fn()).catch(e=>message(e.message,true)));return b; }
+  function button(label, fn, kind="secondary") {
+    const b = create("button", {class:"btn " + kind, type:"button"}, label);
+    b.addEventListener("click", async () => {
+      try { await fn(); }
+      catch (error) { if (b.isConnected && error.name !== "AbortError") message(error.message, true); }
+    });
+    return b;
+  }
   const badge = (value) => node("span","badge "+String(value).toLowerCase(),statusNames[value] || (value==="Lost"?"Kayıp":value==="Found"?"Bulunan":String(value)));
-  async function request(path, {method="GET",body,form}={}) {
+  async function request(path, {method="GET",body,form,signal}={},
+    scope = state.token && !path.startsWith("/api/v1/auth/") ? view.signal : null) {
+    const token = state.token;
+    const checkCurrent = () => {
+      if (token !== state.token) throw new DOMException("Oturum değişti.", "AbortError");
+      scope?.throwIfAborted();
+      signal?.throwIfAborted();
+    };
+    checkCurrent();
+    // Navigation cancels reads. A submitted write can still finish on the server.
+    const readScope = method === "GET" && scope;
+    const fetchSignal = readScope && signal ? AbortSignal.any([readScope, signal]) : (readScope || signal || undefined);
     const headers = {"Accept":"application/json"};
     if (state.token) headers.Authorization = "Bearer " + state.token;
     if (body !== undefined) headers["Content-Type"]="application/json; charset=utf-8";
     let response;
-    try { response = await fetch(API+path,{method,headers,body:form ?? (body === undefined ? undefined : JSON.stringify(body)),credentials:"omit",cache:"no-store",referrerPolicy:"no-referrer"}); }
-    catch { throw new Error("API bağlantısı kurulamadı. Yönetici paneli başlatıcısı açık mı?"); }
+    try { response = await fetch(API+path,{method,headers,signal:fetchSignal,body:form ?? (body === undefined ? undefined : JSON.stringify(body)),credentials:"omit",cache:"no-store",referrerPolicy:"no-referrer"}); }
+    catch {
+      checkCurrent();
+      throw new Error("API bağlantısı kurulamadı. Yerel API çalışıyor mu?");
+    }
+    checkCurrent();
     if (!response.ok) {
-      if (response.status === 401) {logout();throw new Error("Oturum süresi doldu; tekrar giriş yapın.");}
+      if (response.status === 401 && token) {
+        logout();
+        message("Oturum süresi doldu; tekrar giriş yapın.", true);
+        throw new DOMException("Oturum sona erdi.", "AbortError");
+      }
       const data = await response.json().catch(()=>({}));
+      checkCurrent();
       let reason = typeof data.message === "string" ? data.message : (typeof data.title==="string" ? data.title : "HTTP "+response.status);
       if (response.status===403) reason="Bu işlem için erişim izniniz yok.";
       if (response.status===409) reason=path.includes("/identity") ? (typeof data.message === "string" ? data.message : "İlanın son sürümü değişti.") : path.includes("/photo/share/") ? (typeof data.message==="string" ? data.message : "Paylaşım güvenlik kontrolü nedeniyle reddedildi.") : "İşlem çakışması: kayıt zaten var veya durumu değişti.";
@@ -46,35 +74,90 @@
       throw new Error(reason);
     }
     if (response.status===204)return null;
-    return response.json();
+    const data = await response.json();
+    checkCurrent();
+    return data;
   }
   async function refreshNotificationBadge() {
     if (!state.token || !window.KayipNotifications) return;
     const tokenAtStart = state.token;
+    const revision = ++badgeRevision;
     try {
-      const payload = await request("/api/v1/notifications/unread-count");
-      if (tokenAtStart !== state.token) return;
+      const payload = await request("/api/v1/notifications/unread-count", {}, null);
+      if (tokenAtStart !== state.token || revision !== badgeRevision) return;
       window.KayipNotifications.setBell(
         $("notification-bell"), $("notification-count"),
         window.KayipNotifications.unreadCountOf(payload));
     } catch {
-      if (!state.token || tokenAtStart !== state.token) return;
+      if (tokenAtStart !== state.token || revision !== badgeRevision) return;
       $("notification-count").hidden = true;
       $("notification-bell").setAttribute("aria-label", "Bildirimler (sayı alınamadı)");
     }
   }
   function formValues(form) {return Object.fromEntries(new FormData(form).entries());}
   function setAuth(register){$("tab-register").classList.toggle("active",register);$("tab-login").classList.toggle("active",!register);$("tab-login").setAttribute("aria-pressed",String(!register));$("tab-register").setAttribute("aria-pressed",String(register));$("register-form").hidden=!register;$("login-form").hidden=register;hideMessage();}
-  async function signin(email,password){const res=await request("/api/v1/auth/token",{method:"POST",body:{email,password}});state.token=res.accessToken;try{state.user=await request("/api/v1/auth/me");$("identity").textContent=state.user.displayName;$("logout").hidden=false;$("notification-bell").hidden=false;$("auth-view").hidden=true;$("workspace").hidden=false;await goto("home");journey?.enterPortal();}catch(e){logout();throw e;}}
-  function logout(){clear($("content"));viewRevision++;journey?.stop();state.page="home";if(state.recognition){try{state.recognition.abort();}catch{}state.recognition=null;}if(window.speechSynthesis)window.speechSynthesis.cancel();state.token="";state.user=null;state.reports=[];state.sent=[];state.received=[];$("identity").textContent="Giriş yapılmadı";$("logout").hidden=true;$("notification-bell").hidden=true;$("notification-count").hidden=true;$("notification-count").textContent="0";$("workspace").hidden=true;$("auth-view").hidden=false;$("login-form").reset();journey?.welcome();}
+  async function signin(email,password){const res=await request("/api/v1/auth/token",{method:"POST",body:{email,password}});state.token=res.accessToken;try{state.user=await request("/api/v1/auth/me");$("identity").textContent=state.user.displayName;$("logout").hidden=false;$("notification-bell").hidden=false;$("auth-view").hidden=true;$("workspace").hidden=false;await goto("home", {focus:true});}catch(e){logout();throw e;}}
+  function logout(){clear($("content"));resetView();journey?.closeNavigation();state.page="home";state.token="";state.user=null;state.reports=[];state.sent=[];state.received=[];$("identity").textContent="Giriş yapılmadı";$("logout").hidden=true;$("notification-bell").hidden=true;$("notification-count").hidden=true;$("notification-count").textContent="0";$("workspace").hidden=true;$("auth-view").hidden=false;$("login-form").reset();journey?.welcome();}
   const section = title => attach(node("section","panel"),node("h2","",title));
   const empty = text => node("div","empty",text);
-  async function goto(page){ viewRevision++;journey?.stop();hideMessage();state.page=page;for(const b of document.querySelectorAll("[data-page]")){
-    const current = b.dataset.page===page;
-    b.classList.toggle("active",current);
-    if(current) b.setAttribute("aria-current","page"); else b.removeAttribute("aria-current");
-  }const content=$("content");window.KayipCampusMap?.dispose();clear(content);if(page==="home")await home(content);else if(page==="mine")await mine(content);else if(page==="create")await newReport(content);else if(page==="search")await search(content);else if(page==="claims")await claims(content);else if(page==="notifications")await window.KayipNotifications.open(content,{request,create,attach,node,button,section,empty,message,dt,goto,refreshBadge:refreshNotificationBadge});else if(page==="map")await campusMap(content);else if(page==="pickup-chat")await window.KayipPickupChat.open(content,{request,create,attach,node,button,section,empty,message,dt});else if(page==="privacy")await privacy(content);if(state.token) refreshNotificationBadge().catch(()=>{}); }
-  async function home(el){const [mine,sent,received]=await Promise.all([request("/api/v1/reports/mine"),request("/api/v1/claims/mine"),request("/api/v1/claims/received")]);state.reports=mine;state.sent=sent;state.received=received;const cards=create("div",{class:"cards"});for(const [title,num,note] of [["İlanlarım",mine.length,"Sana ait kayıtlar"],["Gönderdiğim talepler",sent.length,"Sahiplik başvurularım"],["Gelen talepler",received.length,"Bulduğum eşyalar için"]]){const card=section(title);attach(card,node("strong","big",num),node("p","muted",note));card.classList.add("stat");cards.append(card);}attach(el,cards);const h=section("Nasıl ilerleyebilirim?");attach(h,node("p","muted","Kayıp ilanı oluşturduktan sonra İlanlarım sayfasından metinsel veya hibrit eşleştirme önerilerini görebilirsin. Benzer ilan bulunduğunda sahiplik talebi oluşturabilirsin."),node("p","warning","Eşleşme sonucu mülkiyet kanıtı değildir. Bulan kişi, özel ayırt edici özellikleri bağımsız olarak doğrulamalıdır."));attach(el,h);}
+  function resetView() {
+    view.abort();
+    view = new AbortController();
+    const previous = $("content");
+    const content = previous.cloneNode(false);
+    previous.replaceWith(content);
+    journey?.stop();
+    window.KayipCampusMap?.dispose();
+    if (state.recognition) {
+      const recognition = state.recognition;
+      state.recognition = null;
+      try { recognition.abort(); } catch { /* Recognition may already have ended. */ }
+    }
+    window.speechSynthesis?.cancel();
+    return content;
+  }
+
+  async function goto(page, {focus = false, notice} = {}) {
+    const content = resetView();
+    const scope = view.signal;
+    const scopedRequest = (path, options) => request(path, options, scope);
+    const scopedMessage = (...args) => { if (!scope.aborted) message(...args); };
+    const scopedGoto = (...args) => { if (!scope.aborted) return goto(...args); };
+    hideMessage();
+    state.page = page;
+    for (const b of document.querySelectorAll("[data-page]")) {
+      const current = b.dataset.page === page;
+      b.classList.toggle("active", current);
+      if (current) b.setAttribute("aria-current", "page");
+      else b.removeAttribute("aria-current");
+    }
+    const heading = document.querySelector("#workspace .heading");
+    const title = heading.querySelector("h1");
+    heading.dataset.portalPage = page;
+    title.textContent = page === "home" ? "İlan ve eşleştirme merkezi" :
+      document.querySelector('#section-nav [aria-current="page"]').textContent;
+    journey?.closeNavigation();
+    if (focus) title.focus();
+    journey?.transitionHeading(heading);
+    const ui = {request:scopedRequest,create,attach,node,button,section,empty,message:scopedMessage,dt};
+    try {
+      if (page === "home") await home(content);
+      else if (page === "mine") await mine(content);
+      else if (page === "create") await newReport(content);
+      else if (page === "search") await search(content);
+      else if (page === "claims") await claims(content);
+      else if (page === "notifications") await window.KayipNotifications.open(content,{...ui,goto:scopedGoto,refreshBadge:refreshNotificationBadge});
+      else if (page === "map") await campusMap(content);
+      else if (page === "pickup-chat") await window.KayipPickupChat.open(content,ui);
+      else if (page === "privacy") await privacy(content);
+    } catch (error) {
+      if (error.name !== "AbortError") scopedMessage(error.message, true);
+    }
+    if (scope.aborted) return;
+    if (notice) message(notice);
+    if (state.token) refreshNotificationBadge().catch(()=>{});
+  }
+  async function home(el){const [mine,sent,received]=await Promise.all([request("/api/v1/reports/mine"),request("/api/v1/claims/mine"),request("/api/v1/claims/received")]);if (!el.isConnected) return;state.reports=mine;state.sent=sent;state.received=received;const cards=create("div",{class:"cards"});for(const [title,num,note] of [["İlanlarım",mine.length,"Sana ait kayıtlar"],["Gönderdiğim talepler",sent.length,"Sahiplik başvurularım"],["Gelen talepler",received.length,"Bulduğum eşyalar için"]]){const card=section(title);attach(card,node("strong","big",num),node("p","muted",note));card.classList.add("stat");cards.append(card);}attach(el,cards);const h=section("Nasıl ilerleyebilirim?");attach(h,node("p","muted","Kayıp ilanı oluşturduktan sonra İlanlarım sayfasından metinsel veya hibrit eşleştirme önerilerini görebilirsin. Benzer ilan bulunduğunda sahiplik talebi oluşturabilirsin."),node("p","warning","Eşleşme sonucu mülkiyet kanıtı değildir. Bulan kişi, özel ayırt edici özellikleri bağımsız olarak doğrulamalıdır."));attach(el,h);}
   async function campusMap(el) {
     if (!window.KayipCampusMap) throw new Error("Harita modülü bulunamadı.");
     const panel=section("Kampüs haritası: kayıp, bulunan ve teslim noktaları");
@@ -84,6 +167,7 @@
       request("/api/v1/pickup-locations/"),
       request("/api/v1/reports/map-pins")
     ]);
+    if (!el.isConnected) return;
     const locations=window.KayipCampusMap.publicLocations(pointsResponse);
     const pins=window.KayipCampusMap.publicReportPins(pinsResponse);
     const legend=create("p",{class:"campus-map-legend"});
@@ -137,7 +221,7 @@
       if(!selection) throw new Error("Önce haritadan nokta seç.");
       if(!confirm("Yaklaşık konum diğer giriş yapmış kullanıcılara gösterilecek. Kaydedilsin mi?")) return;
       await request(`/api/v1/reports/${encodeURIComponent(report.id)}/map-location`,{method:"PATCH",body:selection});
-      await goto("mine");message("Yaklaşık harita konumu kaydedildi.");
+      if (panel.isConnected) await goto("mine",{focus:true,notice:"Yaklaşık harita konumu kaydedildi."});
     },"primary");save.disabled=true;
     const start=button("Konumu haritada seç",()=>{
       if(!confirm("Tarayıcın OpenStreetMap harita sunucusuna bağlanacak. Bu harita cihaz konumunu okumaz. Devam edilsin mi?"))return;
@@ -149,24 +233,68 @@
     const remove=button("İlan harita işaretini kaldır",async()=>{
       if(!confirm("Harita işareti kaldırılsın mı? Konum açıklaması silinmeyecek."))return;
       await request(`/api/v1/reports/${encodeURIComponent(report.id)}/map-location`,{method:"PATCH",body:{latitude:null,longitude:null}});
-      await goto("mine");message("İlanın harita işareti kaldırıldı.");
+      if (panel.isConnected) await goto("mine",{focus:true,notice:"İlanın harita işareti kaldırıldı."});
     });
     const cancel=button("Vazgeç",()=>{window.KayipCampusMap.dispose();panel.remove();});
     attach(panel,node("p","muted",report.title),explanation,info,start,host,save,remove,cancel);
     content.prepend(panel);
     panel.scrollIntoView({block:"start"});
   }
-  function reportRow(report){const wrap=create("div",{class:"record"}),info=create("div"),title=node("h3","",report.title),desc=node("p","",`${val(report.category)} • ${val(report.locationText)} • ${dt(report.occurredAt)}`),actions=create("div",{class:"actions"});attach(info,title,badge(report.reportType),badge(report.status),report.isHidden?badge("hidden"):null,desc);
-    if(report.locationText) actions.append(button("Haritada ara",()=>openMap(report.locationText)));
-    if(report.status==="Active"&&!report.isHidden){attach(actions,button("Harita konumunu seç / düzenle",()=>editMapLocation(report)),button("Eşleşmeleri gör",()=>matches(report,"matches"),"primary"),button("Hibrit eşleştirme",()=>matches(report,"hybrid-matches")),button("Fotoğraf yükle",()=>uploadPhoto(report)),button("Fotoğrafı analiz et",()=>analyzeExistingPhoto(report)),button("Markayı yakından incele",()=>window.KayipBrandFocus.open({report,host:$("content"),request,loadPhoto:loadPrivateImage,onEdit:()=>window.KayipReportIdentity.open({report,host:$("content"),request,refresh:async()=>{await goto("mine");message("İlan düzeltmesi kaydedildi.");}})})),button("İlan bilgilerini düzelt",()=>window.KayipReportIdentity.open({report,host:$("content"),request,refresh:async()=>{await goto("mine");message("İlan başlığı ve marka alanı güncellendi. Fotoğraf markası AI tarafından doğrulanmış sayılmaz.");}})),button("Fotoğraf gizliliğini denetle",()=>checkExistingPhotoPrivacy(report)),button("Fotoğraf paylaşımı / maskeleme",()=>window.KayipPhotoShare.open({report,host:$("content"),request,loadPhoto:loadPrivateImage})));}if(journey) return journey.reportRow(info,actions,report,loadPrivateImage);attach(wrap,info,actions);return wrap;}
+  function reportRow(report) {
+    const wrap = create("div", {class:"record"});
+    const info = create("div");
+    attach(info, node("h3", "", report.title), badge(report.reportType), badge(report.status),
+      report.isHidden ? badge("hidden") : null,
+      node("p", "", `${val(report.category)} • ${val(report.locationText)} • ${dt(report.occurredAt)}`));
+    const actions = create("div", {class:"actions"});
+    const map = [];
+    const analysis = [];
+    const identity = [];
+    const privacy = [];
+    const host = $("content");
+    const scope = view.signal;
+    const scopedRequest = (path, options) => request(path, options, scope);
+    if (report.locationText) map.push(button("Haritada ara", () => openMap(report.locationText)));
+    if(report.status==="Active"&&!report.isHidden) {
+      const editIdentity = (confirmation) => window.KayipReportIdentity.open({
+        report,host,request:scopedRequest,refresh:async () => {
+          if (!host.isConnected) return;
+          await goto("mine", {focus:true, notice:confirmation});
+        }
+      });
+      attach(actions,
+        button("Eşleşmeleri gör", () => matches(report,"matches"), "primary"),
+        button("Hibrit eşleştirme", () => matches(report,"hybrid-matches")),
+        button("Fotoğraf yükle", () => uploadPhoto(report)));
+      map.push(button("Harita konumunu seç / düzenle", () => editMapLocation(report)));
+      analysis.push(button("Fotoğrafı analiz et", () => analyzeExistingPhoto(report)));
+      identity.push(
+        button("Markayı yakından incele", () => window.KayipBrandFocus.open({
+          report,host,request:scopedRequest,loadPhoto:loadPrivateImage,
+          onEdit:() => editIdentity("İlan düzeltmesi kaydedildi.")
+        })),
+        button("İlan bilgilerini düzelt", () => editIdentity(
+          "İlan başlığı ve marka alanı güncellendi. Fotoğraf markası AI tarafından doğrulanmış sayılmaz.")));
+      privacy.push(
+        button("Fotoğraf gizliliğini denetle", () => checkExistingPhotoPrivacy(report)),
+        button("Fotoğraf paylaşımı / maskeleme", () => window.KayipPhotoShare.open({
+          report,host,request:scopedRequest,loadPhoto:loadPrivateImage
+        })));
+    }
+    const groups = [
+      ["Harita ve konum", map], ["Fotoğraf analizi", analysis],
+      ["Marka ve ilan bilgileri", identity], ["Gizlilik ve maskeleme", privacy]
+    ];
+    if (journey) return journey.reportRow(info, actions, groups, report, loadPrivateImage);
+    for (const [, items] of groups) actions.append(...items);
+    return attach(wrap, info, actions);
+  }
   async function mine(el){
-    const revision = viewRevision;
     const reports = await request("/api/v1/reports/mine");
-    if (revision !== viewRevision) return;
+    if (!el.isConnected) return;
     state.reports = reports;
-    const hd=create("div",{class:"section-heading"});attach(hd,node("h2","","İlanlarım"),button("Yeni ilan oluştur",()=>goto("create"),"primary"));el.append(hd);if(!state.reports.length){el.append(empty("Henüz kayıp veya bulunan eşya ilanın yok."));return;}const list=create("div",{class:"stack"});state.reports.forEach(r=>list.append(reportRow(r)));
+    const hd=create("div",{class:"section-heading"});attach(hd,journey ? null : node("h2","","İlanlarım"),button("Yeni ilan oluştur",()=>goto("create",{focus:true}),"primary"));el.append(hd);if (journey) hd.classList.add("journey-ledger-heading");if(!state.reports.length){el.append(empty("Henüz kayıp veya bulunan eşya ilanın yok."));return;}const list=create("div",{class:"stack"});state.reports.forEach(r=>list.append(reportRow(r)));
     if (!journey) { el.append(list); return; }
-    hd.classList.add("journey-ledger-heading");
     list.classList.add("journey-ledger");
     el.append(attach(node("div","journey-ledger-layout"), list, journey.strip()));
   }
@@ -178,21 +306,32 @@
   }
   async function loadPrivateImage(path) {
     if (!state.token) throw new Error("Giriş gerekli.");
+    const scope = view.signal;
     const response = await fetch(API + path, {
-      headers:{Authorization:"Bearer " + state.token,Accept:"image/jpeg"},
+      headers:{Authorization:"Bearer " + state.token,Accept:"image/jpeg"},signal:scope,
       credentials:"omit",cache:"no-store",referrerPolicy:"no-referrer"
     });
     if (!response.ok) throw new Error(response.status === 404 ? "Fotoğraf bulunamadı veya paylaşılmadı." : "Fotoğrafa erişilemiyor.");
     if (!(response.headers.get("Content-Type") || "").startsWith("image/jpeg")) throw new Error("Beklenmeyen fotoğraf türü.");
     const blob=await response.blob();
+    scope.throwIfAborted();
     if (blob.size > 6*1024*1024) throw new Error("Fotoğraf beklenenden büyük.");
     return blob;
   }
   async function uploadPhoto(report){
+    const scope = view.signal;
     const picker=create("input",{type:"file",accept:"image/jpeg,image/png,image/webp"});
     picker.hidden=true;document.body.append(picker);
+    function discardPicker() {
+      scope.removeEventListener("abort", discardPicker);
+      picker.remove();
+    }
+    scope.addEventListener("abort", discardPicker, {once:true});
+    picker.addEventListener("cancel", discardPicker, {once:true});
     picker.addEventListener("change",async()=>{
-      const file=picker.files?.[0];picker.remove();if(!file)return;
+      const file=picker.files?.[0];
+      discardPicker();
+      if(!file || scope.aborted)return;
       if(!["image/jpeg","image/png","image/webp"].includes(file.type)){message("Yalnızca JPEG, PNG veya WebP kullanılabilir.",true);return;}
       if(file.size <= 0 || file.size > 5*1024*1024){message("Fotoğraf en fazla 5 MB olabilir.",true);return;}
       if(!confirm("FOTOĞRAF GÜVENLİĞİ: Bu sürümde fotoğraflardaki kimlik, öğrenci numarası, yüz, QR kod ve özel bilgiler otomatik maskelemiyor. Bunları fotoğraftan kendin kaldırdın mı? Onaylarsan fotoğraf saklanır."))return;
@@ -205,7 +344,7 @@
         const suggestion=info ? ` AI önerisi (otomatik kaydedilmedi): ${val(info.category)}, ${val(info.color)}, ${val(info.brand)}. Bu değerleri kontrol et; mevcut ilan otomatik güncellenmez.` : "";
         message("Fotoğraf yüklendi."+suggestion+(wantsAi && !info ? " Yapay zekâ yanıtı alınamadı veya model devre dışı." : ""));
         if(info && response.aiConsistency) renderVisionComparison(report, {consistency:response.aiConsistency});
-      }catch(e){message(e.message,true);}
+      }catch(e){if (!scope.aborted) message(e.message,true);}
     },{once:true});
     picker.click();
   }
@@ -242,12 +381,14 @@
   }
   async function checkExistingPhotoPrivacy(report) {
     if(!confirm("Bu fotoğraf, yalnızca bilgisayarındaki Ollama görsel modeliyle olası gizlilik riskleri için incelenecek. Bu denetim kesin güvenlik garantisi vermez. Devam edilsin mi?")) return;
+    const scope = view.signal;
     message("Fotoğrafın gizlilik riskleri yerel modelle inceleniyor...");
     let safe;
     try {
       const result = await request(`/api/v1/reports/${encodeURIComponent(report.id)}/photo/privacy-check`, {method:"POST"});
       safe = window.KayipPhotoPrivacy.summarize(result);
     } catch(e) {
+      if (scope.aborted) return;
       message("Gizlilik incelemesi tamamlanamadı. Fotoğraf güvenli sayılmıyor. " + (e.message.includes("503") || e.message.includes("unavailable") ? "Yerel model kullanılamıyor." : "Lütfen tekrar deneyin."),true);
       return;
     }
@@ -277,12 +418,27 @@
     if (state.page !== "mine") await goto("mine");
     if (state.page !== "mine" || !state.token) return;
     const previous = document.getElementById("match-results");
-    if (previous) { journey?.stop(previous); previous.remove(); }
+    previous?.dispatchEvent(new Event("close-results"));
+    const pending = new AbortController();
     const group = create("section", {class:"panel", id:"match-results"});
     group.setAttribute("aria-live", "polite");
+    group.setAttribute("aria-label", mode);
     const hd = create("div", {class:"section-heading"});
     attach(hd, node("h2", "", `${mode}: ${report.title}`),
-      button("Kapat", () => { journey?.stop(group); group.remove(); trigger?.focus(); }));
+      button("Kapat", () => closeResults(true)));
+    function closeResults(restoreFocus) {
+      pending.abort();
+      journey?.stop(group);
+      group.remove();
+      if (restoreFocus && trigger?.isConnected) {
+        const row = trigger.closest(".journey-report");
+        (row && !row.open ? row.querySelector("summary") : trigger).focus();
+      }
+    }
+    group.addEventListener("close-results", () => closeResults(false));
+    group.addEventListener("keydown", event => {
+      if (event.key === "Escape") closeResults(true);
+    });
     attach(group, hd, node("p", "muted", hybrid
       ? "Yöntem: metinsel özellikler ve varsa karşılaştırılabilir fotoğraflar."
       : "Yöntem: metin ve ilan özelliklerinin karşılaştırılması."));
@@ -295,7 +451,7 @@
       group.focus({preventScroll:true});
     }
     try {
-      const data = await request(`/api/v1/reports/${encodeURIComponent(report.id)}/${route}?minScore=0.45&limit=20`);
+      const data = await request(`/api/v1/reports/${encodeURIComponent(report.id)}/${route}?minScore=0.45&limit=20`, {signal:pending.signal});
       if (!group.isConnected) return;
       feedback.remove();
       if (!data.length) {
@@ -306,11 +462,12 @@
           group.append(details);
           try {
             const payload = await request(
-              `/api/v1/reports/${encodeURIComponent(report.id)}/hybrid-match-explanation?minScore=0.45`);
+              `/api/v1/reports/${encodeURIComponent(report.id)}/hybrid-match-explanation?minScore=0.45`, {signal:pending.signal});
             if (!window.KayipMatchExplanation) throw new Error("Açıklama modülü yok.");
             const explanation = window.KayipMatchExplanation.summarize(payload);
             explanation.lines.forEach(line => details.append(node("p", "muted", line)));
           } catch {
+            if (!details.isConnected) return;
             details.append(node("p", "warning", "Eşleşme nedeni şu an görüntülenemiyor; sonuçlar doğrulanamadı."));
           }
         }
@@ -348,9 +505,10 @@
       }
       group.append(node("p", "warning", "Eşleşme puanı sahiplik doğrulaması değildir."));
     } catch (error) {
-      if (!group.isConnected) return;
+      if (!group.isConnected || error.name === "AbortError") return;
       feedback.textContent = `${mode} hatası: ${error.message}`;
       feedback.className = "warning";
+      if (!feedback.isConnected) group.append(feedback);
     }
   }
   async function createClaim(lost,found){if(!confirm("Bu bulunan eşya için sahiplik talebi oluşturulsun mu? Talep kayıt altına alınacaktır."))return;await request("/api/v1/claims/",{method:"POST",body:{lostReportId:lost,foundReportId:found}});message("Sahiplik talebi oluşturuldu. Karar verilmeden önce bağımsız doğrulama gerekir.");}
@@ -370,8 +528,8 @@
       recognition.lang="tr-TR";recognition.continuous=false;recognition.interimResults=false;
       mic.disabled=true;
       recognition.onresult=(e)=>{transcript.value=String(e.results[0][0].transcript||"").slice(0,500);};
-      recognition.onerror=()=>{message("Ses tanınamadı. Lütfen metni elle gir.",true);};
-      recognition.onend=()=>{mic.disabled=false;state.recognition=null;};
+      recognition.onerror=()=>{if (el.isConnected) message("Ses tanınamadı. Lütfen metni elle gir.",true);};
+      recognition.onend=()=>{mic.disabled=false;if (state.recognition === recognition) state.recognition=null;};
       state.recognition=recognition;
       try{recognition.start();}catch{mic.disabled=false;state.recognition=null;message("Mikrofon başlatılamadı.",true);}
     });
@@ -484,14 +642,48 @@
         if(result.blocked)throw new Error("Hassas bilgi olasılığı: "+result.reasons.join("; ")+". Lütfen alanları düzenle; ilan kaydedilmedi.");
         if(!confirm("Otomatik metin kontrolü tüm riskleri yakalayamaz. İlan başlığı, konum ve açıklamanda kişisel bilgi olmadığını kontrol ettin mi? Kaydedilsin mi?"))return;
         const payload={reportType:v.reportType,category:v.category,title:v.title,description:v.description,color:v.color||null,brand:v.brand||null,locationText:v.locationText,occurredAt:when.toISOString(),latitude:pickedPoint?.latitude??null,longitude:pickedPoint?.longitude??null};
-        const created=await request("/api/v1/reports/",{method:"POST",body:payload});await goto("mine");
-        message(`İlan başarıyla kaydedildi: ${created.title}`);
-      }catch(e){message(e.message,true);}finally{b.disabled=false;}
+        const created=await request("/api/v1/reports/",{method:"POST",body:payload});
+        await goto("mine",{focus:true,notice:`İlan başarıyla kaydedildi: ${created.title}`});
+      }catch(e){if (el.isConnected && e.name !== "AbortError") message(e.message,true);}finally{b.disabled=false;}
     });
     attach(pan,voice,f,node("p","warning","Kişisel veriler kontrol edilmeli; yapay zekâ önerileri kesin bilgi değildir. Gizlilik kontrolü isteği yalnızca sunucuya gönderilir, yeni bir kayıt oluşturmaz."));el.append(pan);
   }
   function localDate(d){const off=d.getTimezoneOffset();return new Date(d.getTime()-off*60000).toISOString().slice(0,16);}
-  async function search(el){const pan=section("Görünür ilanları ara");const form=create("form",{class:"inline"});form.innerHTML=`<label>Başlık, kategori veya konumdan ara<input type="search" name="q" required minlength="2" maxlength="120" placeholder="Örn. kulaklık veya kütüphane"></label><button class="btn primary" type="submit">Ara</button>`;const results=create("div",{class:"stack"});form.addEventListener("submit",async(e)=>{e.preventDefault();clear(results);try{const q=formValues(form).q.trim();if(q.length<2)throw new Error("En az iki karakter girin.");const data=await request("/api/v1/search/reports?q="+encodeURIComponent(q)+"&limit=30");if(!data.length)results.append(empty("Aramana uygun başka bir kullanıcının görünür ilanı bulunamadı."));for(const item of data){const r=create("div",{class:"record"});const d=create("div");attach(d,node("h3","",item.title),badge(item.reportType),node("p","",`${val(item.category)} • ${val(item.locationText)} • ${dt(item.occurredAt)}`));r.append(d);const photoAction=button("Paylaşılan fotoğrafı gör",()=>window.KayipPhotoShare.viewShared({report:item,host:$("content"),loadPhoto:loadPrivateImage}));r.append(photoAction);results.append(r);}}catch(err){message(err.message,true);}});attach(pan,form,node("p","hint","Arama kendi ilanlarını göstermez. Diğer kullanıcıların özel ayrıntıları paylaşılmaz."));attach(el,pan,results);}
+  async function search(el) {
+    const panel = section("Görünür ilanları ara");
+    const form = create("form", {class:"inline"});
+    form.innerHTML = `<label>Başlık, kategori veya konumdan ara<input type="search" name="q" required minlength="2" maxlength="120" placeholder="Örn. kulaklık veya kütüphane"></label><button class="btn primary" type="submit">Ara</button>`;
+    const results = create("div", {class:"stack"});
+    let pending;
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      pending?.abort();
+      pending = new AbortController();
+      const signal = pending.signal;
+      clear(results);
+      try {
+        const q = formValues(form).q.trim();
+        if (q.length < 2) throw new Error("En az iki karakter girin.");
+        const data = await request("/api/v1/search/reports?q=" + encodeURIComponent(q) + "&limit=30", {signal});
+        if (!results.isConnected) return;
+        if (!data.length) results.append(empty("Aramana uygun başka bir kullanıcının görünür ilanı bulunamadı."));
+        for (const item of data) {
+          const row = create("div", {class:"record"});
+          const info = create("div");
+          attach(info, node("h3", "", item.title), badge(item.reportType),
+            node("p", "", `${val(item.category)} • ${val(item.locationText)} • ${dt(item.occurredAt)}`));
+          const photo = button("Paylaşılan fotoğrafı gör", () => window.KayipPhotoShare.viewShared({
+            report:item, host:el, loadPhoto:loadPrivateImage
+          }));
+          results.append(attach(row, info, photo));
+        }
+      } catch (error) {
+        if (form.isConnected && error.name !== "AbortError") message(error.message, true);
+      }
+    });
+    attach(panel, form, node("p", "hint", "Arama kendi ilanlarını göstermez. Diğer kullanıcıların özel ayrıntıları paylaşılmaz."));
+    attach(el, panel, results);
+  }
   function claimInfoRow(title, value) {
     const row = create("div", {class:"details-item"});
     attach(row, node("strong", "", title), node("span", "", val(value)));
@@ -508,9 +700,9 @@
     host.scrollIntoView({block:"nearest",behavior:scrollMotion()});
     try {
       const data = await request(`/api/v1/claims/${encodeURIComponent(item.id)}`);
-      if (!host.isConnected || state.page !== "claims") return;
+      if (!loading.isConnected) return;
       const ownReports = await request("/api/v1/reports/mine");
-      if (!host.isConnected || state.page !== "claims") return;
+      if (!loading.isConnected) return;
       const ownId = isReceived ? data.foundReportId : data.lostReportId;
       const ownReport = ownReports.find(x => x.id === ownId);
       clear(host);
@@ -548,7 +740,7 @@
     host.scrollIntoView({block:"nearest",behavior:scrollMotion()});
     try {
       const data = await request(`/api/v1/claims/${encodeURIComponent(item.id)}/messages/`);
-      if (!host.isConnected || state.page !== "claims") return;
+      if (!loading.isConnected) return;
       clear(host);
       const thread = create("div", {class:"conversation-thread",role:"log"});
       const ownRole = isReceived ? "finder" : "requester";
@@ -594,10 +786,12 @@
             await request(`/api/v1/claims/${encodeURIComponent(item.id)}/messages/`, {
               method:"POST",body:{body,privacyReviewed:true}
             });
-            await claimConversation(item, isReceived);
-            message("Mesaj gönderildi.");
+            if (form.isConnected) {
+              message("Mesaj gönderildi.");
+              await claimConversation(item, isReceived);
+            }
           } catch(err) {
-            message(err.message, true);
+            if (form.isConnected && err.name !== "AbortError") message(err.message, true);
           } finally { send.disabled = false; }
         });
         host.append(form);
@@ -615,8 +809,12 @@
   function openHandover(item, receive) {
     if (!window.KayipHandover) throw new Error("Güvenli teslim arayüzü yüklenmedi.");
     const host = $("claim-detail");
-    const ui = {request,create,attach,node,button,message,goto,dt,
-      isActive: () => Boolean(state.token) && state.page === "claims"};
+    const scope = view.signal;
+    const ui = {
+      request:(path, options) => request(path, options, scope), create, attach, node, button, message, dt,
+      goto:(...args) => { if (!scope.aborted) return goto(...args); },
+      isActive: () => !scope.aborted && host.isConnected
+    };
     if (receive) window.KayipHandover.openRedeem(host, item, ui);
     else window.KayipHandover.openIssue(host, item, ui);
   }
@@ -624,6 +822,7 @@
     const [sent, received] = await Promise.all([
       request("/api/v1/claims/mine"), request("/api/v1/claims/received")
     ]);
+    if (!el.isConnected) return;
     state.sent = sent; state.received = received;
     const details = create("section", {class:"panel claim-details", id:"claim-detail"});
     details.hidden = true;
@@ -649,18 +848,18 @@
         if (!isReceived && c.status === "Pending") actions.append(button("Talebi iptal et", async () => {
           if (!confirm("Bekleyen sahiplik talebini iptal etmek istiyor musun?")) return;
           await request(`/api/v1/claims/${encodeURIComponent(c.id)}/cancel`, {method:"POST"});
-          await goto("claims"); message("Talep iptal edildi.");
+          await goto("claims",{focus:true,notice:"Talep iptal edildi."});
         },"danger"));
         if (isReceived && c.status === "Pending") {
           actions.append(button("Reddet", async () => {
             if (!confirm("Sahiplik talebini reddetmek istiyor musun?")) return;
             await request(`/api/v1/claims/${encodeURIComponent(c.id)}/review`, {method:"POST",body:{decision:"Reject",ownershipVerified:false}});
-            await goto("claims"); message("Talep reddedildi.");
+            await goto("claims",{focus:true,notice:"Talep reddedildi."});
           },"danger"));
           actions.append(button("Doğrulamadan sonra onayla", async () => {
             if (!confirm("Sahiplik GERÇEKTEN bağımsız ayırt edici kanıtlarla doğrulandı mı? Eşleşme puanı kanıt değildir.")) return;
             await request(`/api/v1/claims/${encodeURIComponent(c.id)}/review`, {method:"POST",body:{decision:"Approve",ownershipVerified:true}});
-            await goto("claims"); message("Talep onaylandı. Teslim işlemi ayrı bir aşamadır.");
+            await goto("claims",{focus:true,notice:"Talep onaylandı. Teslim işlemi ayrı bir aşamadır."});
           },"primary"));
         }
         if (c.status === "Approved") {
@@ -695,7 +894,13 @@
   }
   $("tab-login").addEventListener("click",()=>setAuth(false));$("tab-register").addEventListener("click",()=>setAuth(true));
   $("login-form").addEventListener("submit",async e=>{e.preventDefault();const f=e.currentTarget;const b=f.querySelector("button[type=submit]");b.disabled=true;try{const v=formValues(f);await signin(v.email,v.password);}catch(err){message(err.message,true);}finally{b.disabled=false;}});
-  $("register-form").addEventListener("submit",async e=>{e.preventDefault();const f=e.currentTarget;const b=f.querySelector("button[type=submit]");b.disabled=true;try{const v=formValues(f);if(!confirm("Gerçek PostgreSQL veritabanına yeni bir hesap kaydedilecek. Devam edilsin mi?"))return;await request("/api/v1/auth/register",{method:"POST",body:v});await signin(v.email,v.password);message("Hesap oluşturuldu; giriş başarılı.");}catch(err){message(err.message,true);}finally{b.disabled=false;}});
-  $("notification-bell").addEventListener("click",()=>goto("notifications").catch(e=>message(e.message,true)));
-  $("logout").addEventListener("click",()=>{logout();hideMessage()});document.querySelectorAll("[data-page]").forEach(b=>b.addEventListener("click",()=>goto(b.dataset.page).catch(e=>message(e.message,true))));
+  $("register-form").addEventListener("submit",async e=>{e.preventDefault();const f=e.currentTarget;const b=f.querySelector("button[type=submit]");b.disabled=true;try{const v=formValues(f);if(!confirm("Yeni hesap oluşturulsun mu?"))return;await request("/api/v1/auth/register",{method:"POST",body:v});await signin(v.email,v.password);message("Hesap oluşturuldu; giriş başarılı.");}catch(err){message(err.message,true);}finally{b.disabled=false;}});
+  $("notification-bell").addEventListener("click",()=>goto("notifications", {focus:true}));
+  $("logout").addEventListener("click", () => {
+    logout();
+    hideMessage();
+    setAuth(false);
+    $("login-form").elements.email.focus();
+  });
+  document.querySelectorAll("[data-page]").forEach(b=>b.addEventListener("click",()=>goto(b.dataset.page, {focus:true})));
 })();

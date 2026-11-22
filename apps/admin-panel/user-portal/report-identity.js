@@ -81,7 +81,7 @@
     brand.input.addEventListener("input", refreshFeedback);
     save.addEventListener("click", async () => {
       if (busy || save.disabled) return;
-      if (!window.confirm("Başlık ve marka bilgileri test veritabanında GÜNCELLENECEK. Bu bilgileri fiziksel olarak doğruladın mı?")) return;
+      if (!window.confirm("Başlık ve marka bilgileri güncellenecek. Bu bilgileri fiziksel olarak doğruladın mı?")) return;
       busy = true; refreshFeedback();
       status.textContent = "Güncelleme kaydediliyor...";
       try {
@@ -112,7 +112,7 @@
       el("p", "muted", "Bekleyen veya onaylanmış sahiplik başvurusu bulunan ilanlar bu ekran üzerinden değiştirilemez. Güncelleme fotoğrafı veya sahiplik taleplerini otomatik değiştirmez."));
     host.prepend(panel);
     refreshFeedback();
-    panel.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    panel.scrollIntoView({ block: "nearest", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
   }
   return Object.freeze({ inspect, normalize, open });
 });
