@@ -776,6 +776,7 @@ try {
     )
     $approvedMessage = Send-Api 'POST' $chatUrl @{
         body = 'Test: Bagimsiz inceleme tamamlandi.'; privacyReviewed = $true
+        messageId = [Guid]::NewGuid().ToString('D')
     } $b
     Expect-Status 'Approved but undelivered claim permits messaging' $approvedMessage 201
 
@@ -916,6 +917,7 @@ with sqlite3.connect(sys.argv[1], timeout=10) as db:
     )
     $chatAfterDelivery = Send-Api 'POST' $chatUrl @{
         body = 'Test: Teslimden sonra mesaj atilamaz'; privacyReviewed = $true
+        messageId = [Guid]::NewGuid().ToString('D')
     } $a
     Expect-Status 'No messages after delivery' $chatAfterDelivery 409
     $readOldConversation = Send-Api 'GET' $chatUrl $null $a
@@ -961,6 +963,7 @@ with sqlite3.connect(sys.argv[1], timeout=10) as db:
     Check 'Claim becomes Cancelled' ($cancelled.Data.status -eq 'Cancelled')
     $cancelledChat = Send-Api 'POST' ("/api/v1/claims/$cancelId/messages/") @{
         body = 'Test: Iptalden sonra mesaj'; privacyReviewed = $true
+        messageId = [Guid]::NewGuid().ToString('D')
     } $a
     Expect-Status 'Cancelled claim disallows new messages' $cancelledChat 409
     $reviewCancelled = Send-Api 'POST' ("/api/v1/claims/$cancelId/review") @{
@@ -983,6 +986,7 @@ with sqlite3.connect(sys.argv[1], timeout=10) as db:
     Check 'Claim becomes Rejected' ($rejected.Data.status -eq 'Rejected')
     $rejectedChat = Send-Api 'POST' ("/api/v1/claims/$rejectId/messages/") @{
         body = 'Test: Retten sonra mesaj'; privacyReviewed = $true
+        messageId = [Guid]::NewGuid().ToString('D')
     } $b
     Expect-Status 'Rejected claim disallows new messages' $rejectedChat 409
 
@@ -1208,14 +1212,23 @@ finally:
         $reqB.Headers.Authorization =
             [System.Net.Http.Headers.AuthenticationHeaderValue]::new('Bearer', $b)
 
+        $quotaPayloadA = ConvertTo-Json -Compress -InputObject @{
+            body = 'Quota test message A'
+            privacyReviewed = $true
+            messageId = [Guid]::NewGuid().ToString('D')
+        }
+        $quotaPayloadB = ConvertTo-Json -Compress -InputObject @{
+            body = 'Quota test message B'
+            privacyReviewed = $true
+            messageId = [Guid]::NewGuid().ToString('D')
+        }
+
         $reqA.Content = [System.Net.Http.StringContent]::new(
-            '{"body":"Quota test message A","privacyReviewed":true}',
-            [Text.Encoding]::UTF8, 'application/json'
+            $quotaPayloadA, [Text.Encoding]::UTF8, 'application/json'
         )
 
         $reqB.Content = [System.Net.Http.StringContent]::new(
-            '{"body":"Quota test message B","privacyReviewed":true}',
-            [Text.Encoding]::UTF8, 'application/json'
+            $quotaPayloadB, [Text.Encoding]::UTF8, 'application/json'
         )
 
         $taskA = $clientA.SendAsync($reqA)
