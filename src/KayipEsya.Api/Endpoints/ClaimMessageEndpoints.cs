@@ -1,4 +1,6 @@
 using System.Security.Claims;
+using Microsoft.Data.Sqlite;
+using Npgsql;
 using KayipEsya.Api.Data;
 using KayipEsya.Api.Models;
 using KayipEsya.Api.Services;
@@ -8,7 +10,7 @@ namespace KayipEsya.Api.Endpoints;
 
 // No recipient identity, email, phone, password hash, report description,
 // private attachment or administrative data is returned by this endpoint.
-public sealed record SendClaimMessageRequest(string? Body, bool PrivacyReviewed);
+public sealed record SendClaimMessageRequest(string? Body, bool PrivacyReviewed, Guid MessageId);
 public sealed record ClaimMessageResponse(
     Guid Id, Guid OwnershipClaimId, string SenderRole, string Body,
     DateTime CreatedAtUtc)
@@ -94,11 +96,12 @@ public static class ClaimMessageEndpoints
                 (x.RequesterId == userId || x.FoundReport.OwnerId == userId), ct);
         if (claim is null || !OwnershipClaimRules.CanReadMessages(claim, userId))
             return Results.NotFound();
-        if (!OwnershipClaimRules.CanSendMessages(claim, userId))
-            return Results.Conflict(new { message = "Bu talep icin mesajlasma kapali." });
-
+        // A previously committed request can be replayed even if the claim later closes.
+        // Access is rechecked inside the database transaction before returning anything.
         if (!request.PrivacyReviewed)
             return Results.BadRequest(new { message = "Mesaj gizliligini kontrol edip onaylamalisiniz." });
+        if (request.MessageId == Guid.Empty)
+            return Results.BadRequest(new { message = "Mesaj islem kimligi gerekli." });
 
         string body = (request.Body ?? "").Trim();
         if (body.Length is < 2 or > MaxBodyLength ||
@@ -134,6 +137,21 @@ public static class ClaimMessageEndpoints
             !OwnershipClaimRules.CanReadMessages(lockedClaim, userId))
             return Results.NotFound();
 
+        // ClaimMessages.Id is already a database PK. Reusing it as a request
+        // identity ensures exactly one committed row for each supplied UUID.
+        // The per-claim write lock serializes same-claim retries across processes.
+        var existing = await db.ClaimMessages.AsNoTracking()
+            .FirstOrDefaultAsync(x => x.Id == request.MessageId, ct);
+        if (existing is not null)
+        {
+            if (existing.OwnershipClaimId != id || existing.SenderId != userId ||
+                !string.Equals(existing.Body, body, StringComparison.Ordinal))
+                return Results.Conflict(new { message = "Mesaj islem kimligi baska bir islemde kullanilmis." });
+
+            // No quota increment, second message, or duplicate notification.
+            return Results.Ok(ClaimMessageResponse.From(existing, lockedClaim.RequesterId));
+        }
+
         if (!OwnershipClaimRules.CanSendMessages(lockedClaim, userId))
             return Results.Conflict(new
             {
@@ -145,6 +163,7 @@ public static class ClaimMessageEndpoints
 
         var message = new ClaimMessage
         {
+            Id = request.MessageId,
             OwnershipClaimId = id,
             SenderId = userId,
             Body = body,
@@ -157,8 +176,23 @@ public static class ClaimMessageEndpoints
         UserNotificationService.Queue(
             db, recipientId, userId, UserNotificationKind.ClaimMessageReceived,
             id, $"claim-message:{message.Id:N}");
-        await db.SaveChangesAsync(ct);
-        await quotaTx.CommitAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+            await quotaTx.CommitAsync(ct);
+        }
+        catch (DbUpdateException ex) when (
+            ex.InnerException is PostgresException
+            {
+                SqlState: PostgresErrorCodes.UniqueViolation,
+                ConstraintName: "PK_ClaimMessages"
+            } ||
+            ex.InnerException is SqliteException { SqliteExtendedErrorCode: 1555 })
+        {
+            // A UUID collision with another claim is not an idempotent replay.
+            await quotaTx.RollbackAsync(CancellationToken.None);
+            return Results.Conflict(new { message = "Mesaj islem kimligi baska bir islemde kullanilmis." });
+        }
         return Results.Created(
             $"/api/v1/claims/{id}/messages",
             ClaimMessageResponse.From(message, claim.RequesterId));

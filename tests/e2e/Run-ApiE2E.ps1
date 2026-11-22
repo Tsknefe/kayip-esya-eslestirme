@@ -602,18 +602,21 @@ try {
     Expect-Status 'Third account cannot read private chat' $chatStranger 404
     $chatStrangerWrite = Send-Api 'POST' $chatUrl @{
         body = 'Test erisimi'; privacyReviewed = $true
+        messageId = [Guid]::NewGuid().ToString('D')
     } $c
     Expect-Status 'Third account cannot write private chat' $chatStrangerWrite 404
 
     $chatNotReviewed = Send-Api 'POST' $chatUrl @{
         body = 'Ayirt edici bir ozelligi aciklayabilir misiniz'
         privacyReviewed = $false
+        messageId = [Guid]::NewGuid().ToString('D')
     } $a
     Expect-Status 'Message requires privacy checkbox' $chatNotReviewed 400
 
     $chatWithEmail = Send-Api 'POST' $chatUrl @{
         body = 'Bana test@example.com yazin'
         privacyReviewed = $true
+        messageId = [Guid]::NewGuid().ToString('D')
     } $a
     Expect-Status 'Message with email is rejected server side' $chatWithEmail 400
     Check 'Email not echoed by message privacy rejection' (
@@ -622,6 +625,7 @@ try {
     $chatWithPhone = Send-Api 'POST' $chatUrl @{
         body = 'Numaram 05551234567'
         privacyReviewed = $true
+        messageId = [Guid]::NewGuid().ToString('D')
     } $b
     Expect-Status 'Message with phone is rejected server side' $chatWithPhone 400
     Check 'Phone not echoed by message privacy rejection' (
@@ -629,16 +633,20 @@ try {
     )
     $chatBlank = Send-Api 'POST' $chatUrl @{
         body = ' '; privacyReviewed = $true
+        messageId = [Guid]::NewGuid().ToString('D')
     } $a
     Expect-Status 'Blank message cannot be stored' $chatBlank 400
     $chatTooLong = Send-Api 'POST' $chatUrl @{
         body = ('x' * 501); privacyReviewed = $true
+        messageId = [Guid]::NewGuid().ToString('D')
     } $a
     Expect-Status 'Oversized messages are rejected' $chatTooLong 400
 
+    $firstMessageId = [Guid]::NewGuid().ToString('D')
     $firstMessage = Send-Api 'POST' $chatUrl @{
         body = 'Test: Siyah kulakligin ayirt edici ozelligi nedir?'
         privacyReviewed = $true
+        messageId = $firstMessageId
     } $a
     Expect-Status 'Requester sends private message' $firstMessage 201
     Check 'Requester message has no public profile data' (
@@ -647,9 +655,38 @@ try {
         ($firstMessage.Data | ConvertTo-Json -Depth 4) -notmatch
             'email|passwordHash|displayName|senderId'
     )
+    $replayed = Send-Api 'POST' $chatUrl @{
+        body = 'Test: Siyah kulakligin ayirt edici ozelligi nedir?'
+        privacyReviewed = $true
+        messageId = $firstMessageId
+    } $a
+    Expect-Status 'Same message UUID replay returns original' $replayed 200
+    Check 'Replay returns stable message ID and timestamp' (
+        $replayed.Data.id -eq $firstMessage.Data.id -and
+        $replayed.Data.createdAtUtc -eq $firstMessage.Data.createdAtUtc
+    )
+    $tampered = Send-Api 'POST' $chatUrl @{
+        body = 'Test: Farkli icerik, ayni islem kimligi.'
+        privacyReviewed = $true
+        messageId = $firstMessageId
+    } $a
+    Expect-Status 'Same message UUID different body conflicts' $tampered 409
+    $foreignReplay = Send-Api 'POST' $chatUrl @{
+        body = 'Test: Diger katilimci ayni islem kimligini kullanamaz.'
+        privacyReviewed = $true
+        messageId = $firstMessageId
+    } $b
+    Expect-Status 'Different sender cannot reuse message UUID' $foreignReplay 409
+    $noId = Send-Api 'POST' $chatUrl @{
+        body = 'Test: Mesaj islem kimligi eksik.'
+        privacyReviewed = $true
+    } $a
+    Expect-Status 'Missing message UUID rejected' $noId 400
+
     $replyMessage = Send-Api 'POST' $chatUrl @{
         body = 'Test: Logo ve kulak pedi rengini tarif edin.'
         privacyReviewed = $true
+        messageId = [Guid]::NewGuid().ToString('D')
     } $b
     Expect-Status 'Finder responds on existing claim' $replyMessage 201
     Check 'Finder message role is limited to finder' ($replyMessage.Data.senderRole -eq 'finder')
@@ -1265,7 +1302,7 @@ finally:
             )
 
         $messageReq.Content = [System.Net.Http.StringContent]::new(
-            '{"body":"Race test private message","privacyReviewed":true}',
+            '{"body":"Race test private message","privacyReviewed":true,"messageId":"' + [Guid]::NewGuid().ToString('D') + '"}',
             [Text.Encoding]::UTF8,
             'application/json'
         )
@@ -1335,6 +1372,7 @@ finally:
     ) @{
         body = 'Message after cancellation'
         privacyReviewed = $true
+        messageId = [Guid]::NewGuid().ToString('D')
     } $b
 
     Expect-Status 'New message after race cancellation blocked' `

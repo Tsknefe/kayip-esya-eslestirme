@@ -37,7 +37,7 @@ test("message submission requires explicit privacy checkbox and 500-character li
   assert.ok(source.includes('maxlength:"500"'));
   assert.ok(source.includes('type:"checkbox",required:"required"'));
   assert.ok(source.includes('if (!confirmInput.checked) return;'));
-  assert.ok(source.includes('method:"POST",body:{body,privacyReviewed:true}'));
+  assert.ok(source.includes('method:"POST",body:{body,privacyReviewed:true,messageId}'));
   assert.ok(source.includes('send.disabled = true'));
 });
 
@@ -56,4 +56,18 @@ test("browser retains prior no-persistence and strong CSP constraints", () => {
   assert.match(html,/Content-Security-Policy/);
   assert.match(html,/script-src 'self'/);
   assert.match(html,/connect-src http:\/\/127\.0\.0\.1:5080/);
+});
+
+test("claim message retries keep an ephemeral UUID per draft until acknowledged", () => {
+  const a = portal.indexOf("  async function claimConversation(item, isReceived)");
+  const b = portal.indexOf("  function openHandover(item, receive)", a);
+  const source = portal.slice(a, b);
+  assert.ok(portal.includes("const pendingClaimMessageIds = new Map()"));
+  assert.ok(portal.includes("pendingClaimMessageIds.clear();"));
+  assert.ok(source.includes("pending?.body === body ? pending.id : window.crypto?.randomUUID?.()"));
+  assert.ok(source.includes("pendingClaimMessageIds.set(item.id, attempt)"));
+  assert.ok(source.includes("pendingClaimMessageIds.delete(item.id)"));
+  assert.ok(source.includes("if (pending?.inFlight)"));
+  assert.ok(!source.includes("localStorage"));
+  assert.ok(!source.includes("sessionStorage"));
 });

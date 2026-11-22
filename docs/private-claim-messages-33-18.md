@@ -55,3 +55,16 @@ Mesajlar veritabanında kalıcıdır. Bu hâliyle erişim haklarını sınırlay
 - JavaScript: karşı tarafın kişisel bilgilerini kullanmadan `Ben/Karşı taraf` rolü, XSS'e karşı metin düğümü, açma/yenileme ve onay kutusu.
 
 **Yerel test tamamlanmadan ve GitHub CI yeşil olmadan `main`e birleştirmeyin.**
+
+
+## Phase 5.3 — Mesaj yazımında idempotency (taslak, test bekliyor)
+
+`POST /api/v1/claims/{id}/messages/` artık `{ "body": "...", "privacyReviewed": true, "messageId": "<UUID>" }` alanlarını bekler. `messageId` her yeni mantıksal gönderim için tarayıcıda `crypto.randomUUID()` ile oluşturulur. Yanıt kaybolursa **aynı içeriğin tekrarı aynı kimlikle** gönderilir; farklı içerikte yeni kimlik gerekir. Geçersiz/boş kimlik `400` ile reddedilir. Eski istemcilerin gönderimleri yeni alan olmadan reddedilir; entegrasyonlar güncellenmelidir.
+
+Sunucu, var olan `ClaimMessages.Id` birincil anahtarını kullanır; **yeni sütun ve migration yoktur**. Mevcut talep satırı kilidi altında yetki tekrar denetlenir, aynı `messageId + claimId + senderId + body` için önceki kayıt `200 OK` ile olduğu gibi döndürülür. İlk başarılı gönderim `201 Created` döner. Aynı kimliğin başka bir kullanıcı, talep veya içerikle kullanılması `409 Conflict` üretir. Tekrarın dönmesi ikinci mesaj veya bildirim üretmez; mesaj ve bildirim aynı transaction'da saklanır. Talep artık kapalıysa yetkili tarafın önceki isteğinin aynısı yine cevaplanabilir; yeni mesaj gönderilemez.
+
+Portal aynı oturumdaki **yanıtı belirsiz** gönderimin UUID'sini bellekte saklar ve aynı metin tekrar denenirse kullanır. Başarılı yanıt sonrası siler; çıkış yapınca tüm bekleyen UUID'ler temizlenir. Kimlikler/JWT tarayıcı depolamasına yazılmaz.
+
+**Sınır:** Farklı sekmeler tamamen yeni kimliklerle *ayrı işlemler* başlatırsa aynı metin yine iki mesaj olabilir. Dolayısıyla bu çözüm keyfi metin benzerliğini değil, **aynı işlem kimliğinin tekrarını** tekilleştirir. Sunucu katmanı yeniden başlatılsa dahi PK veritabanında korunur. Aynı kimlikle eşzamanlı PostgreSQL, SQLite ve gerçek HTTP koşulları doğrulanmadan pilot için kapatıldı denilmemelidir. İletiler ile teslim noktası mesajlaşması (`pickup-conversations`) ayrı endpointlerdir; bu aşamada yalnızca **sahiplik talebine bağlı özel mesajlar** kapsam içindedir.
+
+Test: `tests/e2e/Run-ApiE2E.ps1` izole SQLite'ta ilk `201`, eşit tekrar `200`, içerik değiştirilmiş tekrar `409`, başka gönderenin aynı kimliği `409`, eksik kimlik `400`, mesaj ve bildirim sayılarının değişmemesi senaryolarını kontrol eder. Gerçek eşzamanlı PostgreSQL testleri ayrıca gereklidir.

@@ -9,6 +9,8 @@
   const trust = window.KayipCampusTrust;
   let writeOnce = trust.createWriteGate();
   const claimTriggers = new WeakMap();
+  // Ephemeral per-session retry identities; never saved in browser storage.
+  const pendingClaimMessageIds = new Map();
   let reportDraft, reportWrite;
   let view = new AbortController();
   let badgeRevision = 0;
@@ -102,7 +104,7 @@
   function formValues(form) {return Object.fromEntries(new FormData(form).entries());}
   function setAuth(register){$("tab-register").classList.toggle("active",register);$("tab-login").classList.toggle("active",!register);$("tab-login").setAttribute("aria-pressed",String(!register));$("tab-register").setAttribute("aria-pressed",String(register));$("register-form").hidden=!register;$("login-form").hidden=register;hideMessage();}
   async function signin(email,password){const res=await request("/api/v1/auth/token",{method:"POST",body:{email,password}});state.token=res.accessToken;try{state.user=await request("/api/v1/auth/me");$("identity").textContent=state.user.displayName;$("logout").hidden=false;$("notification-bell").hidden=false;$("auth-view").hidden=true;$("workspace").hidden=false;await goto("home", {focus:true});}catch(e){logout();throw e;}}
-  function logout(){clear($("content"));writeOnce=trust.createWriteGate();reportDraft=undefined;reportWrite=undefined;resetView();journey?.closeNavigation();state.page="home";state.token="";state.user=null;state.reports=[];state.sent=[];state.received=[];$("identity").textContent="Giriş yapılmadı";$("logout").hidden=true;$("notification-bell").hidden=true;$("notification-count").hidden=true;$("notification-count").textContent="0";$("workspace").hidden=true;$("auth-view").hidden=false;$("login-form").reset();journey?.welcome();}
+  function logout(){clear($("content"));writeOnce=trust.createWriteGate();pendingClaimMessageIds.clear();reportDraft=undefined;reportWrite=undefined;resetView();journey?.closeNavigation();state.page="home";state.token="";state.user=null;state.reports=[];state.sent=[];state.received=[];$("identity").textContent="Giriş yapılmadı";$("logout").hidden=true;$("notification-bell").hidden=true;$("notification-count").hidden=true;$("notification-count").textContent="0";$("workspace").hidden=true;$("auth-view").hidden=false;$("login-form").reset();journey?.welcome();}
   const section = title => attach(node("section","panel"),node("h2","",title));
   const empty = text => node("div","empty",text);
   function resetView() {
@@ -1093,21 +1095,40 @@
             feedback.textContent = "Mesaj 2–500 karakterlik tek satır olmalı.";
             return;
           }
+          // Keep this UUID after an unknown HTTP result. A retry of the same
+          // draft reuses the same database message identity.
+          const pending = pendingClaimMessageIds.get(item.id);
+          if (pending?.inFlight) {
+            feedback.textContent = "Önceki gönderim hâlâ sürüyor.";
+            return;
+          }
+          const messageId = pending?.body === body ? pending.id : window.crypto?.randomUUID?.();
+          if (!messageId) {
+            feedback.textContent = "Güvenli işlem kimliği üretilemiyor. HTTPS bağlantısı gerekli.";
+            return;
+          }
+          const attempt = {id:messageId, body, inFlight:true};
+          pendingClaimMessageIds.set(item.id, attempt);
           send.disabled = true;
           field.disabled = confirmInput.disabled = refresh.disabled = true;
           feedback.textContent = "Mesaj gönderiliyor…";
           try {
             await writeOnce(`claim-message:${item.id}`, () =>
               request(`/api/v1/claims/${encodeURIComponent(item.id)}/messages/`, {
-                method:"POST",body:{body,privacyReviewed:true}
+                method:"POST",body:{body,privacyReviewed:true,messageId}
               }));
+            if (pendingClaimMessageIds.get(item.id) === attempt)
+              pendingClaimMessageIds.delete(item.id);
             if (form.isConnected) {
               message("Mesaj gönderildi.");
               await claimConversation(item, isReceived);
             }
           } catch(err) {
             if (form.isConnected && err.name !== "AbortError") feedback.textContent = err.message;
-          } finally { send.disabled = field.disabled = confirmInput.disabled = refresh.disabled = false; }
+          } finally {
+            attempt.inFlight = false;
+            send.disabled = field.disabled = confirmInput.disabled = refresh.disabled = false;
+          }
         });
         host.append(form);
         journey?.settle(thread);
