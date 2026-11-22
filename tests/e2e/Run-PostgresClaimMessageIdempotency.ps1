@@ -238,9 +238,15 @@ try{
     [string]$first.id -ceq [string]$second.id -and
     [string]$first.id -ceq $uuid
    )
+   $firstTicks=[DateTimeOffset]::Parse([string]$first.createdAtUtc).UtcDateTime.Ticks
+   $secondTicks=[DateTimeOffset]::Parse([string]$second.createdAtUtc).UtcDateTime.Ticks
+   if($firstTicks -ne $secondTicks){
+    # Only synthetic timestamps; no tokens or message contents in diagnostics.
+    Write-Host ('First UTC: '+[string]$first.createdAtUtc) -ForegroundColor Yellow
+    Write-Host ('Replay UTC: '+[string]$second.createdAtUtc) -ForegroundColor Yellow
+   }
    Verify ('Race '+$round+' returns same UTC timestamp') (
-    [DateTimeOffset]::Parse([string]$first.createdAtUtc).UtcDateTime.Ticks -eq
-    [DateTimeOffset]::Parse([string]$second.createdAtUtc).UtcDateTime.Ticks
+    $firstTicks -eq $secondTicks
    )
   } finally {
    foreach($obj in @($res1,$res2,$req1,$req2,$one,$two)){

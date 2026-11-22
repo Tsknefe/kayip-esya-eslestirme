@@ -195,6 +195,10 @@ public static class ClaimMessageEndpoints
             await quotaTx.RollbackAsync(CancellationToken.None);
             return Results.Conflict(new { message = "Mesaj islem kimligi baska bir islemde kullanilmis." });
         }
+        // PostgreSQL persists timestamp values with microsecond precision.
+        // Reload the committed row before building the first response so it
+        // matches subsequent idempotent replays exactly on every provider.
+        await db.Entry(message).ReloadAsync(ct);
         return Results.Created(
             $"/api/v1/claims/{id}/messages",
             ClaimMessageResponse.From(message, claim.RequesterId));
