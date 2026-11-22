@@ -114,7 +114,9 @@ try {
     $invalid = Post-Json '/api/v1/auth/token' @{ email = $email; password = $differentPassword }
     Assert-Http 'duplicate registration does not replace password' $invalid.Code 401
 
-    for ($i = 1; $i -le 5; $i++) {
+    # The failed login with $differentPassword above has already consumed
+    # one of the five per-account failure allowances.
+    for ($i = 1; $i -le 4; $i++) {
         $wrong = Post-Json '/api/v1/auth/token' @{ email = $email; password = 'incorrect-synthetic-password' }
         Assert-Http "wrong password $i" $wrong.Code 401
     }
