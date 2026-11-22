@@ -17,6 +17,8 @@ public class AppDbContext : DbContext
     public DbSet<ModerationCase> ModerationCases => Set<ModerationCase>();
     public DbSet<ReportVisibilityAudit> ReportVisibilityAudits => Set<ReportVisibilityAudit>();
     public DbSet<ItemReport> Reports => Set<ItemReport>();
+    public const string UniqueWinningClaimIndex = "UX_OwnershipClaims_FoundReportId_Winning";
+
     public DbSet<OwnershipClaim> OwnershipClaims
     => Set<OwnershipClaim>();
 
@@ -270,6 +272,14 @@ public class AppDbContext : DbContext
         modelBuilder.Entity<OwnershipClaim>(e =>
         {
             e.HasKey(x => x.Id);
+
+            // Keep the unfiltered relationship index for queries on all claims.
+            e.HasIndex(x => x.FoundReportId);
+            e.HasIndex(x => x.FoundReportId, UniqueWinningClaimIndex)
+                .IsUnique()
+                .HasDatabaseName(UniqueWinningClaimIndex)
+                .HasFilter(FormattableString.Invariant(
+                    $"\"Status\" IN ({(int)OwnershipClaimStatus.Approved}, {(int)OwnershipClaimStatus.Delivered})"));
 
             e.HasIndex(x => new
             {
