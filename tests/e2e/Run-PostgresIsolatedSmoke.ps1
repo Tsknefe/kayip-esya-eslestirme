@@ -162,10 +162,13 @@ try{
  $mailB='pg-b-'+$tag+'@example.com'
  $a=Api 'POST' '/api/v1/auth/register' @{email=$mailA;password=$loginPass;displayName='Test A'}
  $b=Api 'POST' '/api/v1/auth/register' @{email=$mailB;password=$loginPass;displayName='Test B'}
- Verify 'Two test accounts registered' ([bool]$a.id -and [bool]$b.id)
+ Verify 'Two registration requests accepted' ([bool]$a.message -and [bool]$b.message)
  $ta=Api 'POST' '/api/v1/auth/token' @{email=$mailA;password=$loginPass}
  $tb=Api 'POST' '/api/v1/auth/token' @{email=$mailB;password=$loginPass}
  Verify 'Both test users logged in' ([bool]$ta.accessToken -and [bool]$tb.accessToken)
+ $meA=Api 'GET' '/api/v1/auth/me' $null $ta.accessToken
+ $meB=Api 'GET' '/api/v1/auth/me' $null $tb.accessToken
+ Verify 'Both identities available only after authentication' ([bool]$meA.id -and [bool]$meB.id)
  $report=Api 'POST' '/api/v1/reports/' @{
   reportType='Lost';category='Kulaklik';title='Scratch Postgres kulaklik'
   description='Only temporary data';color='Siyah';brand='Sony'

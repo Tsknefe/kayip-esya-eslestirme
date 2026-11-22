@@ -25,13 +25,13 @@ function Post-Json([string]$path, [object]$body) {
     $data = ConvertTo-Json -InputObject $body -Compress -Depth 5
     try {
         $response = Invoke-WebRequest -Uri ($script:baseUrl + $path) -Method POST -ContentType 'application/json' -Body $data -UseBasicParsing -TimeoutSec 12
-        return @{ Code = [int]$response.StatusCode; RetryAfter = $response.Headers['Retry-After'] }
+        return @{ Code = [int]$response.StatusCode; RetryAfter = $response.Headers['Retry-After']; Body = [string]$response.Content }
     }
     catch [System.Net.WebException] {
         $response = $_.Exception.Response
         if ($null -eq $response) { throw }
         try {
-            return @{ Code = [int]$response.StatusCode; RetryAfter = $response.Headers['Retry-After'] }
+            return @{ Code = [int]$response.StatusCode; RetryAfter = $response.Headers['Retry-After']; Body = [string]$response.Content }
         }
         finally { $response.Close() }
     }
@@ -94,11 +94,25 @@ try {
     $password = ('synthetic-' + [guid]::NewGuid().ToString('N'))
     $account = @{ email = $email; password = $password; displayName = 'Sentetik Guvenlik Testi' }
     $registered = Post-Json '/api/v1/auth/register' $account
-    Assert-Http 'new registration' $registered.Code 201
+    Assert-Http 'new registration (neutral response)' $registered.Code 202
     $login = Post-Json '/api/v1/auth/token' @{ email = $email; password = $password }
     Assert-Http 'legitimate login' $login.Code 200
     $unknown = Post-Json '/api/v1/auth/token' @{ email = 'unknown@example.test'; password = $password }
     Assert-Http 'unknown account login' $unknown.Code 401
+
+    $differentPassword = 'synthetic-other-password'
+    $duplicate = Post-Json '/api/v1/auth/register' @{
+        email = $email; password = $differentPassword; displayName = 'Different Synthetic Name'
+    }
+    Assert-Http 'existing registration neutral response' $duplicate.Code 202
+    if ($registered.Body -cne $duplicate.Body -or $registered.Body -match '"id"|"displayName"') {
+        throw 'Registration response reveals identity or email existence'
+    }
+    Write-Host '[OK] Registration has the same status and body for new/existing email' -ForegroundColor Green
+    $stillValid = Post-Json '/api/v1/auth/token' @{ email = $email; password = $password }
+    Assert-Http 'original password preserved' $stillValid.Code 200
+    $invalid = Post-Json '/api/v1/auth/token' @{ email = $email; password = $differentPassword }
+    Assert-Http 'duplicate registration does not replace password' $invalid.Code 401
 
     for ($i = 1; $i -le 5; $i++) {
         $wrong = Post-Json '/api/v1/auth/token' @{ email = $email; password = 'incorrect-synthetic-password' }
@@ -111,10 +125,6 @@ try {
     }
     Write-Host '[OK] Retry-After is positive' -ForegroundColor Green
 
-    $duplicate = Post-Json '/api/v1/auth/register' $account
-    Assert-Http 'duplicate registration (known privacy issue)' $duplicate.Code 409
-    Write-Host '[FINDING] Registration 409 reveals existing account; mitigation pending.' -ForegroundColor Yellow
-
     for ($i = 1; $i -le 10; $i++) {
         $other = @{
             email = ('phase52-register-' + $i + '-' + [guid]::NewGuid().ToString('N') + '@example.test')
@@ -122,7 +132,7 @@ try {
             displayName = 'Sentetik Kayit Testi'
         }
         $created = Post-Json '/api/v1/auth/register' $other
-        Assert-Http "registration quota slot $i" $created.Code 201
+        Assert-Http "registration quota slot $i" $created.Code 202
     }
     $throttled = Post-Json '/api/v1/auth/register' @{
         email = ('phase52-overlimit-' + [guid]::NewGuid().ToString('N') + '@example.test')
@@ -134,7 +144,7 @@ try {
         throw 'Registration 429 missing positive Retry-After'
     }
     Write-Host '[OK] Registration Retry-After is positive' -ForegroundColor Green
-    Write-Host 'AUTH HTTP SMOKE PASSED; enumeration finding remains open.' -ForegroundColor Cyan
+    Write-Host 'AUTH HTTP SMOKE PASSED; neutral registration verified. Email verification remains future work.' -ForegroundColor Cyan
 }
 finally {
     if ($null -ne $script:server) {

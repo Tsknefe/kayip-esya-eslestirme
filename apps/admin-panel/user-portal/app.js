@@ -1220,7 +1220,7 @@
   }
   $("tab-login").addEventListener("click",()=>setAuth(false));$("tab-register").addEventListener("click",()=>setAuth(true));
   $("login-form").addEventListener("submit",async e=>{e.preventDefault();const f=e.currentTarget;const b=f.querySelector("button[type=submit]");b.disabled=true;try{const v=formValues(f);await signin(v.email,v.password);}catch(err){message(err.message,true);}finally{b.disabled=false;}});
-  $("register-form").addEventListener("submit",async e=>{e.preventDefault();const f=e.currentTarget;const b=f.querySelector("button[type=submit]");b.disabled=true;try{const v=formValues(f);if(!confirm("Yeni hesap oluşturulsun mu?"))return;await request("/api/v1/auth/register",{method:"POST",body:v});await signin(v.email,v.password);message("Hesap oluşturuldu; giriş başarılı.");}catch(err){message(err.message,true);}finally{b.disabled=false;}});
+  $("register-form").addEventListener("submit",async e=>{e.preventDefault();const f=e.currentTarget;const b=f.querySelector("button[type=submit]");b.disabled=true;try{const v=formValues(f);if(!confirm("Yeni hesap oluşturulsun mu?"))return;await request("/api/v1/auth/register",{method:"POST",body:v});f.reset();setAuth(false);message("Kayıt isteği alındı. Hesabın varsa mevcut şifrenle giriş yapabilirsin.");$("login-form").querySelector("input[name=email]")?.focus();}catch(err){message(err.message,true);}finally{b.disabled=false;}});
   $("notification-bell").addEventListener("click",()=>goto("notifications", {focus:true}));
   $("logout").addEventListener("click", () => {
     logout();

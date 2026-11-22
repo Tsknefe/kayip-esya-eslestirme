@@ -2,6 +2,8 @@ using System.IdentityModel.Tokens.Jwt;
 using System.Net.Mail;
 using System.Security.Claims;
 using System.Security.Cryptography;
+using Microsoft.Data.Sqlite;
+using Npgsql;
 using KayipEsya.Api.Contracts;
 using KayipEsya.Api.Data;
 using KayipEsya.Api.Models;
@@ -28,6 +30,11 @@ public static class AuthEndpoints
         return app;
     }
 
+    // The public response must not reveal whether the email exists.
+    private static IResult RegistrationReceived() => Results.Json(
+        new { message = "Kayit isteginiz alindi. Hesabiniz varsa mevcut sifrenizle giris yapabilirsiniz." },
+        statusCode: StatusCodes.Status202Accepted);
+
     private static async Task<IResult> RegisterAsync(
         RegisterRequest request, AppDbContext db, IPasswordHasher<AppUser> hasher,
         CancellationToken ct)
@@ -38,15 +45,28 @@ public static class AuthEndpoints
             return Results.BadRequest(new { message = "Gecerli bir e-posta girin." });
         if (name.Length is < 2 or > 80 || request.Password is null || request.Password.Length is < 8 or > 128)
             return Results.BadRequest(new { message = "Ad 2-80, sifre 8-128 karakter olmali." });
-        if (await db.Users.AnyAsync(u => u.Email == email, ct))
-            return Results.Conflict(new { message = "Bu e-posta zaten kayitli." });
 
+        // Do comparable password-hashing work for both new and existing emails.
+        // This does not replace email ownership verification before a live pilot.
         var user = new AppUser { Email = email, DisplayName = name };
         user.PasswordHash = hasher.HashPassword(user, request.Password);
+        if (await db.Users.AsNoTracking().AnyAsync(u => u.Email == email, ct))
+            return RegistrationReceived();
+
         db.Users.Add(user);
         try { await db.SaveChangesAsync(ct); }
-        catch (DbUpdateException) { return Results.Conflict(new { message = "Kayit yapilamadi." }); }
-        return Results.Created($"/api/v1/auth/me", new UserResponse(user.Id, user.DisplayName));
+        catch (DbUpdateException ex) when (
+            ex.InnerException is PostgresException
+            {
+                SqlState: PostgresErrorCodes.UniqueViolation,
+                ConstraintName: "IX_Users_Email"
+            } ||
+            ex.InnerException is SqliteException { SqliteExtendedErrorCode: 2067 })
+        {
+            // Concurrent duplicate email; do not hide unrelated database errors.
+            return RegistrationReceived();
+        }
+        return RegistrationReceived();
     }
 
     private static async Task<IResult> LoginAsync(

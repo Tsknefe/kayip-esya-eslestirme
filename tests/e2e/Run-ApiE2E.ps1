@@ -86,7 +86,7 @@ function Register-And-Login([string]$Email, [string]$DisplayName) {
     $register = Send-Api 'POST' '/api/v1/auth/register' @{
         email = $Email; displayName = $DisplayName; password = 'Demo123456!'
     }
-    Expect-Status "Register $DisplayName" $register 201
+    Expect-Status "Register $DisplayName" $register 202
     $login = Send-Api 'POST' '/api/v1/auth/token' @{
         email = $Email; password = 'Demo123456!'
     }

@@ -72,7 +72,7 @@ class AdminRealApiTests(unittest.TestCase):
             email = name + "@test.invalid"
             password = secrets.token_hex(18)
             body = {"email": email, "password": password, "displayName": f"Sentetik {name.title()}"}
-            self.call("/api/v1/auth/register", "POST", body, expected=201)
+            self.call("/api/v1/auth/register", "POST", body, expected=202)
             login = self.call("/api/v1/auth/token", "POST", body)
             token = login["accessToken"]
             identity = self.call("/api/v1/auth/me", token=token)

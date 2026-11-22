@@ -71,8 +71,10 @@ function Account([string]$Email,[string]$Name,[string]$Password){
   email=$Email;displayName=$Name;password=$Password
  }
  $login=Api 'POST' '/api/v1/auth/token' @{email=$Email;password=$Password}
- if(-not $reg.id -or -not $login.accessToken){throw "Demo registration failed for $Name"}
- return [pscustomobject]@{Id=[string]$reg.id;Token=[string]$login.accessToken}
+ if(-not $reg.message -or -not $login.accessToken){throw "Demo registration failed for $Name"}
+ $me=Api 'GET' '/api/v1/auth/me' $null $login.accessToken
+ if(-not $me.id){throw "Demo identity unavailable for $Name"}
+ return [pscustomobject]@{Id=[string]$me.id;Token=[string]$login.accessToken}
 }
 try{
  $RepoRoot=[IO.Path]::GetFullPath($RepoRoot)

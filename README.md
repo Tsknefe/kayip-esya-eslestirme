@@ -45,7 +45,7 @@ Aç: **http://localhost:5080/docs**. `GET /health` anonim erişilebilir. Gelişt
 
 ## İlk API akışı
 
-1. `POST /api/v1/auth/register`: `{ "email":"deneme@example.com", "displayName":"Deneme", "password":"Deneme123!" }`
+1. `POST /api/v1/auth/register`: `{ "email":"deneme@example.com", "displayName":"Deneme", "password":"Deneme123!" }`. Yeni ve mevcut e-posta için aynı genel `202 Accepted` yanıtı döner; kullanıcı kimliği açıklanmaz. Kaydın gerçekten açıldığını doğrulamak için ayrı oturum açılır.
 2. `POST /api/v1/auth/token`: aynı e-posta/parola -> `accessToken` döner.
 3. Swagger'da **Authorize** -> erişim tokenını yapıştır.
 4. `POST /api/v1/reports/` ile kayıp kayıt oluştur.

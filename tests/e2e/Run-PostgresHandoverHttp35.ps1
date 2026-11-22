@@ -47,7 +47,7 @@ function Expect([string]$label,[object]$response,[int]$status){
 function Register([string]$email,[string]$display){
  Expect ('Register '+$display) (Http 'POST' '/api/v1/auth/register' @{
   email=$email;displayName=$display;password='SyntheticDemo123!'
- }) 201
+ }) 202
  $r=Http 'POST' '/api/v1/auth/token' @{email=$email;password='SyntheticDemo123!'}
  Expect ('Login '+$display) $r 200
  Assert-Ok ('JWT '+$display) (-not [string]::IsNullOrWhiteSpace($r.Data.accessToken))

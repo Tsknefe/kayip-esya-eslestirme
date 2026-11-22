@@ -80,7 +80,7 @@ function Start-TestApi {
 function New-TestAccount([string]$Email,[string]$Name) {
     $secret='Temporary123456!'
     Verify-Status ('Register '+$Name) (Send-Http 'POST' '/api/v1/auth/register' @{
-        email=$Email; displayName=$Name; password=$secret }) 201
+        email=$Email; displayName=$Name; password=$secret }) 202
     $result = Send-Http 'POST' '/api/v1/auth/token' @{ email=$Email; password=$secret }
     Verify-Status ('Login '+$Name) $result 200
     return [string]$result.Data.accessToken
