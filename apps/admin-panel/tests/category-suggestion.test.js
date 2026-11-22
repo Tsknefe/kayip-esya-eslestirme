@@ -62,5 +62,5 @@ test("suggestion never writes to report without explicit apply", () => {
 
 test("API privacy checks remain required when user ultimately saves report", () => {
   assert.ok(app.includes('request("/api/v1/assistant/privacy-check"'));
-  assert.ok(app.includes('request("/api/v1/reports/",{method:"POST",body:payload})'));
+  assert.ok(app.includes('request("/api/v1/reports/",{method:"POST",body:payload}'));
 });

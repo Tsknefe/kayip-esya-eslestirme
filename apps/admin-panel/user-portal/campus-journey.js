@@ -102,11 +102,12 @@
     return line;
   }
 
-  function strip() {
+  function strip(title = "Yerleşke rotası", description =
+    "Bir ilanı açıp bilgilerini inceleyin. Aktif ilanlar için eşleşmeleri karşılaştırabilirsiniz.") {
     const aside = make("aside", "journey-field-note");
-    aside.setAttribute("aria-label", "Yerleşke rotası");
-    aside.append(make("p", "eyebrow", "YERLEŞKE ROTASI"), routeFigure(),
-      make("p", "", "Bir ilanı açıp bilgilerini inceleyin. Aktif ilanlar için eşleşmeleri karşılaştırabilirsiniz."));
+    aside.setAttribute("aria-label", title);
+    aside.append(make("p", "eyebrow", title.toLocaleUpperCase("tr-TR")), routeFigure(),
+      make("p", "", description));
     route(aside.querySelector(".journey-stroke"), 100);
     return aside;
   }
@@ -269,6 +270,10 @@
     route(document.querySelector(".campus-route"), 380, 900);
   }
 
+  function settle(el) {
+    play(el, [{transform: "translateY(5px)"}, {transform: "none"}], 220);
+  }
+
   function transitionHeading(heading) {
     play(heading.querySelector("h1"), [{transform: "translateY(4px)"}, {transform: "none"}], 200);
   }
@@ -279,6 +284,6 @@
     const result = event.target.closest(".journey-result");
     if (result) stop(result);
   });
-  window.KayipCampusJourney = {welcome, transitionHeading, closeNavigation, stop, reportRow, matchPair, strip};
+  window.KayipCampusJourney = {welcome, transitionHeading, settle, closeNavigation, stop, reportRow, matchPair, strip};
   welcome();
 })();

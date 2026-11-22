@@ -136,21 +136,36 @@
     }catch(e){status.textContent="Özel fotoğraf yüklenemedi: "+e.message;}
   }
 
-  async function viewShared({report,host,loadPhoto}) {
+  async function viewShared({report,host,loadPhoto,trigger}) {
     document.getElementById("share-viewer")?.remove();
     const panel=create("section","panel share-editor");panel.id="share-viewer";
     const head=create("div","section-heading");
-    head.append(create("h2","",`Paylaşılan fotoğraf • ${report.title}`));
-    head.append(btn("Kapat",()=>panel.remove()));
+    const heading = create("h3", "", `Paylaşılan fotoğraf • ${report.title}`);
+    heading.tabIndex = -1;
+    function close() {
+      panel.remove();
+      if (trigger?.isConnected) trigger.focus();
+    }
+    head.append(heading, btn("Kapat", close));
+    panel.addEventListener("keydown", event => {
+      if (event.key !== "Escape") return;
+      event.stopPropagation();
+      close();
+    });
     const note=create("p","muted","Yalnızca ilan sahibinin yayımlamayı onayladığı maskelenmiş kopya gösterilir.");
+    note.setAttribute("role", "status");
     const canvas=create("canvas","share-canvas");
+    canvas.hidden = true;
+    canvas.setAttribute("role", "img");
+    canvas.setAttribute("aria-label", "Paylaşılmış maskeli ilan fotoğrafı");
     panel.append(head,note,canvas);host.prepend(panel);
+    heading.focus({preventScroll:true});
     try {
       const image=await bitmapFromBlob(await loadPhoto(`/api/v1/reports/${encodeURIComponent(report.id)}/photo/shared`));
-      if(panel.isConnected){canvas.width=image.width;canvas.height=image.height;canvas.getContext("2d").drawImage(image,0,0);}
+      if(panel.isConnected){canvas.width=image.width;canvas.height=image.height;canvas.getContext("2d").drawImage(image,0,0);canvas.hidden=false;}
       image.close();
     }catch(err){note.textContent="Paylaşılmış fotoğraf yok veya görüntüye erişilemiyor.";}
-    panel.scrollIntoView({block:"nearest",behavior:window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth"});
+    if (panel.isConnected) panel.scrollIntoView({block:"nearest",behavior:window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth"});
   }
 
   const exposed={validate,safeRegions,percentRect,open,viewShared};

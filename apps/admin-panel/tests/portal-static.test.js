@@ -23,7 +23,7 @@ test("server privacy preflight precedes report creation",()=>{
   // A category-suggestion preview is NOT report creation.
   // The privacy preflight must precede the actual persistent POST.
   const preflight = f.indexOf('request("/api/v1/assistant/privacy-check"');
-  const create = f.indexOf('request("/api/v1/reports/",{method:"POST",body:payload})');
+  const create = f.indexOf('request("/api/v1/reports/",{method:"POST",body:payload}');
   assert.ok(preflight >= 0);
   assert.ok(create > preflight);
 });

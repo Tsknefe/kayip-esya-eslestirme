@@ -61,7 +61,7 @@
 
   function dispose() { if (map) { map.remove(); map = null; } }
 
-  function render(host, locations, reports = []) {
+  function render(host, locations, reports = [], onTilesUnavailable) {
     dispose();
     if (!host || !host.isConnected || !root || !root.L) {
       throw new Error("Harita bileşeni yüklenemedi.");
@@ -71,10 +71,23 @@
     if (!items.length && !pins.length) throw new Error("Haritada gösterilecek konum yok.");
     const L = root.L;
     map = L.map(host, {scrollWheelZoom:false});
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    const tiles = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       attribution:"&copy; OpenStreetMap contributors",
       minZoom:3, maxZoom:18, noWrap:true
-    }).addTo(map);
+    });
+    if (onTilesUnavailable) {
+      const currentMap = map;
+      let loaded = false;
+      // Leaflet still uses the map while dispatching its tile events.
+      const fallback = () => queueMicrotask(() => {
+        if (!loaded && map === currentMap) onTilesUnavailable();
+      });
+      const timeout = setTimeout(fallback, 8000);
+      currentMap.once("unload", () => clearTimeout(timeout));
+      tiles.once("tileload", () => { loaded = true; clearTimeout(timeout); });
+      tiles.on("load", fallback);
+    }
+    tiles.addTo(map);
     const bounds = [];
     for (const item of items) {
       const point = [item.latitude, item.longitude];

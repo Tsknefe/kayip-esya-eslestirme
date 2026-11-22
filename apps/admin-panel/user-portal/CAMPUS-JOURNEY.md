@@ -128,3 +128,54 @@ Windows'ta çalıştırılmadı.
 
 Ekran görüntüleri çalışma alanında
 `shared/downloads/campus-journey-phase-2-1` dizinindedir.
+
+## Phase 3A
+
+- Genel bakış, aktif ilanları ve gönderilen/alınan talepleri mevcut kullanıcı
+  uçlarından, okunmamış bildirim sayısını bildirim API'sinden alır. Son
+  hareketlerde tarihli ilan ve talep kayıtları gösterilir. Bildirim sayısı
+  alınamazsa kullanıcıya durum bildirilir.
+- Yeni ilan üç adımda tamamlanır. Alanlar ve yaklaşık konum oturum belleğinde
+  kalır. Taslak çıkışta ve başarılı kayıtta temizlenir. Gönderim öncesinde
+  mevcut gizlilik ön kontrolü ve açık onay kullanılır. Bekleyen yazma tekrar
+  başlatılmaz. Fotoğraf, kayıt oluşunca ayrı bir onaylı eylemle yüklenir.
+- Arama, mevcut uçtan gelen sonuçları türüne göre gruplar. Detaylar API'nin
+  görünür önizleme alanlarını kullanır. Fotoğrafı görmek açık bir eylemdir ve
+  yalnızca mevcut yetkili `photo/shared` ucu çağrılır.
+- Harita önce onaylı teslim noktalarını ve yaklaşık ilan konumlarını listeler.
+  OpenStreetMap altlığı onaydan sonra açılır. Altlıkta hiç karo yüklenemezse
+  konum listesine dönülür. Cihaz konumu istenmez.
+- Phase 3B için sahiplik talepleri, bildirimler, özel mesajlaşma ve teslim
+  ekranlarının görsel uyarlaması kaldı.
+
+Windows taşınabilir paketine ileride aktarılırken `campus-core.js` ve
+`campus-core.css` de `demo-web/portal` içine alınmalıdır. Phase 2.1'de
+belgelenen aynı origin API ve CSP uyarlaması uygulanmalı. Paket
+fotoğraf ve dış harita erişimini kapatıyorsa yeni ilan onayındaki
+fotoğraf eylemi, arama önizlemesi ve harita açma eylemi de bu seçime
+uymalıdır. Bu aşamada Windows paketi yeniden üretilmedi.
+
+### Phase 3A doğrulaması
+
+- Node testleri 94 mevcut + 7 yeni test, tamamı başarılı. İki mevcut statik kontrol, formun
+  aynı POST çağrısına eklenen istek ömrü parametresini kabul eder. Gizlilik
+  ön kontrolü ve POST sırasına ilişkin denetim korunur.
+- 320, 390, 768, 1440 ve 1920 pikselde yerel ASP.NET Core API, geçici SQLite,
+  üç sentetik hesap, sentetik ilanlar ve bir test fotoğrafıyla Chromium
+  koşusu yapıldı. Menü, odak ve klavye, dar ekranda yatay taşma, azaltılmış
+  hareket ve mevcut CSP denetlendi.
+- Gönderilen ve alınan talepler ile okunmamış bildirim sayıları gerçek
+  sahiplik talebi oluşturarak iki ayrı hesapla doğrulandı.
+- İlan oluşturuldu, beklerken ikinci gönderim API'ye ulaşmadı, kategori
+  önerisi açıkça uygulandı ve form başka bölüme gidip dönüldüğünde korundu.
+  Fotoğraf yükleme ve sahibinin orijinale erişimi başarılıydı. Başka hesap
+  özel orijinali ve yayımlanmamış önizlemeyi alamadı.
+- Aramada normal, boş, hata ve geciken yanıt durumları kontrol edildi. Harita
+  onayı reddedildiğinde dış istek denenmedi. Onaydan sonra karo istekleri
+  testte tarayıcıdan kesildi ve metin listesi geri geldi.
+- Canlı harita altlığı, fiziksel mobil cihaz, ekran okuyucu, mikrofon ve
+  Windows Chrome çalıştırılmadı. Yerel görsel AI testte kapalıydı ve yeni
+  maskeli fotoğraf yayımlama denenmedi.
+
+Sekiz ekran görüntüsü çalışma alanında
+`shared/downloads/campus-journey-phase-3a` dizinindedir.

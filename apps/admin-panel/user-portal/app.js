@@ -5,6 +5,8 @@
   const API = "http://127.0.0.1:5080";
   const $ = (id) => document.getElementById(id);
   const journey = window.KayipCampusJourney;
+  const core = window.KayipCampusCore;
+  let reportDraft, reportWrite;
   let view = new AbortController();
   let badgeRevision = 0;
   const state = { token: "", user: null, page: "home", reports: [], sent: [], received: [] };
@@ -97,7 +99,7 @@
   function formValues(form) {return Object.fromEntries(new FormData(form).entries());}
   function setAuth(register){$("tab-register").classList.toggle("active",register);$("tab-login").classList.toggle("active",!register);$("tab-login").setAttribute("aria-pressed",String(!register));$("tab-register").setAttribute("aria-pressed",String(register));$("register-form").hidden=!register;$("login-form").hidden=register;hideMessage();}
   async function signin(email,password){const res=await request("/api/v1/auth/token",{method:"POST",body:{email,password}});state.token=res.accessToken;try{state.user=await request("/api/v1/auth/me");$("identity").textContent=state.user.displayName;$("logout").hidden=false;$("notification-bell").hidden=false;$("auth-view").hidden=true;$("workspace").hidden=false;await goto("home", {focus:true});}catch(e){logout();throw e;}}
-  function logout(){clear($("content"));resetView();journey?.closeNavigation();state.page="home";state.token="";state.user=null;state.reports=[];state.sent=[];state.received=[];$("identity").textContent="Giriş yapılmadı";$("logout").hidden=true;$("notification-bell").hidden=true;$("notification-count").hidden=true;$("notification-count").textContent="0";$("workspace").hidden=true;$("auth-view").hidden=false;$("login-form").reset();journey?.welcome();}
+  function logout(){clear($("content"));reportDraft=undefined;reportWrite=undefined;resetView();journey?.closeNavigation();state.page="home";state.token="";state.user=null;state.reports=[];state.sent=[];state.received=[];$("identity").textContent="Giriş yapılmadı";$("logout").hidden=true;$("notification-bell").hidden=true;$("notification-count").hidden=true;$("notification-count").textContent="0";$("workspace").hidden=true;$("auth-view").hidden=false;$("login-form").reset();journey?.welcome();}
   const section = title => attach(node("section","panel"),node("h2","",title));
   const empty = text => node("div","empty",text);
   function resetView() {
@@ -134,7 +136,7 @@
     const heading = document.querySelector("#workspace .heading");
     const title = heading.querySelector("h1");
     heading.dataset.portalPage = page;
-    title.textContent = page === "home" ? "İlan ve eşleştirme merkezi" :
+    title.textContent = page === "home" ? "Kampüste bugün" :
       document.querySelector('#section-nav [aria-current="page"]').textContent;
     journey?.closeNavigation();
     if (focus) title.focus();
@@ -157,53 +159,126 @@
     if (notice) message(notice);
     if (state.token) refreshNotificationBadge().catch(()=>{});
   }
-  async function home(el){const [mine,sent,received]=await Promise.all([request("/api/v1/reports/mine"),request("/api/v1/claims/mine"),request("/api/v1/claims/received")]);if (!el.isConnected) return;state.reports=mine;state.sent=sent;state.received=received;const cards=create("div",{class:"cards"});for(const [title,num,note] of [["İlanlarım",mine.length,"Sana ait kayıtlar"],["Gönderdiğim talepler",sent.length,"Sahiplik başvurularım"],["Gelen talepler",received.length,"Bulduğum eşyalar için"]]){const card=section(title);attach(card,node("strong","big",num),node("p","muted",note));card.classList.add("stat");cards.append(card);}attach(el,cards);const h=section("Nasıl ilerleyebilirim?");attach(h,node("p","muted","Kayıp ilanı oluşturduktan sonra İlanlarım sayfasından metinsel veya hibrit eşleştirme önerilerini görebilirsin. Benzer ilan bulunduğunda sahiplik talebi oluşturabilirsin."),node("p","warning","Eşleşme sonucu mülkiyet kanıtı değildir. Bulan kişi, özel ayırt edici özellikleri bağımsız olarak doğrulamalıdır."));attach(el,h);}
-  async function campusMap(el) {
-    if (!window.KayipCampusMap) throw new Error("Harita modülü bulunamadı.");
-    const panel=section("Kampüs haritası: kayıp, bulunan ve teslim noktaları");
-    attach(panel,node("p","muted","İşaretler yaklaşık olay konumlarını ve onaylı teslim noktalarını gösterir. Kimlik veya iletişim bilgisi paylaşılmaz. Cihazın konumu istenmez."));
-    el.append(panel);
-    const [pointsResponse,pinsResponse]=await Promise.all([
-      request("/api/v1/pickup-locations/"),
-      request("/api/v1/reports/map-pins")
+  async function home(el) {
+    const unreadCount = request("/api/v1/notifications/unread-count").catch(error => {
+      if (error.name === "AbortError") throw error;
+      return null;
+    });
+    const [mine, sent, received, notifications] = await Promise.all([
+      request("/api/v1/reports/mine"), request("/api/v1/claims/mine"),
+      request("/api/v1/claims/received"), unreadCount
     ]);
     if (!el.isConnected) return;
-    const locations=window.KayipCampusMap.publicLocations(pointsResponse);
-    const pins=window.KayipCampusMap.publicReportPins(pinsResponse);
-    const legend=create("p",{class:"campus-map-legend"});
-    attach(legend,
-      node("span","map-key map-key-blue","● Kurumsal teslim noktası"),
-      node("span","map-key map-key-red","● Kayıp eşya"),
-      node("span","map-key map-key-green","● Bulunan eşya"));
-    panel.append(legend);
-    if (locations.length || pins.length) {
-      const view=create("div",{class:"campus-map"});
-      view.hidden=true;
-      view.setAttribute("aria-label","Teslim, kayıp ve bulunan eşya konumları");
-      const launch=button("Haritayı aç (OpenStreetMap)",()=>{
-        if(!confirm("Harita altlığı için tarayıcın OpenStreetMap sunucusuna bağlanır. IP adresin ve baktığın harita bölgesi bu hizmet tarafından görülebilir. İşaretler yaklaşık olay konumlarıdır. Devam edilsin mi?"))return;
-        view.hidden=false;
-        window.KayipCampusMap.render(view,locations,pins);
-        launch.disabled=true;
-      },"primary");
-      attach(panel,launch,view);
-    } else {
-      panel.append(empty("Haritada gösterilecek onaylı teslim noktası veya koordinatlı aktif ilan yok."));
+    state.reports = mine;
+    state.sent = sent;
+    state.received = received;
+    const data = core.overview(mine, sent, received, notifications?.unreadCount);
+    const main = create("section", {class:"cj-overview cj-core", "aria-label":"Hesap özeti"});
+    const summary = create("div", {class:"cj-overview-summary"});
+    const links = create("div", {class:"actions cj-quick"});
+    attach(links, button("Yeni ilan oluştur", () => goto("create", {focus:true}), "primary"),
+      button("İlan ara", () => goto("search", {focus:true})));
+    const records = create("dl", {class:"cj-ledger"});
+    for (const [label, value, page] of [
+      ["Aktif ilanlar", data.active, "mine"],
+      ["Gönderilen talepler", data.sent, "claims"],
+      ["Alınan talepler", data.received, "claims"],
+      ["Okunmamış bildirimler", data.unread, "notifications"]
+    ]) {
+      const stat = create("div");
+      const name = create("dt");
+      name.append(button(label, () => goto(page, {focus:true})));
+      attach(stat, name, node("dd", "", value === null ? "Alınamadı" : value));
+      records.append(stat);
     }
-    const rows=create("div",{class:"campus-map-list"});
-    for (const point of locations) {
-      const card=create("article",{class:"campus-map-item"});
-      attach(card,node("h3","",point.name),node("p","",point.buildingName),
-        node("p","",[point.floorDescription,point.publicDirections,point.openingHours].filter(Boolean).join(" · ")));
-      rows.append(card);
+    attach(summary, links, records);
+    const side = create("div", {class:"cj-overview-side"});
+    if (journey) side.append(journey.strip("Kampüs rotası",
+      "İlan, eşleşme ve teslim işlemlerine buradan ulaş."));
+    if (data.activity.length) {
+      const list = create("ol", {class:"cj-activity"});
+      for (const event of data.activity) {
+        const entry = create("li");
+        attach(entry, create("time", {datetime:event.date}, dt(event.date)),
+          button(event.label, () => goto(event.page, {focus:true})));
+        list.append(entry);
+      }
+      attach(side, node("h2", "", "Son hareketler"), list);
     }
-    for (const pin of pins) {
-      const card=create("article",{class:"campus-map-item"});
-      attach(card,badge(pin.reportType),node("h3","",pin.title),
-        node("p","",pin.locationText+" · yaklaşık konum"));
-      rows.append(card);
+    attach(main, summary, side);
+    el.append(main);
+    journey?.settle(main);
+  }
+
+  async function campusMap(el) {
+    if (!window.KayipCampusMap) throw new Error("Harita modülü bulunamadı.");
+    const panel = create("section", {class:"cj-core cj-map"});
+    const intro = node("p", "muted", "Yaklaşık ilan konumları ve onaylı teslim noktaları.");
+    const status = create("p", {role:"status",class:"cj-inline-status"}, "Konumlar yükleniyor…");
+    attach(panel, intro, status);
+    el.append(panel);
+    const [points, reports] = await Promise.allSettled([
+      request("/api/v1/pickup-locations/"), request("/api/v1/reports/map-pins")
+    ]);
+    if (!el.isConnected) return;
+    const locations = points.status === "fulfilled" ? window.KayipCampusMap.publicLocations(points.value) : [];
+    const pins = reports.status === "fulfilled" ? window.KayipCampusMap.publicReportPins(reports.value) : [];
+    const incomplete = points.status === "rejected" || reports.status === "rejected";
+    status.textContent = incomplete ? "Bazı konumlar alınamadı. Alınabilen kayıtlar aşağıda." : "";
+    const list = create("div", {id:"campus-location-list",class:"cj-map-list"});
+    const map = create("div", {id:"campus-location-map",class:"campus-map",role:"region",
+      "aria-label":"Kayıp, bulunan ve teslim noktaları haritası"});
+    map.hidden = true;
+    const groups = [
+      {title:"Onaylı teslim noktaları", type:"pickup", items:locations},
+      ...core.partitionReports(pins)
+    ];
+    for (const {title, type, items} of groups) {
+      const region = create("section", {class:"cj-map-group", "data-kind":type});
+      const rows = create("ul");
+      for (const item of items) {
+        const row = create("li");
+        attach(row, node("strong", "", item.name || item.title),
+          node("p", "", [item.buildingName || item.locationText, item.floorDescription,
+            item.publicDirections, item.openingHours].filter(Boolean).join(" · ")));
+        rows.append(row);
+      }
+      attach(region, node("h2", "", title), items.length ? rows :
+        node("p", "muted", incomplete ? "Bu grupta gösterilebilen konum yok." : "Bu grupta henüz konum yok."));
+      list.append(region);
     }
-    attach(panel,rows,node("p","campus-map-caption","Altlık: © OpenStreetMap katkıda bulunanlar. Harita yalnızca isteğinle yüklenir. Yaklaşık işaretler eşyanın kesin konumunu veya sahipliğini kanıtlamaz."));
+    const controls = create("div", {class:"actions cj-map-controls"});
+    const listButton = button("Konum listesi", () => {
+      map.hidden = true;
+      window.KayipCampusMap.dispose();
+      list.hidden = false;
+      listButton.setAttribute("aria-pressed", "true");
+      mapButton.setAttribute("aria-pressed", "false");
+    });
+    const mapButton = button("Haritayı aç (OpenStreetMap)", () => {
+      if (!map.hidden) return;
+      if (!confirm("Harita altlığı OpenStreetMap'e bağlanır. IP adresin ve baktığın harita bölgesi bu hizmetçe görülebilir. Devam edilsin mi?")) return;
+      status.textContent = "";
+      map.hidden = false;
+      list.hidden = true;
+      listButton.setAttribute("aria-pressed", "false");
+      mapButton.setAttribute("aria-pressed", "true");
+      const fallback = () => {
+        if (!map.isConnected || map.hidden) return;
+        listButton.click();
+        status.textContent = "Harita altlığı yüklenemedi. Konumları listeden inceleyebilirsin.";
+      };
+      try { window.KayipCampusMap.render(map, locations, pins, fallback); }
+      catch { fallback(); }
+    });
+    listButton.setAttribute("aria-controls", list.id);
+    mapButton.setAttribute("aria-controls", map.id);
+    listButton.setAttribute("aria-pressed", "true");
+    mapButton.setAttribute("aria-pressed", "false");
+    mapButton.disabled = !locations.length && !pins.length;
+    attach(controls, listButton, mapButton);
+    attach(panel, controls, list, map, node("p", "campus-map-caption",
+      "Altlık © OpenStreetMap katkıda bulunanlar. İlan işaretleri yaklaşık konumu gösterir."));
   }
 
   async function editMapLocation(report) {
@@ -513,12 +588,21 @@
   }
   async function createClaim(lost,found){if(!confirm("Bu bulunan eşya için sahiplik talebi oluşturulsun mu? Talep kayıt altına alınacaktır."))return;await request("/api/v1/claims/",{method:"POST",body:{lostReportId:lost,foundReportId:found}});message("Sahiplik talebi oluşturuldu. Karar verilmeden önce bağımsız doğrulama gerekir.");}
   async function newReport(el) {
-    const pan=section("Yeni kayıp / bulunan eşya ilanı");
-    const voice=create("section",{class:"voice-tools full"});
+    const pan = create("section", {class:"cj-core cj-create", "aria-label":"Yeni ilan formu"});
+    el.append(pan);
+    if (reportWrite) {
+      pan.append(create("p", {role:"status"}, "İlan kaydediliyor…"));
+      return;
+    }
+    const draftState = reportDraft ??= {step:0};
+    const voice = create("details", {class:"cj-draft-tool"});
+    voice.append(node("summary", "", "Sesli veya metinle taslak"));
     attach(voice,node("h3","","Sesli / metinle akıllı taslak"),
       node("p","muted","Konuşmayı metne dönüştürme tarayıcıya bağlıdır ve bazı tarayıcılarda dış hizmet kullanılabilir. Mikrofon ancak düğmeye basılınca açılır; uygulama ses dosyası saklamaz."));
     const transcript=create("textarea",{id:"speech-transcript",maxlength:"500",rows:"2",placeholder:"Örnek: Teknoloji Fakültesi kütüphanesinde siyah Samsung kulaklığımı kaybettim."});
     transcript.setAttribute("aria-label","Sesli komut ya da elle yazılan eşya açıklaması");
+    transcript.value = draftState.transcript ?? "";
+    transcript.addEventListener("input", () => { draftState.transcript = transcript.value; });
     const toolbar=create("div",{class:"actions"});
     const mic=button("Mikrofonu aç",async()=>{
       const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;
@@ -527,7 +611,11 @@
       const recognition=new Recognition();
       recognition.lang="tr-TR";recognition.continuous=false;recognition.interimResults=false;
       mic.disabled=true;
-      recognition.onresult=(e)=>{transcript.value=String(e.results[0][0].transcript||"").slice(0,500);};
+      recognition.onresult=(e)=>{
+        if (!el.isConnected) return;
+        transcript.value=String(e.results[0][0].transcript||"").slice(0,500);
+        draftState.transcript = transcript.value;
+      };
       recognition.onerror=()=>{if (el.isConnected) message("Ses tanınamadı. Lütfen metni elle gir.",true);};
       recognition.onend=()=>{mic.disabled=false;if (state.recognition === recognition) state.recognition=null;};
       state.recognition=recognition;
@@ -536,11 +624,20 @@
     const draft=button("Metinden alanları öner",async()=>{
       const text=transcript.value.trim();
       if(text.length<2||text.length>500)throw new Error("En az 2, en fazla 500 karakter gir.");
+      const previous = formValues(f);
       const data=await request("/api/v1/assistant/draft",{method:"POST",body:{text}});
+      if (transcript.value.trim() !== text || Object.entries(formValues(f)).some(([key,value]) => value !== previous[key])) {
+        message("Taslak hazırlanırken alanlar değişti. Güncel metinle yeniden dene.");
+        return;
+      }
+      if (Object.entries(previous).some(([key, value]) => !["reportType","occurredAt"].includes(key) && value) &&
+          !confirm("Taslak önerilerinin dolu alanlara uygulanmasına izin veriyor musun?")) return;
       const updates={reportType:data.reportType,category:window.KayipPrivacyGuard.categoryForType(data.category),title:data.suggestedTitle,color:data.color,brand:data.brand,locationText:data.locationText};
       for(const [name,value] of Object.entries(updates)){
         if(value&&f.elements[name])f.elements[name].value=value;
       }
+      remember();
+      f.elements.title.dispatchEvent(new Event("input"));
       message("Taslak alanlar önerildi. Kategori, konum, tarih ve diğer bilgileri kontrol ederek tamamla; hiçbir kayıt otomatik oluşturulmadı.");
     },"primary");
     const read=button("Yönergeyi sesli oku",()=>{
@@ -550,8 +647,38 @@
       speech.lang="tr-TR";speech.rate=0.92;window.speechSynthesis.speak(speech);
     });
     attach(toolbar,mic,draft,read);attach(voice,transcript,toolbar);
-    const f=create("form",{id:"new-report",class:"form-grid"});
-    f.innerHTML=`<label>İlan türü<select name="reportType" required><option value="Lost">Kayıp eşya</option><option value="Found">Bulunan eşya</option></select></label><label>Kategori<input name="category" required minlength="2" maxlength="60" placeholder="Elektronik"></label><label>Başlık<input name="title" required minlength="3" maxlength="120" placeholder="Siyah kablosuz kulaklık"></label><label>Konum<input name="locationText" required minlength="3" maxlength="140" placeholder="Kütüphane giriş katı"></label><label>Renk<input name="color" maxlength="40" placeholder="Siyah"></label><label>Marka<input name="brand" maxlength="60" placeholder="Varsa"></label><label>Olay tarihi ve saati<input type="datetime-local" name="occurredAt" required></label><label class="full">Açıklama<textarea name="description" maxlength="2000" placeholder="Kimlik bilgisi, telefon, öğrenci numarası gibi özel bilgileri paylaşmayın."></textarea></label><div class="full"><button class="btn primary" type="submit">Gizlilik kontrolü ve ilanı kaydet</button></div>`;
+    const f = create("form", {id:"new-report", novalidate:"novalidate"});
+    f.innerHTML = `
+      <fieldset class="cj-step" data-title="Eşya bilgileri">
+        <legend tabindex="-1">Eşya bilgileri</legend>
+        <div class="form-grid">
+          <label class="full">İlan türü<select name="reportType" required><option value="Lost">Kayıp eşya</option><option value="Found">Bulunan eşya</option></select></label>
+          <label class="full">Eşya adı<input name="title" required minlength="3" maxlength="120" placeholder="Örn. siyah kablosuz kulaklık"></label>
+          <label class="full">Açıklama<textarea name="description" maxlength="2000" placeholder="Eşyayı tarif et. Kimlik veya iletişim bilgisi paylaşma."></textarea></label>
+          <label class="full">Kategori<input name="category" required minlength="2" maxlength="60" placeholder="Örn. elektronik"></label>
+          <label>Renk<input name="color" maxlength="40"></label>
+          <label>Marka<input name="brand" maxlength="60"></label>
+        </div>
+      </fieldset>
+      <fieldset class="cj-step" data-title="Konum ve tarih">
+        <legend tabindex="-1">Konum ve tarih</legend>
+        <div class="form-grid">
+          <label>Konum<input name="locationText" required minlength="3" maxlength="140" placeholder="Örn. kütüphane giriş katı"></label>
+          <label>Olay tarihi ve saati<input type="datetime-local" name="occurredAt" required></label>
+        </div>
+      </fieldset>
+      <fieldset class="cj-step" data-title="Kontrol ve fotoğraf">
+        <legend tabindex="-1">Kontrol ve fotoğraf</legend>
+        <dl class="cj-review"></dl>
+        <p>İlanı oluşturduktan sonra isteğe bağlı olarak bir fotoğraf yükleyebilirsin.</p>
+        <p class="warning">Kaydetmeden önce ad, telefon, öğrenci numarası veya kişisel adres paylaşmadığını kontrol et.</p>
+      </fieldset>
+    `;
+    const steps = [...f.querySelectorAll(".cj-step")];
+    const overview = create("ol", {class:"cj-steps", "aria-label":"İlan oluşturma adımları"});
+    for (const step of steps) overview.append(node("li", "", step.dataset.title));
+    steps[0].querySelector(".form-grid").prepend(voice);
+    voice.classList.add("full");
     // Explicit preview only: never overwrite a category without a separate
     // user action, and never auto-store a server-generated suggestion.
     const categoryHint = create("div", {class:"full category-hint"});
@@ -591,6 +718,7 @@
             if (existing && existing !== suggested &&
                 !confirm(`Mevcut kategori değiştirilsin mi? Yeni kategori: ${suggested}`)) return;
             f.elements.category.value = suggested;
+            remember();
             categoryHintText.textContent =
               `Kategori ${suggested} olarak forma yazıldı. İlan henüz kaydedilmedi; bilgileri kontrol et.`;
             apply.remove();
@@ -602,8 +730,8 @@
     const categoryHintText = node("p", "muted",
       "Öneriler kural tabanlıdır; otomatik kaydedilmez ve fotoğraftaki eşyanın doğrulandığı anlamına gelmez.");
     categoryHint.append(categoryButton, categoryHintText);
-    f.insertBefore(categoryHint, f.querySelector("div.full"));
-    let pickedPoint=null;
+    f.elements.category.closest("label").after(categoryHint);
+    let pickedPoint = draftState.point ?? null;
     const pointBox=create("div",{class:"full report-location-choice"});
     const pointInfo=node("p","muted","İsteğe bağlı: olayın yaklaşık konumunu haritadan seç. Ev adresi, yurt odası veya kişisel bir konum seçme. Koordinatlar yaklaşık 100 metreye yuvarlanır ve giriş yapmış kullanıcıların haritasında görünür.");
     const pointView=create("div",{class:"campus-map"});pointView.hidden=true;
@@ -612,17 +740,20 @@
       pointView.hidden=false;
       window.KayipCampusMap.pick(pointView,p=>{
         pickedPoint=p;
+        draftState.point = p;
         pointInfo.textContent=`Seçilen yaklaşık konum: ${p.latitude}, ${p.longitude}. İlan kaydedilene kadar paylaşılmaz.`;
       });
       selectPoint.disabled=true;
     });
     const clearPoint=button("Konum seçimini temizle",()=>{
       pickedPoint=null;
+      draftState.point = null;
       pointInfo.textContent="Haritada konum seçilmedi. İlan yalnızca konum açıklamasıyla oluşturulabilir.";
       if(!pointView.hidden){window.KayipCampusMap.dispose();pointView.hidden=true;selectPoint.disabled=false;}
     });
     attach(pointBox,pointInfo,selectPoint,clearPoint,pointView);
-    f.insertBefore(pointBox,f.querySelector("button[type=submit]").parentNode);
+    steps[1].append(pointBox);
+    if (pickedPoint) pointInfo.textContent = `Seçilen yaklaşık konum: ${pickedPoint.latitude}, ${pickedPoint.longitude}.`;
 
     f.elements.title.addEventListener("input", () => {
       categoryHint.querySelectorAll("button").forEach(button => {
@@ -630,30 +761,135 @@
       });
       categoryHintText.textContent = "Başlık değişti. Güncel öneri için butona yeniden bas.";
     });
-    f.elements.occurredAt.value=localDate(new Date());
-    f.addEventListener("submit",async event=>{
-      event.preventDefault();const b=f.querySelector("button[type=submit]");b.disabled=true;
-      try{
-        const v=formValues(f);const when=new Date(v.occurredAt);
-        if(Number.isNaN(when.getTime())||when.getTime()>Date.now()+86400000)throw new Error("Olay tarihi geçersiz.");
+    f.elements.occurredAt.value = localDate(new Date());
+    for (const [name, value] of Object.entries(draftState.fields ?? {})) f.elements[name].value = value;
+    const remember = () => { draftState.fields = formValues(f); };
+    f.addEventListener("input", remember);
+    f.addEventListener("change", remember);
+    const error = create("p", {class:"cj-form-error",role:"alert"});
+    const controls = create("div", {class:"actions cj-step-controls"});
+    const back = button("Geri", () => showStep(draftState.step - 1, true));
+    const next = button("Devam et", advance, "primary");
+    const save = create("button", {class:"btn primary", type:"submit"}, "Gizlilik kontrolü ve ilanı kaydet");
+    let submitting = false;
+    function renderReview() {
+      const review = f.querySelector(".cj-review");
+      const v = formValues(f);
+      clear(review);
+      for (const [label, value] of [
+        ["İlan türü", v.reportType === "Lost" ? "Kayıp eşya" : "Bulunan eşya"],
+        ["Eşya adı", v.title], ["Açıklama", v.description], ["Kategori", v.category],
+        ["Renk", v.color], ["Marka", v.brand], ["Konum", v.locationText], ["Olay tarihi", dt(v.occurredAt)],
+        ["Harita konumu", pickedPoint ? "Yaklaşık işaret seçildi" : "Seçilmedi"]
+      ]) {
+        if (value) attach(review, node("dt", "", label), node("dd", "", value));
+      }
+    }
+    function showStep(index, focus) {
+      const last = index === steps.length - 1;
+      draftState.step = index;
+      error.textContent = "";
+      if (!pointView.hidden && index !== 1) {
+        window.KayipCampusMap.dispose();
+        pointView.hidden = true;
+        selectPoint.disabled = false;
+      }
+      steps.forEach((step, i) => {
+        step.hidden = i !== index;
+        if (i === index) overview.children[i].setAttribute("aria-current", "step");
+        else overview.children[i].removeAttribute("aria-current");
+      });
+      back.hidden = index === 0;
+      next.hidden = last;
+      save.hidden = !last;
+      if (last) renderReview();
+      if (focus) {
+        steps[index].querySelector("legend").focus();
+        journey?.settle(steps[index]);
+      }
+    }
+    function valid(field) {
+      field.setCustomValidity("");
+      const short = field.required && field.minLength > 0 && field.value.trim().length < field.minLength;
+      if (short) field.setCustomValidity(`En az ${field.minLength} karakter gir.`);
+      if (field.name === "occurredAt" && Date.parse(field.value) > Date.now() + 86400000) {
+        field.setCustomValidity("Olay tarihi en fazla bir gün ileride olabilir.");
+      }
+      return field.validity.valid;
+    }
+    function revealError(index) {
+      showStep(index, false);
+      const field = [...steps[index].elements].find(input => !valid(input));
+      error.textContent = `${field.labels[0].textContent.trim()} — ${field.validationMessage}`;
+      field.focus();
+      field.reportValidity();
+    }
+    function advance() {
+      if (core.firstInvalidStep([steps[draftState.step]], valid) === 0) revealError(draftState.step);
+      else showStep(draftState.step + 1, true);
+    }
+    attach(controls, back, next, save);
+    attach(f, error, controls);
+    attach(pan, overview, f);
+    showStep(draftState.step, false);
+    f.addEventListener("submit", async event => {
+      event.preventDefault();
+      if (submitting) return;
+      if (draftState.step !== steps.length - 1) { advance(); return; }
+      const invalid = core.firstInvalidStep(steps, valid);
+      if (invalid >= 0) { revealError(invalid); return; }
+      submitting = true;
+      back.disabled = save.disabled = true;
+      error.textContent = "";
+      const v = formValues(f);
+      let write;
+      try {
+        const when = new Date(v.occurredAt);
         // Fail closed if the authenticated backend preflight endpoint is unavailable.
         const check=await request("/api/v1/assistant/privacy-check",{method:"POST",body:{title:v.title,description:v.description,locationText:v.locationText}});
         const result=window.KayipPrivacyGuard.summarize(check);
         if(result.blocked)throw new Error("Hassas bilgi olasılığı: "+result.reasons.join("; ")+". Lütfen alanları düzenle; ilan kaydedilmedi.");
         if(!confirm("Otomatik metin kontrolü tüm riskleri yakalayamaz. İlan başlığı, konum ve açıklamanda kişisel bilgi olmadığını kontrol ettin mi? Kaydedilsin mi?"))return;
         const payload={reportType:v.reportType,category:v.category,title:v.title,description:v.description,color:v.color||null,brand:v.brand||null,locationText:v.locationText,occurredAt:when.toISOString(),latitude:pickedPoint?.latitude??null,longitude:pickedPoint?.longitude??null};
-        const created=await request("/api/v1/reports/",{method:"POST",body:payload});
-        await goto("mine",{focus:true,notice:`İlan başarıyla kaydedildi: ${created.title}`});
-      }catch(e){if (el.isConnected && e.name !== "AbortError") message(e.message,true);}finally{b.disabled=false;}
+        // Let the original write settle even if the form was left.
+        write = reportWrite = request("/api/v1/reports/",{method:"POST",body:payload},null);
+        const created = await write;
+        if (reportDraft === draftState) reportDraft = undefined;
+        if (!el.isConnected) {
+          if (state.token && state.page === "create") await goto("mine", {focus:true,notice:"İlan kaydedildi."});
+          return;
+        }
+        clear(pan);
+        const title = create("h2", {tabindex:"-1"}, "İlan kaydedildi");
+        const actions = create("div", {class:"actions cj-quick"});
+        attach(actions, button("Fotoğraf yükle", () => uploadPhoto(created), "primary"),
+          button("İlanlarıma git", () => goto("mine", {focus:true})));
+        attach(pan, title, node("p", "", created.title),
+          node("p", "muted", "Fotoğraf önce özel alanda saklanır. Paylaşımı ilan detayından yönetebilirsin."), actions);
+        title.focus();
+      } catch (errorResponse) {
+        if (errorResponse.name === "AbortError") return;
+        if (el.isConnected) error.textContent = errorResponse.message;
+        else if (write === reportWrite && state.token && state.page === "create") {
+          reportWrite = undefined;
+          await goto("create", {focus:true});
+          if (state.page === "create") message(errorResponse.message, true);
+        }
+      } finally {
+        if (write && write === reportWrite) reportWrite = undefined;
+        submitting = false;
+        back.disabled = save.disabled = false;
+      }
     });
-    attach(pan,voice,f,node("p","warning","Kişisel veriler kontrol edilmeli; yapay zekâ önerileri kesin bilgi değildir. Gizlilik kontrolü isteği yalnızca sunucuya gönderilir, yeni bir kayıt oluşturmaz."));el.append(pan);
   }
   function localDate(d){const off=d.getTimezoneOffset();return new Date(d.getTime()-off*60000).toISOString().slice(0,16);}
   async function search(el) {
-    const panel = section("Görünür ilanları ara");
-    const form = create("form", {class:"inline"});
-    form.innerHTML = `<label>Başlık, kategori veya konumdan ara<input type="search" name="q" required minlength="2" maxlength="120" placeholder="Örn. kulaklık veya kütüphane"></label><button class="btn primary" type="submit">Ara</button>`;
-    const results = create("div", {class:"stack"});
+    const panel = create("section", {class:"cj-core cj-search", "aria-label":"Görünür ilanları ara"});
+    const form = create("form", {class:"cj-search-form",role:"search", "aria-label":"İlan arama"});
+    form.innerHTML = `<label>Başlık veya konum<input type="search" name="q" required minlength="2" maxlength="120" placeholder="Örn. kulaklık veya kütüphane"></label><button class="btn primary" type="submit">Ara</button>`;
+    const status = create("p", {class:"cj-inline-status",role:"status"},
+      "Aramak için eşya adından veya bulunduğu yerden en az iki karakter yaz.");
+    const results = create("div", {class:"cj-search-results"});
     let pending;
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
@@ -661,28 +897,57 @@
       pending = new AbortController();
       const signal = pending.signal;
       clear(results);
+      results.removeAttribute("aria-busy");
+      const q = formValues(form).q.trim();
+      if (q.length < 2) {
+        status.textContent = "Arama alanına en az iki karakter yaz.";
+        form.elements.q.focus();
+        return;
+      }
+      status.textContent = "İlanlar aranıyor…";
+      results.setAttribute("aria-busy", "true");
       try {
-        const q = formValues(form).q.trim();
-        if (q.length < 2) throw new Error("En az iki karakter girin.");
         const data = await request("/api/v1/search/reports?q=" + encodeURIComponent(q) + "&limit=30", {signal});
         if (!results.isConnected) return;
-        if (!data.length) results.append(empty("Aramana uygun başka bir kullanıcının görünür ilanı bulunamadı."));
-        for (const item of data) {
-          const row = create("div", {class:"record"});
-          const info = create("div");
-          attach(info, node("h3", "", item.title), badge(item.reportType),
-            node("p", "", `${val(item.category)} • ${val(item.locationText)} • ${dt(item.occurredAt)}`));
-          const photo = button("Paylaşılan fotoğrafı gör", () => window.KayipPhotoShare.viewShared({
-            report:item, host:el, loadPhoto:loadPrivateImage
-          }));
-          results.append(attach(row, info, photo));
+        status.textContent = data.length ? `${data.length} ilan listelendi.` :
+          "Görünür ilan bulunamadı. Eşya adını kısaltmayı veya konum adını aramayı dene.";
+        for (const {type, title, items} of core.partitionReports(data)) {
+          if (!items.length) continue;
+          const group = create("section", {class:"cj-search-group","data-kind":type});
+          group.append(node("h2", "", title));
+          for (const item of items) {
+            const row = create("details", {class:"cj-search-item"});
+            const summary = create("summary");
+            attach(summary, node("strong", "", item.title),
+              node("span", "", [item.category, item.locationText].filter(Boolean).join(" · ")));
+            const detail = create("div", {class:"cj-search-detail"});
+            const photoHost = create("div");
+            const preview = button("Paylaşılan fotoğrafı gör", () => window.KayipPhotoShare.viewShared({
+              report:item, host:photoHost, loadPhoto:loadPrivateImage, trigger:preview
+            }));
+            attach(detail, node("p", "", `Olay tarihi  ${dt(item.occurredAt)}`),
+              item.color || item.brand ? node("p", "", [item.color,item.brand].filter(Boolean).join(" · ")) : null,
+              preview, photoHost);
+            row.addEventListener("keydown", event => {
+              if (event.key !== "Escape" || !row.open) return;
+              row.open = false;
+              summary.focus();
+            });
+            group.append(attach(row, summary, detail));
+          }
+          results.append(group);
         }
+        if (results.childElementCount) journey?.settle(results);
       } catch (error) {
-        if (form.isConnected && error.name !== "AbortError") message(error.message, true);
+        if (form.isConnected && error.name !== "AbortError") {
+          status.textContent = "Arama tamamlanamadı. Bağlantıyı kontrol edip tekrar dene.";
+        }
+      } finally {
+        if (!signal.aborted) results.removeAttribute("aria-busy");
       }
     });
-    attach(panel, form, node("p", "hint", "Arama kendi ilanlarını göstermez. Diğer kullanıcıların özel ayrıntıları paylaşılmaz."));
-    attach(el, panel, results);
+    attach(panel, form, status, results);
+    el.append(panel);
   }
   function claimInfoRow(title, value) {
     const row = create("div", {class:"details-item"});
