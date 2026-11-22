@@ -6,6 +6,9 @@
   const $ = (id) => document.getElementById(id);
   const journey = window.KayipCampusJourney;
   const core = window.KayipCampusCore;
+  const trust = window.KayipCampusTrust;
+  let writeOnce = trust.createWriteGate();
+  const claimTriggers = new WeakMap();
   let reportDraft, reportWrite;
   let view = new AbortController();
   let badgeRevision = 0;
@@ -99,7 +102,7 @@
   function formValues(form) {return Object.fromEntries(new FormData(form).entries());}
   function setAuth(register){$("tab-register").classList.toggle("active",register);$("tab-login").classList.toggle("active",!register);$("tab-login").setAttribute("aria-pressed",String(!register));$("tab-register").setAttribute("aria-pressed",String(register));$("register-form").hidden=!register;$("login-form").hidden=register;hideMessage();}
   async function signin(email,password){const res=await request("/api/v1/auth/token",{method:"POST",body:{email,password}});state.token=res.accessToken;try{state.user=await request("/api/v1/auth/me");$("identity").textContent=state.user.displayName;$("logout").hidden=false;$("notification-bell").hidden=false;$("auth-view").hidden=true;$("workspace").hidden=false;await goto("home", {focus:true});}catch(e){logout();throw e;}}
-  function logout(){clear($("content"));reportDraft=undefined;reportWrite=undefined;resetView();journey?.closeNavigation();state.page="home";state.token="";state.user=null;state.reports=[];state.sent=[];state.received=[];$("identity").textContent="Giriş yapılmadı";$("logout").hidden=true;$("notification-bell").hidden=true;$("notification-count").hidden=true;$("notification-count").textContent="0";$("workspace").hidden=true;$("auth-view").hidden=false;$("login-form").reset();journey?.welcome();}
+  function logout(){clear($("content"));writeOnce=trust.createWriteGate();reportDraft=undefined;reportWrite=undefined;resetView();journey?.closeNavigation();state.page="home";state.token="";state.user=null;state.reports=[];state.sent=[];state.received=[];$("identity").textContent="Giriş yapılmadı";$("logout").hidden=true;$("notification-bell").hidden=true;$("notification-count").hidden=true;$("notification-count").textContent="0";$("workspace").hidden=true;$("auth-view").hidden=false;$("login-form").reset();journey?.welcome();}
   const section = title => attach(node("section","panel"),node("h2","",title));
   const empty = text => node("div","empty",text);
   function resetView() {
@@ -141,7 +144,7 @@
     journey?.closeNavigation();
     if (focus) title.focus();
     journey?.transitionHeading(heading);
-    const ui = {request:scopedRequest,create,attach,node,button,section,empty,message:scopedMessage,dt};
+    const ui = {request:scopedRequest,create,attach,node,button,section,empty,message:scopedMessage,dt,writeOnce,motion:journey?.settle};
     try {
       if (page === "home") await home(content);
       else if (page === "mine") await mine(content);
@@ -156,7 +159,7 @@
       if (error.name !== "AbortError") scopedMessage(error.message, true);
     }
     if (scope.aborted) return;
-    if (notice) message(notice);
+    if (notice) { message(notice); journey?.settle($("notice")); }
     if (state.token) refreshNotificationBadge().catch(()=>{});
   }
   async function home(el) {
@@ -586,7 +589,13 @@
       if (!feedback.isConnected) group.append(feedback);
     }
   }
-  async function createClaim(lost,found){if(!confirm("Bu bulunan eşya için sahiplik talebi oluşturulsun mu? Talep kayıt altına alınacaktır."))return;await request("/api/v1/claims/",{method:"POST",body:{lostReportId:lost,foundReportId:found}});message("Sahiplik talebi oluşturuldu. Karar verilmeden önce bağımsız doğrulama gerekir.");}
+  async function createClaim(lost, found) {
+    await writeOnce(`claim-create:${lost}:${found}`, async () => {
+      if (!confirm("Bu bulunan eşya için sahiplik talebi oluşturulsun mu? Talep kayıt altına alınacaktır.")) return;
+      await request("/api/v1/claims/", {method:"POST",body:{lostReportId:lost,foundReportId:found}});
+      message("Sahiplik talebi oluşturuldu. Karar verilmeden önce bağımsız doğrulama gerekir.");
+    });
+  }
   async function newReport(el) {
     const pan = create("section", {class:"cj-core cj-create", "aria-label":"Yeni ilan formu"});
     el.append(pan);
@@ -954,74 +963,110 @@
     attach(row, node("strong", "", title), node("span", "", val(value)));
     return row;
   }
+  function claimPanel(title) {
+    const host = $("claim-detail");
+    if (!host) return null;
+    const active = document.activeElement;
+    if (active?.closest(".cj-claim-row")) claimTriggers.set(host, active);
+    const trigger = claimTriggers.get(host);
+    const panel = create("div");
+    const heading = create("h2", {tabindex:"-1"}, title);
+    function close() {
+      clear(host);
+      host.hidden = true;
+      if (trigger?.isConnected) trigger.focus();
+    }
+    panel.addEventListener("keydown", event => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      close();
+    });
+    attach(panel, heading, button("Kapat", close));
+    host.replaceChildren(panel);
+    host.hidden = false;
+    heading.focus();
+    journey?.settle(panel);
+    return panel;
+  }
+
+  function claimTimeline(claim) {
+    const list = create("ol", {class:"cj-claim-timeline","aria-label":"Kayıtlı talep geçmişi"});
+    for (const event of trust.claimHistory(claim)) {
+      const step = create("li");
+      attach(step, node("strong", "", event.title),
+        create("time", {datetime:event.date}, dt(event.date)));
+      list.append(step);
+    }
+    return list;
+  }
+
   async function claimDetail(item, isReceived) {
     if (state.page !== "claims") return;
-    const host = $("claim-detail");
-    clear(host);
-    host.hidden = false;
-    attach(host, node("h2", "", "Başvuru ayrıntıları"), node("p", "muted", "Bilgiler yalnızca bu başvurunun yetkili taraflarına gösterilir."));
-    const loading = node("p", "muted", "Ayrıntılar yükleniyor...");
-    host.append(loading);
-    host.scrollIntoView({block:"nearest",behavior:scrollMotion()});
+    const panel = claimPanel("Başvuru ayrıntıları");
+    if (!panel) return;
+    const loading = create("p", {role:"status"}, "Ayrıntılar yükleniyor…");
+    panel.append(loading);
     try {
       const data = await request(`/api/v1/claims/${encodeURIComponent(item.id)}`);
-      if (!loading.isConnected) return;
-      const ownReports = await request("/api/v1/reports/mine");
-      if (!loading.isConnected) return;
+      if (!panel.isConnected) return;
       const ownId = isReceived ? data.foundReportId : data.lostReportId;
-      const ownReport = ownReports.find(x => x.id === ownId);
-      clear(host);
-      const details = create("div", {class:"details-grid"});
-      attach(details,
-        claimInfoRow("Talep numarası", data.id),
-        claimInfoRow("Durum", statusNames[data.status] || data.status),
-        claimInfoRow("Benim ilgili ilanım", ownReport?.title ?? (ownId || "—")),
-        claimInfoRow("Kayıp ilan numarası", data.lostReportId),
-        claimInfoRow("Bulunan ilan numarası", data.foundReportId),
-        claimInfoRow("Oluşturulma", dt(data.createdAtUtc)),
-        claimInfoRow("Karar tarihi", data.reviewedAtUtc ? dt(data.reviewedAtUtc) : "Henüz verilmedi"),
-        claimInfoRow("Teslim tarihi", data.deliveredAtUtc ? dt(data.deliveredAtUtc) : "Henüz yapılmadı")
-      );
-      attach(host, node("h2", "", "Başvuru ayrıntıları"), badge(data.status), details,
-        node("p", "warning", "Güvenlik nedeniyle karşı tarafın kişisel iletişim bilgileri bu ekranda açıklanmaz."),
-        button("Kapat", () => {clear(host);host.hidden = true;}));
+      const otherId = isReceived ? data.lostReportId : data.foundReportId;
+      const ownReport = await request(`/api/v1/reports/${encodeURIComponent(ownId)}`)
+        .catch(error => { if (error.name === "AbortError") throw error; return null; });
+      if (!panel.isConnected) return;
+      let otherReport;
+      if (ownReport?.status === "Active" && !ownReport.isHidden) {
+        const candidates = await request(`/api/v1/reports/${encodeURIComponent(ownId)}/matches?minScore=0.45&limit=50`)
+          .catch(error => { if (error.name === "AbortError") throw error; return []; });
+        if (!panel.isConnected) return;
+        otherReport = candidates.find(match => match.candidate.id === otherId)?.candidate;
+      }
+      const compare = create("div", {class:"cj-claim-compare"});
+      for (const [title, id, report] of [
+        ["Kayıp ilanı", data.lostReportId, isReceived ? otherReport : ownReport],
+        ["Bulunan ilanı", data.foundReportId, isReceived ? ownReport : otherReport]
+      ]) {
+        const card = create("section");
+        attach(card, node("h3", "", title),
+          node("strong", "", report?.title || "Görünür önizleme bulunmuyor."),
+          report ? node("p", "", [report.category, report.locationText].filter(Boolean).join(" · ")) : null,
+          node("p", "muted", `İlan numarası  ${id}`));
+        compare.append(card);
+      }
+      loading.remove();
+      attach(panel, badge(data.status), compare, node("h3", "", "Kayıtlı geçmiş"), claimTimeline(data),
+        node("p", "warning", "Eşleşme puanı sahiplik kanıtı değildir."));
     } catch (error) {
-      if (host.isConnected) loading.textContent = "Ayrıntılar yüklenemedi: " + error.message;
+      if (loading.isConnected && error.name !== "AbortError") loading.textContent = "Başvuru ayrıntıları alınamadı.";
     }
   }
   // Step 33.18: claim participants only. Never cache chats in browser storage.
   // All messages are plain text DOM nodes, never innerHTML.
   async function claimConversation(item, isReceived) {
     if (state.page !== "claims") return;
-    const host = $("claim-detail");
-    clear(host);
-    host.hidden = false;
-    attach(host,
-      node("h2", "", "Güvenli başvuru mesajları"),
-      node("p", "muted", "Yalnızca bu sahiplik talebinin iki tarafı görebilir. Telefon, e-posta, kimlik, adres veya ödeme bilgisi paylaşmayın."),
-      node("p", "warning", "Mesajlar sahiplik kanıtı değildir. Fiziksel teslim ve sahiplik onayı ayrı işlemlerdir."));
-    const loading = node("p", "muted", "Mesajlar yükleniyor...");
+    const host = claimPanel("Güvenli başvuru mesajları");
+    if (!host) return;
+    const loading = create("p", {role:"status"}, "Mesajlar yükleniyor…");
     host.append(loading);
-    host.scrollIntoView({block:"nearest",behavior:scrollMotion()});
     try {
       const data = await request(`/api/v1/claims/${encodeURIComponent(item.id)}/messages/`);
       if (!loading.isConnected) return;
-      clear(host);
+      loading.remove();
       const thread = create("div", {class:"conversation-thread",role:"log"});
       const ownRole = isReceived ? "finder" : "requester";
-      for (const m of data.messages) {
+      for (const m of trust.chronological(data.messages, item => item.createdAtUtc)) {
         const own = m.senderRole === ownRole;
         const bubble = create("div", {class:"conversation-message" + (own ? " own" : "")});
         attach(bubble,
           node("strong", "", own ? "Ben" : "Karşı taraf"),
           node("p", "", m.body),
-          node("small", "muted", dt(m.createdAtUtc)));
+          create("time", {datetime:m.createdAtUtc}, dt(m.createdAtUtc)));
         thread.append(bubble);
       }
       if (!data.messages.length)
         thread.append(node("p", "muted", "Bu başvuruda henüz mesaj bulunmuyor."));
-      attach(host, node("h2", "", "Güvenli başvuru mesajları"),
-        node("p", "muted", "Sadece talebin iki tarafı. Kimlik veya iletişim bilgisi paylaşmayın."),
+      attach(host,
+        node("p", "muted", "Yalnızca talebin iki tarafı erişebilir. Kimlik veya iletişim bilgisi paylaşmayın. Mesajlar sahiplik kanıtı değildir."),
         thread);
       if (data.canSend) {
         const form = create("form", {class:"conversation-form"});
@@ -1037,36 +1082,41 @@
           "Mesajı kontrol ettim; kişisel iletişim, kimlik, adres veya ödeme bilgisi paylaşmıyorum."));
         const send = create("button", {type:"submit",class:"btn primary"}, "Mesaj gönder");
         const refresh = button("Yenile", () => claimConversation(item, isReceived));
-        form.append(label, confirmLabel, send, refresh);
+        const feedback = create("p", {role:"status",class:"cj-chat-feedback"});
+        form.append(label, confirmLabel, send, refresh, feedback);
         form.addEventListener("submit", async e => {
           e.preventDefault();
           if (!confirmInput.checked) return;
+          if (send.disabled) return;
           const body = field.value.trim();
           if (body.length < 2 || body.length > 500 || /[\r\n]/.test(body)) {
-            message("Mesaj 2-500 karakterlik tek satır olmalı.", true);
+            feedback.textContent = "Mesaj 2–500 karakterlik tek satır olmalı.";
             return;
           }
           send.disabled = true;
+          field.disabled = confirmInput.disabled = refresh.disabled = true;
+          feedback.textContent = "Mesaj gönderiliyor…";
           try {
-            await request(`/api/v1/claims/${encodeURIComponent(item.id)}/messages/`, {
-              method:"POST",body:{body,privacyReviewed:true}
-            });
+            await writeOnce(`claim-message:${item.id}`, () =>
+              request(`/api/v1/claims/${encodeURIComponent(item.id)}/messages/`, {
+                method:"POST",body:{body,privacyReviewed:true}
+              }));
             if (form.isConnected) {
               message("Mesaj gönderildi.");
               await claimConversation(item, isReceived);
             }
           } catch(err) {
-            if (form.isConnected && err.name !== "AbortError") message(err.message, true);
-          } finally { send.disabled = false; }
+            if (form.isConnected && err.name !== "AbortError") feedback.textContent = err.message;
+          } finally { send.disabled = field.disabled = confirmInput.disabled = refresh.disabled = false; }
         });
         host.append(form);
+        journey?.settle(thread);
       } else {
         host.append(node("p", "warning",
           "Bu başvuru için mesaj gönderme kapalıdır. Önceki kayıtlar yalnızca yetkili taraflara açıktır."));
       }
-      host.append(button("Kapat", () => {clear(host);host.hidden = true;}));
     } catch(err) {
-      if (host.isConnected)
+      if (loading.isConnected && err.name !== "AbortError")
         loading.textContent = "Mesajlar gösterilemedi. Başvuru yetkisini ve durumunu kontrol edin.";
     }
   }
@@ -1077,6 +1127,7 @@
     const scope = view.signal;
     const ui = {
       request:(path, options) => request(path, options, scope), create, attach, node, button, message, dt,
+      writeOnce, trigger:document.activeElement, motion:journey?.settle,
       goto:(...args) => { if (!scope.aborted) return goto(...args); },
       isActive: () => !scope.aborted && host.isConnected
     };
@@ -1089,43 +1140,51 @@
     ]);
     if (!el.isConnected) return;
     state.sent = sent; state.received = received;
-    const details = create("section", {class:"panel claim-details", id:"claim-detail"});
+    const details = create("section", {class:"panel claim-details cj-trust-detail", id:"claim-detail"});
     details.hidden = true;
     el.append(details);
     for (const [heading, items, isReceived] of [
       ["Gönderdiğim başvurular", sent, false],
       ["Bulunan eşyalarım için gelen başvurular", received, true]
     ]) {
-      const h=create("div", {class:"section-heading"});
-      h.append(node("h2", "", heading)); el.append(h);
-      if (!items.length) {el.append(empty("Bu bölümde henüz kayıt yok.")); continue;}
+      const lane = create("section", {class:"cj-claim-lane","data-lane":isReceived ? "received" : "sent"});
+      el.append(lane);
+      lane.append(node("h2", "", heading));
+      if (!items.length) {lane.append(empty("Bu bölümde henüz kayıt yok.")); continue;}
       const list=create("div", {class:"stack"});
       for (const c of items) {
-        const row=create("div", {class:"record"}), info=create("div"), actions=create("div", {class:"actions"});
+        const row=create("div", {class:"record cj-claim-row"}), info=create("div"), actions=create("div", {class:"actions"});
         attach(info,
           node("h3", "", `Sahiplik talebi • ${c.id.slice(0,8)}`),
           badge(c.status),
-          node("p", "", `Başvuru: ${dt(c.createdAtUtc)}`),
+          claimTimeline(c),
           node("p", "muted", `Kayıp ilan: ${c.lostReportId.slice(0,8)} · Bulunan ilan: ${c.foundReportId.slice(0,8)}`)
         );
         actions.append(button("Detayları gör", () => claimDetail(c, isReceived)));
         actions.append(button("Güvenli mesajlar", () => claimConversation(c, isReceived)));
-        if (!isReceived && c.status === "Pending") actions.append(button("Talebi iptal et", async () => {
-          if (!confirm("Bekleyen sahiplik talebini iptal etmek istiyor musun?")) return;
-          await request(`/api/v1/claims/${encodeURIComponent(c.id)}/cancel`, {method:"POST"});
-          await goto("claims",{focus:true,notice:"Talep iptal edildi."});
-        },"danger"));
+        function change(label, question, path, body, notice, kind) {
+          const control = button(label, async () => {
+            if (control.disabled) return;
+            const controls = [...actions.querySelectorAll("button")];
+            controls.forEach(item => { item.disabled = true; });
+            try {
+              await writeOnce(`claim-decision:${c.id}`, async () => {
+                if (!confirm(question)) return;
+                await request(`/api/v1/claims/${encodeURIComponent(c.id)}/${path}`, {method:"POST", body});
+                await goto("claims",{focus:true,notice});
+              });
+            } finally { controls.forEach(item => { item.disabled = false; }); }
+          }, kind);
+          actions.append(control);
+        }
+        if (!isReceived && c.status === "Pending") change("Talebi iptal et",
+          "Bekleyen sahiplik talebini iptal etmek istiyor musun?", "cancel", undefined, "Talep iptal edildi.", "danger");
         if (isReceived && c.status === "Pending") {
-          actions.append(button("Reddet", async () => {
-            if (!confirm("Sahiplik talebini reddetmek istiyor musun?")) return;
-            await request(`/api/v1/claims/${encodeURIComponent(c.id)}/review`, {method:"POST",body:{decision:"Reject",ownershipVerified:false}});
-            await goto("claims",{focus:true,notice:"Talep reddedildi."});
-          },"danger"));
-          actions.append(button("Doğrulamadan sonra onayla", async () => {
-            if (!confirm("Sahiplik GERÇEKTEN bağımsız ayırt edici kanıtlarla doğrulandı mı? Eşleşme puanı kanıt değildir.")) return;
-            await request(`/api/v1/claims/${encodeURIComponent(c.id)}/review`, {method:"POST",body:{decision:"Approve",ownershipVerified:true}});
-            await goto("claims",{focus:true,notice:"Talep onaylandı. Teslim işlemi ayrı bir aşamadır."});
-          },"primary"));
+          change("Reddet", "Sahiplik talebini reddetmek istiyor musun?", "review",
+            {decision:"Reject",ownershipVerified:false}, "Talep reddedildi.", "danger");
+          change("Doğrulamadan sonra onayla",
+            "Sahiplik bağımsız ayırt edici kanıtlarla doğrulandı mı? Eşleşme puanı kanıt değildir.", "review",
+            {decision:"Approve",ownershipVerified:true}, "Talep onaylandı. Teslim işlemi ayrı bir aşamadır.", "primary");
         }
         if (c.status === "Approved") {
           if (isReceived) {
@@ -1136,20 +1195,22 @@
         }
         attach(row,info,actions);list.append(row);
       }
-      el.append(list);
+      lane.append(list);
     }
     el.append(node("p", "warning", "Sahiplik yalnızca gerçek ve bağımsız doğrulama sonrası onaylanmalıdır. Teslim kaydı sadece fiziksel teslim gerçekleştikten sonra oluşturulmalıdır."));
   }
   async function privacy(el) {
     const sectionOne = section("Gizlilik ve izinler — hazırlık sürümü");
+    sectionOne.classList.add("cj-privacy");
     const intro = node("p", "muted", "Bu ekran, kişisel veri işleme bilgilendirmesinin taslak arayüzüdür. Henüz hukuken tamamlanmış aydınlatma metni veya kayıtlı onam sistemi değildir.");
     const details = create("div", {class:"details-grid"});
     attach(details,
       claimInfoRow("Hesap verileri", "Ad, e-posta ve güvenli parola özeti"),
       claimInfoRow("İlan verileri", "Açıklama, kategori, konum metni, tarih"),
-      claimInfoRow("Fotoğraflar", "Kullanıcı tarafından açıkça yüklenen dosyalar"),
+      claimInfoRow("Fotoğraflar", "Orijinali yalnızca ilan sahibi görebilir. Diğer giriş yapmış kullanıcılar yalnızca sahibi onayladıktan sonra yayımlanan maskeli kopyayı görebilir."),
       claimInfoRow("Başvuru mesajları", "Başvurunun iki tarafına açık kısa, kalıcı metin yazışmaları; fotoğraf ve iletişim bilgisi paylaşımı yok"),
-      claimInfoRow("Ses / harita", "Özelliklere göre ayrı izin ve erişilebilirlik değerlendirmesi gerekir"),
+      claimInfoRow("Yaklaşık konum ve harita", "İşaret isteğe bağlıdır ve yaklaşık konumu paylaşır. OpenStreetMap altlığı yalnızca onaydan sonra açılır. Dış hizmet IP adresini ve görüntülenen harita bölgesini görebilir."),
+      claimInfoRow("Sesli giriş", "Mikrofon yalnızca kullanıcı başlattığında açılır. Tarayıcı sesi kendi dış hizmetinde işleyebilir. Portal ses dosyası saklamaz."),
       claimInfoRow("İsteğe bağlı AI", "Yerel fotoğraf tanıma; açıkça talep edildiğinde ve etkinleştirildiğinde")
     );
     const link=create("a", {href:"./gizlilik-taslagi.html",target:"_blank",rel:"noopener noreferrer",class:"btn secondary"},"Aydınlatma taslağını aç");

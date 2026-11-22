@@ -48,7 +48,7 @@ test("read-only claims do not render a send form", () => {
   const source = portal.slice(a, b);
   assert.ok(source.includes("if (data.canSend)"));
   assert.ok(source.includes("mesaj gönderme kapalıdır"));
-  assert.ok(source.includes('node("h2", "", "Güvenli başvuru mesajları")'));
+  assert.ok(source.includes('claimPanel("Güvenli başvuru mesajları")'));
 });
 
 test("browser retains prior no-persistence and strong CSP constraints", () => {

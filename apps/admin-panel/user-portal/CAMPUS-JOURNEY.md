@@ -179,3 +179,60 @@ uymalıdır. Bu aşamada Windows paketi yeniden üretilmedi.
 
 Sekiz ekran görüntüsü çalışma alanında
 `shared/downloads/campus-journey-phase-3a` dizinindedir.
+
+## Phase 3B
+
+Phase 3A tabanı `bf0e25094f953f9e79b203731c3602a6cd525bb3`.
+
+- Sahiplik talepleri gelen ve gönderilen olarak ayrılır. Geçmiş; oluşturma,
+  inceleme ve teslim tarihlerini API sağladığında gösterir. İptal tarihi
+  mevcut API'de sunulmadığı için iptal durumu rozetle görünür. Karşı ilanın
+  bilgisi yalnızca mevcut eşleşme API'sinin yetkili görünür önizlemesinden
+  alınır. Önizleme dönmezse talep içindeki ilan numarası kalır.
+- Bildirim merkezi okunmuş ve okunmamış kayıtları tür ikonlarıyla düzenler.
+  Okundu işlemi ve sayaç mevcut API'yi kullanır. Özel mesajlar sunucudan
+  doğrulanmış kayıtlarla çizilir. Teslim noktası görüşmeleri başvuran ve
+  atanmış görevli görünümlerini ayırır.
+- Tek kullanımlık teslim kodu açık eylemle alınır. QR yerel bileşenle
+  oluşturulur. Kod ve QR bildirim amaçlı canlı bölgeye eklenmez. Escape
+  kodu DOM'dan kaldırır. Fiziksel teslim onayı ve kodun sunucuda
+  doğrulanması teslim adımının parçasıdır.
+- Geçici istek kilidi aynı sekme ve oturumdaki bekleyen tekrarları önler.
+  Geciken yanıtlar eski panel veya ekranı güncellemez. Başka sekmelerde
+  sunucunun mevcut durum ve tekrar kullanım kuralları geçerlidir.
+- Gizlilik ekranı taslak olduğunu belirtir. Orijinal fotoğraf, maskeli
+  paylaşım, konum, dış harita, sesli giriş ve yerel AI açıklanır.
+- `data-campus-journey` kaldırıldığında dekoratif Phase 3B stilleri ve
+  animasyonları kapanır ve mevcut işlevler erişilebilir kalır.
+  Sonraki Windows paketine `campus-trust.js` ve
+  `campus-trust.css` yerel portal kaynaklarıyla birlikte eklenmelidir.
+
+### Phase 3B doğrulaması
+
+- 101 mevcut ve 6 yeni JavaScript testi geçti. Sözdizimi, diff ve aynı
+  CSP metni denetlendi.
+- Linux Chromium 156, gerçek ASP.NET Core API ve geçici SQLite ile
+  320, 390, 768, 1440 ve 1920 px genişlikte çalıştırıldı. Üç sentetik hesap
+  kullanıldı. Görevli rolü ve ataması geçici test verisine işlendi.
+- Talep oluşturma, inceleme, onay, ret, iptal, üçüncü hesap erişim reddi,
+  özel mesaj, gecikmiş gönderim ve çift gönderim koruması doğrulandı.
+  Bildirimi okundu işaretleme ve sayaç, iki rolün teslim noktası yazışması,
+  kod üretimi, geçersiz kod, teslim doğrulama ve tekrar kullanım reddi
+  gerçek API üzerinden sınandı.
+- Yükleme, boş ve hata durumları, hızlı gezinme, klavye odağı, Escape,
+  dokunmatik gezinme, dar ekran taşması ve azaltılmış hareket denetlendi.
+  Harici istek ve CSP ihlali gözlenmedi. 1440 ve 390 px ekran görüntüleri
+  `shared/downloads/campus-journey-phase-3b` dizinindedir.
+  Kod ve QR görüntü alınmadan önce ekranda bulunmuyordu.
+
+### Phase 4 öncesi
+
+Gerçek Windows paketi, fiziksel dokunmatik cihaz, ekran okuyucu ve fiziksel
+QR okutma ayrı ayrı doğrulanmalıdır. Gerçek PostgreSQL üzerinde eşzamanlılık
+bu arayüz koşusunun kapsamı dışındadır. İstek kilidi, ağdan yanıt alınamadığı
+halde sunucuda tamamlanan yazmayı veya ayrı sekmelerden gönderimi
+sunucu düzeyinde tekilleştirmez. Mevcut sistemde canlı push ve hukuken
+geçerli onam kaydı akışa eklenmedi.
+Mevcut sunucu denetimi, sonuna nokta eklenen sentetik e-posta örneğini
+reddetmedi. İletişim bilgisi filtresinin bu sınır durumu Phase 4 için
+ayrıca ele alınmalıdır.

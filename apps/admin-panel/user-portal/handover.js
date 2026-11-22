@@ -69,40 +69,55 @@
     return svg;
   }
 
-  function mount(host, title, ui) {
-    const {node, button, attach} = ui;
+  function mount(host, title, ui, stage) {
+    const {node, button, attach, create, trigger, motion} = ui;
     host.replaceChildren();
     host.hidden = false;
-    host.scrollIntoView({block:"nearest",behavior:window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth"});
-    attach(host, node("h2", "", title));
-    const content = ui.create("div", {class:"handover-view"});
-    host.append(content);
-    const close = button("Kapat ve kodu gizle", () => {
+    const heading = create("h2", {tabindex:"-1"}, title);
+    const content = create("div", {class:"handover-view"});
+    const steps = create("ol", {class:"cj-handover-steps","aria-label":"Teslim adımları"});
+    for (const label of ["Talep onaylandı", "Tek kullanımlık kod", "Fiziksel teslim doğrulaması"]) {
+      steps.append(node("li", "", label));
+    }
+    steps.children[stage].setAttribute("aria-current", "step");
+    function close() {
       host.replaceChildren();
       host.hidden = true;
+      if (trigger?.isConnected) trigger.focus();
+    }
+    const panel = create("div", {class:"cj-handover"});
+    panel.addEventListener("keydown", event => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      close();
     });
-    host.append(close);
+    attach(panel, heading, steps, content, button("Kapat ve kodu gizle", close));
+    host.append(panel);
+    heading.focus();
+    motion?.(panel);
     return content;
   }
 
   function openIssue(host, claim, ui) {
     if (!validClaim(claim)) throw new Error("Yalnızca onaylı sahiplik talebi için kod oluşturulur.");
-    const {request, node, button, attach, message, create, dt, isActive} = ui;
-    const content = mount(host, "Teslim kodu ve QR", ui);
+    const {request, node, button, attach, message, create, dt, isActive, writeOnce} = ui;
+    const content = mount(host, "Teslim kodu ve QR", ui, 1);
     attach(content,
       node("p", "muted", "Eşyanı bulduğunu belirten kişinin onayı alındıktan sonra fiziksel teslim sırasında kod oluştur."),
       node("p", "warning", "Bu QR sahiplik kanıtı değildir. Kodunu yalnızca gerçek teslim sırasında yetkili bulan kişiye göster. Başka birine iletme."));
-    const secret = create("div", {class:"handover-code-output",role:"status","aria-live":"polite"});
-    const status = node("p", "muted", "Kod henüz oluşturulmadı.");
-    secret.append(status);
+    const secret = create("div", {class:"handover-code-output"});
+    const status = create("p", {role:"status",tabindex:"-1"}, "Kod henüz oluşturulmadı.");
     const generate = button("Tek kullanımlık kod oluştur", async () => {
+      if (generate.disabled) return;
+      if (host.ownerDocument.activeElement === generate) status.focus({preventScroll:true});
       generate.disabled = true;
       // Hide previous challenge before rotation. Previous code is invalidated server-side.
-      secret.replaceChildren(node("p", "muted", "Kod oluşturuluyor..."));
+      secret.replaceChildren();
+      status.textContent = "Kod oluşturuluyor…";
       try {
-        const result = validateIssued(await request(
+        const result = validateIssued(await writeOnce(`handover:${claim.id}`, () => request(
           "/api/v1/claims/" + encodeURIComponent(claim.id) + "/handover-code",
-          {method:"POST"}));
+          {method:"POST"})));
         if (!content.isConnected || !isActive()) return;
         const codeText = node("code", "handover-code-text", result.code);
         const codeLabel = node("p", "muted", "QR okunmazsa bu kodu karşı tarafın ekranına elle gir:");
@@ -110,24 +125,24 @@
         const expiry = node("p", "handover-expiry", "Geçerlilik bitişi: " + dt(result.expiresAtUtc));
         secret.replaceChildren(codeLabel, codeText, qr, expiry,
           node("p", "warning", "Kod 10 dakika sonra sona erer. Yeni kod üretmek önceki kodu geçersiz kılar."));
+        status.textContent = "Tek kullanımlık kod hazır.";
         generate.textContent = "Yeni kod üret (öncekini iptal et)";
       } catch (err) {
         if (content.isConnected && isActive()) {
-          secret.replaceChildren(node("p", "warning",
-            "Teslim kodu oluşturulamadı. Tekrar denemeden önce talebin durumunu kontrol et."));
-          message(err.message || "Kod oluşturulamadı.", true);
+          status.textContent = "Teslim kodu oluşturulamadı. Tekrar denemeden önce talebin durumunu kontrol et.";
+          if (err.name !== "AbortError") message(status.textContent, true);
         }
       } finally {
         generate.disabled = false;
       }
     }, "primary");
-    content.append(generate, secret);
+    content.append(generate, status, secret);
   }
 
   function openRedeem(host, claim, ui) {
     if (!validClaim(claim)) throw new Error("Yalnızca onaylı sahiplik talebi teslim edilebilir.");
-    const {request, node, create, attach, message, goto, isActive} = ui;
-    const content = mount(host, "Kod ile fiziksel teslimi doğrula", ui);
+    const {request, node, create, attach, message, goto, isActive, writeOnce} = ui;
+    const content = mount(host, "Kod ile fiziksel teslimi doğrula", ui, 2);
     attach(content, node("p", "warning",
       "Bu işlem kalıcı teslim kaydı oluşturur. Önce eşyanın ayırt edici özelliklerini bağımsız doğrula ve fiziksel teslimin gerçekten tamamlandığından emin ol."));
     const form = create("form", {class:"handover-form",autocomplete:"off"});
@@ -143,9 +158,11 @@
     physicalLabel.append(physical, node("span", "",
       "Eşyanın sahipliğini bağımsız olarak kontrol ettim ve fiziksel teslimi gerçekleştirdim."));
     const submit = create("button", {type:"submit",class:"btn primary"}, "Teslimi güvenli şekilde tamamla");
-    form.append(codeLabel, physicalLabel, submit);
+    const feedback = create("p", {role:"status",tabindex:"-1",class:"cj-chat-feedback"});
+    form.append(codeLabel, physicalLabel, submit, feedback);
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
+      if (submit.disabled) return;
       if (!validCode(codeField.value.trim())) {
         message("43 karakterlik geçerli teslim kodu gerekli.", true);
         return;
@@ -155,12 +172,14 @@
         return;
       }
       if (!root.confirm("Eşya gerçekten teslim edildi mi? Onaylandıktan sonra işlem geri alınamaz.")) return;
-      submit.disabled = true;
+      feedback.textContent = "Teslim doğrulanıyor…";
+      feedback.focus({preventScroll:true});
+      submit.disabled = codeField.disabled = physical.disabled = true;
       try {
-        await request("/api/v1/claims/" + encodeURIComponent(claim.id) + "/deliver", {
+        await writeOnce(`handover:${claim.id}`, () => request("/api/v1/claims/" + encodeURIComponent(claim.id) + "/deliver", {
           method:"POST",
           body:{code: codeField.value.trim(), physicalHandoverConfirmed: true}
-        });
+        }));
         codeField.value = "";
         physical.checked = false;
         if (!content.isConnected || !isActive()) return;
@@ -172,10 +191,10 @@
         codeField.value = "";
         physical.checked = false;
         if (content.isConnected && isActive()) {
-          message(error.message || "Teslim doğrulanamadı.", true);
+          if (error.name !== "AbortError") feedback.textContent = "Teslim doğrulanamadı. Kodu ve talep durumunu kontrol et.";
         }
       } finally {
-        submit.disabled = false;
+        submit.disabled = codeField.disabled = physical.disabled = false;
       }
     });
     content.append(form);

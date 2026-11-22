@@ -34,8 +34,25 @@
     bell.setAttribute("aria-label",
       safeCount ? `Bildirimler, ${safeCount} okunmamış` : "Bildirimler");
   }
+  function iconOf(kind, doc) {
+    const paths = {
+      ClaimReceived:"M4 4h16v16H4z M12 8v8 M8 12h8",
+      ClaimReviewed:"M4 6h16v13H4z M8 12l3 3 5-5",
+      ClaimMessageReceived:"M4 5h16v12H9l-5 4z M8 10h8 M8 13h6",
+      ClaimDelivered:"M4 8l8-4 8 4v9l-8 4-8-4z M4 8l8 4 8-4 M12 12v9"
+    };
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = doc.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("class", "cj-notification-icon");
+    const path = doc.createElementNS(ns, "path");
+    path.setAttribute("d", paths[kind]);
+    svg.append(path);
+    return svg;
+  }
   async function open(host, ui) {
-    const { request, create, attach, node, button, section, empty, message, dt, goto, refreshBadge } = ui;
+    const { request, create, attach, node, button, section, empty, message, dt, goto, refreshBadge, writeOnce, motion } = ui;
     const panel = section("Bildirimlerim");
     panel.classList.add("notification-panel");
     panel.append(node("p", "muted",
@@ -43,14 +60,15 @@
     const actions = create("div", {class:"notification-actions"});
     const area = create("div", {class:"notification-list", "aria-live":"polite"});
     const reload = button("Bildirimleri yenile", () => load(), "secondary");
+    const feedback = create("p", {role:"status",class:"cj-chat-feedback"});
     actions.append(reload);
-    attach(panel, actions, area);
+    attach(panel, actions, feedback, area);
     host.append(panel);
 
     let generation = 0;
     async function load() {
       const current = ++generation;
-      area.replaceChildren(node("p", "muted", "Bildirimler yükleniyor..."));
+      area.replaceChildren(create("p", {role:"status"}, "Bildirimler yükleniyor…"));
       try {
         const raw = await request(BASE + "/");
         if (!host.isConnected || generation !== current) return;
@@ -62,32 +80,42 @@
           await refreshBadge();
           return;
         }
-        for (const item of items) {
-          const card = create("article", {class:item.isRead ? "notification-item read" : "notification-item unread"});
-          const details = create("div", {class:"notification-item-details"});
-          const title = node("h3", "", KINDS[item.kind]);
-          const date = node("p", "muted", dt(item.createdAtUtc));
-          const status = node("span", "notification-state",
-            item.isRead ? "Okundu" : "Okunmadı");
-          attach(details, title, date, status);
-          const controls = create("div", {class:"notification-item-actions"});
-          if (!item.isRead) {
-            const mark = button("Okundu işaretle", async () => {
-              mark.disabled = true;
-              try {
-                await request(`${BASE}/${encodeURIComponent(item.id)}/read`, {method:"POST"});
-                if (host.isConnected) await load();
-              } catch (err) {
-                mark.disabled = false;
-                throw err;
-              }
-            });
-            controls.append(mark);
+        for (const [read, heading] of [[false,"Okunmamış"],[true,"Okunmuş"]]) {
+          const groupItems = items.filter(item => item.isRead === read);
+          if (!groupItems.length) continue;
+          const group = create("section", {class:"cj-notification-group"});
+          group.append(node("h3", "", heading));
+          for (const item of groupItems) {
+            const card = create("article", {class:item.isRead ? "notification-item read" : "notification-item unread"});
+            const details = create("div", {class:"notification-item-details"});
+            const title = node("h3", "", KINDS[item.kind]);
+            const date = create("time", {datetime:item.createdAtUtc}, dt(item.createdAtUtc));
+            const status = node("span", "notification-state", item.isRead ? "Okundu" : "Okunmadı");
+            attach(details, title, date, status);
+            const controls = create("div", {class:"notification-item-actions"});
+            if (!item.isRead) {
+              const mark = button("Okundu işaretle", async () => {
+                if (mark.disabled) return;
+                mark.disabled = true;
+                try {
+                  await writeOnce(`notification-read:${item.id}`, () =>
+                    request(`${BASE}/${encodeURIComponent(item.id)}/read`, {method:"POST"}));
+                  if (host.isConnected) {
+                    feedback.textContent = "Bildirim okundu olarak işaretlendi.";
+                    if (document.activeElement === mark || document.activeElement === document.body) reload.focus();
+                    await load();
+                  }
+                } finally { mark.disabled = false; }
+              });
+              controls.append(mark);
+            }
+            controls.append(button("Sahiplik taleplerine git", () => goto("claims", {focus:true})));
+            attach(card, iconOf(item.kind, host.ownerDocument), details, controls);
+            group.append(card);
           }
-          controls.append(button("Sahiplik taleplerine git", () => goto("claims")));
-          attach(card, details, controls);
-          area.append(card);
+          area.append(group);
         }
+        motion?.(area);
         await refreshBadge();
       } catch (err) {
         if (!host.isConnected || generation !== current) return;
