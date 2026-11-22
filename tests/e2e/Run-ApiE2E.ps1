@@ -661,9 +661,18 @@ try {
         messageId = $firstMessageId
     } $a
     Expect-Status 'Same message UUID replay returns original' $replayed 200
-    Check 'Replay returns stable message ID and timestamp' (
-        $replayed.Data.id -eq $firstMessage.Data.id -and
-        $replayed.Data.createdAtUtc -eq $firstMessage.Data.createdAtUtc
+    Check 'Replay returns original message ID' (
+        [string]$replayed.Data.id -ceq [string]$firstMessage.Data.id
+    )
+    # Both responses must represent the same UTC instant, including ticks.
+    $firstCreated = ([datetime]$firstMessage.Data.createdAtUtc).ToUniversalTime()
+    $replayCreated = ([datetime]$replayed.Data.createdAtUtc).ToUniversalTime()
+    if ($firstCreated.Ticks -ne $replayCreated.Ticks) {
+        Write-Host ('First message UTC: ' + $firstCreated.ToString('o')) -ForegroundColor Yellow
+        Write-Host ('Replay message UTC: ' + $replayCreated.ToString('o')) -ForegroundColor Yellow
+    }
+    Check 'Replay returns original UTC creation time' (
+        $replayCreated.Ticks -eq $firstCreated.Ticks
     )
     $tampered = Send-Api 'POST' $chatUrl @{
         body = 'Test: Farkli icerik, ayni islem kimligi.'

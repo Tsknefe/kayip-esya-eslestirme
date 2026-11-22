@@ -15,10 +15,12 @@ public sealed record ClaimMessageResponse(
     Guid Id, Guid OwnershipClaimId, string SenderRole, string Body,
     DateTime CreatedAtUtc)
 {
+    // CreatedAtUtc is always written in UTC. SQLite materialization may lose
+    // DateTimeKind, so both first-write and replay responses must serialize UTC.
     public static ClaimMessageResponse From(ClaimMessage m, Guid requesterId) =>
         new(m.Id, m.OwnershipClaimId,
             m.SenderId == requesterId ? "requester" : "finder",
-            m.Body, m.CreatedAtUtc);
+            m.Body, DateTime.SpecifyKind(m.CreatedAtUtc, DateTimeKind.Utc));
 }
 
 /// <summary>
