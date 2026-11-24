@@ -1,9 +1,10 @@
 "use strict";
-/* No build tools, external packages, cookies or persisted JWTs.
+/* No build tools, external packages or cookies. JWT persists only for local preview reloads.
  * This demo deliberately uses DOM textContent for ALL server-originated data.
  * The API always authorizes independently of these presentation flags. */
 (() => {
   const $ = (id) => document.getElementById(id);
+  const previewSession = window.KayipPreviewSession;
   const state = {
     token: null,
     session: null,
@@ -173,6 +174,7 @@
       "API yanıt verdi · HTTPS" : "API yanıt verdi · Yerel HTTP";
   }
   function resetSession() {
+    previewSession?.clear("admin");
     state.viewLoadSerial++;
     abortDetail();
     stopMotion();
@@ -212,6 +214,7 @@
       state.token = login.accessToken;
       state.view = "overview";
       await refreshIdentity();
+      previewSession?.save("admin", state.token);
       $("sign-in").hidden = true;
       $("app-shell").hidden = false;
       $("skip-link").hidden = false;
@@ -858,6 +861,30 @@
     event.preventDefault();
     if (!state.dialogPending) closeDialog();
   });
+  async function restoreLocalPreviewSession() {
+    const savedToken = previewSession?.read("admin");
+    if (!savedToken) return;
+    try {
+      state.base = normalizeBase($("api-url").value.trim());
+      state.token = savedToken;
+      // No dashboard/administrator permissions before a fresh backend check.
+      await refreshIdentity();
+      if (state.token !== savedToken) return;
+      $("sign-in").hidden = true;
+      $("app-shell").hidden = false;
+      $("skip-link").hidden = false;
+      setView("overview");
+    } catch (error) {
+      if (error.status === 401 || error.status === 403)
+        previewSession?.clear("admin");
+      if (state.token === savedToken) {
+        state.token = null;
+        state.session = null;
+        if (error.name !== "AbortError")
+          $("login-error").textContent = "Kaydedilen oturum doğrulanamadı. Gerekirse tekrar giriş yapın.";
+      }
+    }
+  }
   if (portableDemo) {
     $("api-url").value = window.location.origin;
     $("api-url").readOnly = true;
@@ -865,4 +892,5 @@
     portal.href = "/demo/portal/";
     put(document.querySelector(".login-footnote"), document.createElement("br"), portal);
   }
+  restoreLocalPreviewSession().catch(()=>{});
 })();

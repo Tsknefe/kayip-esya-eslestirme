@@ -13,8 +13,11 @@ test("portal has CSP limiting script origins and API connection",()=>{
 test("explicit privacy guard loads before portal app",()=>{
   assert.ok(html.indexOf('src="./guard.js"') < html.indexOf('src="./app.js"'));
 });
-test("JWT and personal information aren't persisted in browser storage",()=>{
+test("portal never writes JWT to localStorage or cookies",()=>{
   assert.doesNotMatch(app,/\blocalStorage\s*\.|\bsessionStorage\s*\.|\bdocument\.cookie\s*=/);
+  assert.match(app,/previewSession\?\.save\("portal", state\.token\)/);
+  assert.match(app,/previewSession\?\.clear\("portal"\)/);
+  assert.match(app,/await request\("\/api\/v1\/auth\/me"\)/);
 });
 test("server privacy preflight precedes report creation",()=>{
   const start=app.indexOf('async function newReport(el)');

@@ -16,6 +16,7 @@
   <link rel="stylesheet" href="./campus-trust.css">
   <link rel="stylesheet" href="./typography-polish.css">
   <link rel="stylesheet" href="./motion-polish.css">
+  <script src="../preview-session.js" defer></script>
   <script src="./guard.js" defer></script>
   <script src="./vision-check.js" defer></script>
   <script src="./photo-privacy.js" defer></script>
@@ -51,7 +52,7 @@
       <section class="panel auth-panel"><div class="tabs"><button id="tab-login" type="button" aria-pressed="true" class="tab active">Giriş yap</button><button id="tab-register" type="button" aria-pressed="false" class="tab">Kayıt ol</button></div>
         <form id="login-form"><label>E-posta<input name="email" type="email" autocomplete="username" required maxlength="254"></label><label>Şifre<input name="password" type="password" autocomplete="current-password" required></label><button class="btn primary wide" type="submit">Giriş yap</button></form>
         <form id="register-form" hidden><label>Ad soyad<input name="displayName" required minlength="2" maxlength="80" autocomplete="name"></label><label>E-posta<input name="email" type="email" autocomplete="email" required maxlength="254"></label><label>Şifre (en az 8 karakter)<input name="password" type="password" autocomplete="new-password" required minlength="8" maxlength="128"></label><button class="btn primary wide" type="submit">Hesap oluştur</button></form>
-        <p class="hint"><a href="./gizlilik-taslagi.html" target="_blank" rel="noopener noreferrer">Kişisel veri işleme bilgilendirmesi (taslak)</a> · Henüz hukuki onam alınmıyor.</p><p class="hint">Şifren yalnızca API'ye gönderilir. Oturum anahtarı bu sekmenin belleğinde tutulur.</p>
+        <p class="hint"><a href="./gizlilik-taslagi.html" target="_blank" rel="noopener noreferrer">Kişisel veri işleme bilgilendirmesi (taslak)</a> · Henüz hukuki onam alınmıyor.</p><p class="hint">Şifren yalnızca API'ye gönderilir. Yerel önizlemede oturum bu sekmede en fazla 45 dakika korunur; çıkış yaptığında temizlenir. Canlı sürümde farklı bir oturum yöntemi kullanılacaktır.</p>
       </section>
       <figure class="campus journey-campus" aria-label="Çizgisel kampüs illüstrasyonu">
       <div class="campus-grid" aria-hidden="true"></div>

@@ -1,5 +1,5 @@
 "use strict";
-// The browser never stores credentials or JWT in localStorage, cookies, or the URL.
+// Preview-only: JWT can survive a reload in tab-scoped sessionStorage on loopback. No production persistence.
 // The authenticated user's own reports are the ONLY source IDs passed to matches.
 (() => {
   const API = "http://127.0.0.1:5080";
@@ -7,6 +7,7 @@
   const journey = window.KayipCampusJourney;
   const core = window.KayipCampusCore;
   const trust = window.KayipCampusTrust;
+  const previewSession = window.KayipPreviewSession;
   let writeOnce = trust.createWriteGate();
   const claimTriggers = new WeakMap();
   // Ephemeral per-session retry identities; never saved in browser storage.
@@ -103,8 +104,49 @@
   }
   function formValues(form) {return Object.fromEntries(new FormData(form).entries());}
   function setAuth(register){$("tab-register").classList.toggle("active",register);$("tab-login").classList.toggle("active",!register);$("tab-login").setAttribute("aria-pressed",String(!register));$("tab-register").setAttribute("aria-pressed",String(register));$("register-form").hidden=!register;$("login-form").hidden=register;hideMessage();}
-  async function signin(email,password){const res=await request("/api/v1/auth/token",{method:"POST",body:{email,password}});state.token=res.accessToken;try{state.user=await request("/api/v1/auth/me");$("identity").textContent=state.user.displayName;$("logout").hidden=false;$("notification-bell").hidden=false;$("auth-view").hidden=true;$("workspace").hidden=false;await goto("home", {focus:true});}catch(e){logout();throw e;}}
-  function logout(){clear($("content"));writeOnce=trust.createWriteGate();pendingClaimMessageIds.clear();reportDraft=undefined;reportWrite=undefined;resetView();journey?.closeNavigation();state.page="home";state.token="";state.user=null;state.reports=[];state.sent=[];state.received=[];$("identity").textContent="Giriş yapılmadı";$("logout").hidden=true;$("notification-bell").hidden=true;$("notification-count").hidden=true;$("notification-count").textContent="0";$("workspace").hidden=true;$("auth-view").hidden=false;$("login-form").reset();journey?.welcome();}
+  function showPortalUser() {
+    $("identity").textContent = state.user.displayName;
+    $("logout").hidden = false;
+    $("notification-bell").hidden = false;
+    $("auth-view").hidden = true;
+    $("workspace").hidden = false;
+  }
+  async function signin(email, password) {
+    const res = await request("/api/v1/auth/token",
+      {method:"POST", body:{email,password}});
+    state.token = res.accessToken;
+    try {
+      state.user = await request("/api/v1/auth/me");
+      previewSession?.save("portal", state.token);
+      showPortalUser();
+      await goto("home", {focus:true});
+    } catch (error) {
+      logout();
+      throw error;
+    }
+  }
+  async function restoreLocalPreviewSession() {
+    const savedToken = previewSession?.read("portal");
+    if (!savedToken) return;
+    state.token = savedToken;
+    try {
+      // The backend is authoritative. An expired/revoked token never opens the UI.
+      state.user = await request("/api/v1/auth/me");
+      if (state.token !== savedToken) return;
+      showPortalUser();
+      await goto("home");
+    } catch (error) {
+      // 401 already calls logout(), which clears the preview storage.
+      // Keep the stored token on a transient API outage for the next reload.
+      if (state.token === savedToken) {
+        state.token = "";
+        state.user = null;
+        if (error.name !== "AbortError")
+          message("Kaydedilen oturum doğrulanamadı. API bağlantısını kontrol edin.", true);
+      }
+    }
+  }
+  function logout(){previewSession?.clear("portal");clear($("content"));writeOnce=trust.createWriteGate();pendingClaimMessageIds.clear();reportDraft=undefined;reportWrite=undefined;resetView();journey?.closeNavigation();state.page="home";state.token="";state.user=null;state.reports=[];state.sent=[];state.received=[];$("identity").textContent="Giriş yapılmadı";$("logout").hidden=true;$("notification-bell").hidden=true;$("notification-count").hidden=true;$("notification-count").textContent="0";$("workspace").hidden=true;$("auth-view").hidden=false;$("login-form").reset();journey?.welcome();}
   const section = title => attach(node("section","panel"),node("h2","",title));
   const empty = text => node("div","empty",text);
   function resetView() {
@@ -1250,4 +1292,5 @@
     $("login-form").elements.email.focus();
   });
   document.querySelectorAll("[data-page]").forEach(b=>b.addEventListener("click",()=>goto(b.dataset.page, {focus:true})));
+  restoreLocalPreviewSession().catch(()=>{});
 })();
