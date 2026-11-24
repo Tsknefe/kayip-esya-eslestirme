@@ -1,0 +1,187 @@
+/* Phase 5.5: Visual rhythm & typography polish, intentionally CSS-only.
+   Loaded after the existing Campus Journey styles. All behavior remains unchanged. */
+html[data-campus-journey] {
+  --cj-polish-foreground: #20332a;
+  --cj-polish-muted: #53685b;
+  --cj-polish-panel: #fffdf7;
+  --cj-polish-line: #d6ddd0;
+  --cj-polish-focus: #9d3a28;
+  font-family: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  font-size: 16px;
+  line-height: 1.55;
+  text-rendering: optimizeLegibility;
+}
+html[data-campus-journey] body { color: var(--cj-polish-foreground); }
+html[data-campus-journey] .topbar {
+  min-height: 76px;
+  border-bottom-color: var(--cj-polish-line);
+}
+html[data-campus-journey] .brand strong { font-size: 1rem; letter-spacing: -.01em; }
+html[data-campus-journey] .brand small { font-size: .81rem; line-height: 1.35; color: var(--cj-polish-muted); }
+html[data-campus-journey] .account { font-size: .875rem; gap: .75rem; }
+html[data-campus-journey] .eyebrow {
+  font-size: .72rem;
+  letter-spacing: .105em;
+}
+html[data-campus-journey] .heading { margin-bottom: 1.15rem; }
+html[data-campus-journey] .heading h1 {
+  font-size: clamp(2.2rem, 3.35vw, 3.55rem);
+  letter-spacing: -.044em;
+  line-height: 1.08;
+  text-wrap: balance;
+  margin-block: .25rem .45rem;
+}
+html[data-campus-journey] .heading:not([data-portal-page="home"]) h1 {
+  font-size: clamp(2.05rem, 2.9vw, 3.05rem);
+  letter-spacing: -.035em;
+}
+html[data-campus-journey] .journey-intro h1 {
+  font-size: clamp(3.05rem, 5.8vw, 6.1rem);
+  letter-spacing: -.057em;
+  line-height: 1.01;
+  text-wrap: balance;
+}
+html[data-campus-journey] .journey-intro p { font-size: 1.01rem; line-height: 1.6; }
+html[data-campus-journey] :is(.cj-core h2, .cj-core legend) {
+  font-size: clamp(1.55rem, 2.3vw, 1.95rem);
+  letter-spacing: -.025em;
+  line-height: 1.17;
+}
+html[data-campus-journey] :is(.cj-claim-lane, .cj-trust-detail, .notification-panel, .pickup-chat, .cj-privacy) h2 {
+  font-size: clamp(1.5rem, 2.2vw, 1.98rem);
+  letter-spacing: -.024em;
+  line-height: 1.17;
+}
+html[data-campus-journey] .journey-ledger-layout h2,
+html[data-campus-journey] #match-results .section-heading h2 {
+  font-size: clamp(1.55rem, 2.3vw, 2rem);
+  line-height: 1.17;
+}
+html[data-campus-journey] :is(.panel h2, .section-heading h2) { letter-spacing: -.018em; }
+html[data-campus-journey] .journey-report-detail h3,
+html[data-campus-journey] #match-results .journey-match-card h3 {
+  font-size: clamp(1.25rem, 1.8vw, 1.65rem);
+  line-height: 1.22;
+  letter-spacing: -.015em;
+}
+html[data-campus-journey] :is(.muted, .hint, .journey-report-meta, .campus-map-item p) {
+  color: var(--cj-polish-muted);
+  line-height: 1.6;
+  font-size: .875rem;
+}
+html[data-campus-journey] :is(.warning, .campus-map-caption, .details-item strong, .conversation-message small) {
+  font-size: .79rem;
+  line-height: 1.5;
+}
+html[data-campus-journey] .nav {
+  gap: .25rem;
+  padding-bottom: .8rem;
+  margin-bottom: 1.4rem;
+  scrollbar-width: thin;
+}
+html[data-campus-journey] .nav button {
+  min-height: 44px;
+  padding: .65rem .88rem;
+  font-size: .89rem;
+  font-weight: 650;
+  border-radius: 8px;
+  line-height: 1.3;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+html[data-campus-journey] .nav button.active {
+  border-radius: 8px;
+  box-shadow: 0 2px 8px #174b3e16;
+}
+html[data-campus-journey] :is(.btn, .tab) {
+  border-radius: 8px;
+  font-size: .92rem;
+  line-height: 1.3;
+  font-weight: 650;
+}
+html[data-campus-journey] :is(button, a.btn) { -webkit-tap-highlight-color: transparent; }
+html[data-campus-journey] :is(input, select, textarea) {
+  border-radius: 8px;
+  font-size: 1rem;
+  line-height: 1.45;
+  background: var(--cj-polish-panel);
+}
+html[data-campus-journey] form label { font-size: .9rem; line-height: 1.45; }
+html[data-campus-journey] :is(.panel, .cj-trust-detail, .cj-claim-row, .notification-panel, .pickup-chat, .cj-privacy, .record) {
+  border-color: var(--cj-polish-line);
+  border-radius: 11px;
+}
+html[data-campus-journey] :is(.cj-trust-detail, .notification-panel, .pickup-chat, .cj-privacy) {
+  background: var(--cj-polish-panel);
+}
+html[data-campus-journey] .cj-overview {
+  gap: clamp(1.15rem, 3.6vw, 3.25rem);
+  align-items: start;
+}
+html[data-campus-journey] .cj-ledger {
+  border-top: 0;
+  display: grid;
+  gap: .55rem;
+}
+html[data-campus-journey] .cj-ledger > div {
+  border: 1px solid var(--cj-polish-line);
+  border-radius: 10px;
+  background: var(--cj-polish-panel);
+  padding: .72rem 1rem;
+  min-height: 66px;
+  transition: border-color 140ms ease;
+}
+html[data-campus-journey] .cj-ledger > div:hover { border-color: #9fb6a3; }
+html[data-campus-journey] .cj-ledger dt { font-size: .92rem; font-weight: 650; line-height: 1.4; }
+html[data-campus-journey] .cj-ledger dd {
+  font-size: clamp(1.7rem, 2.6vw, 2.25rem);
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+}
+html[data-campus-journey] .cj-overview-side h2 { margin-block: 1.1rem .65rem; }
+html[data-campus-journey] .cj-activity { border-left-color: var(--cj-polish-line); }
+html[data-campus-journey] .cj-activity li {
+  padding: .55rem 1rem;
+  border-bottom: 1px solid #e8e9df;
+}
+html[data-campus-journey] .cj-activity time { font-size: .8rem; color: var(--cj-polish-muted); }
+html[data-campus-journey] .journey-match-evidence .score {
+  font-size: clamp(1.35rem, 2vw, 1.7rem);
+  font-variant-numeric: tabular-nums;
+}
+html[data-campus-journey] .conversation-thread { border-radius: 10px; }
+html[data-campus-journey] .conversation-message { border-radius: 11px; }
+html[data-campus-journey] .conversation-message p { font-size: .92rem; line-height: 1.55; }
+html[data-campus-journey] .cj-steps li { font-size: .86rem; line-height: 1.4; }
+html[data-campus-journey] .cj-search-item summary strong {
+  font-size: clamp(1.18rem, 1.75vw, 1.5rem);
+  line-height: 1.23;
+}
+html[data-campus-journey] .cj-search-form input { min-height: 48px; }
+html[data-campus-journey] #notice { border-radius: 10px; line-height: 1.5; }
+html[data-campus-journey] :focus-visible {
+  outline: 3px solid var(--cj-polish-focus);
+  outline-offset: 3px;
+}
+@media (max-width: 820px) {
+  html[data-campus-journey] .nav { gap: .15rem; }
+  html[data-campus-journey] .nav button { font-size: .875rem; padding-inline: .72rem; }
+  html[data-campus-journey] .heading h1 { font-size: clamp(2rem, 5.5vw, 2.8rem); }
+  html[data-campus-journey] .journey-intro h1 { font-size: clamp(2.9rem, 8vw, 4.4rem); }
+  html[data-campus-journey] .cj-overview { gap: 1.3rem; }
+}
+@media (max-width: 600px) {
+  html[data-campus-journey] .topbar { padding-block: .6rem; }
+  html[data-campus-journey] .heading h1,
+  html[data-campus-journey] .heading:not([data-portal-page="home"]) h1 {
+    font-size: clamp(1.95rem, 8vw, 2.5rem);
+    line-height: 1.1;
+  }
+  html[data-campus-journey] .journey-intro h1 { font-size: clamp(2.65rem, 10vw, 3.7rem); }
+  html[data-campus-journey] .nav button { min-height: 44px; }
+  html[data-campus-journey] .cj-ledger > div { padding: .7rem .8rem; }
+  html[data-campus-journey] .cj-ledger dd { font-size: 1.8rem; }
+  html[data-campus-journey] .cj-search-results { gap: .9rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-campus-journey] :is(.nav button, .cj-ledger > div) { transition: none; }
+}
