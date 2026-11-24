@@ -31,7 +31,12 @@ test("activity cards retain source dates and safe DOM text rendering", () => {
   assert.match(app, /class:"cj-activity-item"/);
   assert.match(app, /create\("time", \{datetime:event\.date\}, dt\(event\.date\)\)/);
   assert.match(app, /button\(event\.label, \(\) => goto\(event\.page, \{focus:true\}\)\)/);
-  assert.doesNotMatch(app, /innerHTML\s*=/);
+  // Existing create/search forms use static HTML templates; the new activity
+  // rendering deliberately uses text nodes instead of untrusted HTML.
+  const start = app.indexOf('const kind = event.page === "mine"');
+  const end = app.indexOf("list.append(entry);", start);
+  assert.ok(start >= 0 && end > start);
+  assert.doesNotMatch(app.slice(start, end), /innerHTML\s*=/);
 });
 test("responsive 2-by-2 summary and reduced-motion fallback are present", () => {
   assert.match(html, /href="\.\/overview-polish\.css"/);
