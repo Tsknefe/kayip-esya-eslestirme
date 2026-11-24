@@ -1,0 +1,128 @@
+/* Phase 5.9 — harmonized typographic scale and real map display. */
+html[data-campus-journey] {
+  --cj-heading-xl: clamp(2.65rem, 5vw, 4.5rem);
+  --cj-heading-lg: clamp(2.05rem, 3.05vw, 3.08rem);
+  --cj-heading-md: clamp(1.4rem, 2.1vw, 1.85rem);
+  --cj-surface: #fffdf7;
+  --cj-border: #d7dfd5;
+  font-family: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+}
+html[data-campus-journey] .journey-intro h1 {
+  font-size: var(--cj-heading-xl);
+  line-height: 1.04;
+  letter-spacing: -.046em;
+  max-width: 13ch;
+}
+html[data-campus-journey] .journey-intro p { font-size: 1rem; line-height: 1.63; max-width: 47ch; }
+html[data-campus-journey] #auth-view {
+  gap: clamp(1.1rem, 2.6vw, 2.8rem) clamp(1.4rem, 4vw, 4rem);
+}
+html[data-campus-journey] #auth-view .auth-panel { max-width: 610px; }
+html[data-campus-journey] .heading h1,
+html[data-campus-journey] .heading:not([data-portal-page="home"]) h1 {
+  font-size: var(--cj-heading-lg);
+  line-height: 1.1;
+  letter-spacing: -.035em;
+  margin: .2rem 0 .55rem;
+}
+html[data-campus-journey] :is(.cj-core h2, .cj-core legend, .cj-trust-detail h2) {
+  font-size: var(--cj-heading-md);
+  line-height: 1.19;
+  letter-spacing: -.02em;
+}
+html[data-campus-journey] .nav button { font-size: .91rem; min-height: 44px; padding: .67rem .83rem; }
+html[data-campus-journey] :is(.btn, .tab, .cj-ledger dt, .cj-activity-copy .btn) {
+  font-size: .93rem;
+  line-height: 1.44;
+}
+html[data-campus-journey] .cj-overview {
+  grid-template-columns: minmax(0, 1.15fr) minmax(350px, .85fr);
+  gap: clamp(1.25rem, 3vw, 3rem);
+}
+html[data-campus-journey] .cj-ledger > .cj-stat-card { min-height: 140px; padding: 1rem 1.1rem; }
+html[data-campus-journey] .cj-stat-card dd {
+  font-size: clamp(2rem, 2.8vw, 2.75rem);
+  letter-spacing: -.026em;
+}
+html[data-campus-journey] .cj-route-chip { font-size: .72rem; }
+html[data-campus-journey] .cj-route-steps li { font-size: .79rem; }
+html[data-campus-journey] .cj-route-description { font-size: .9rem; }
+/* Map is opt-in; the overview's illustrated scene is not a geographic map. */
+html[data-campus-journey] .cj-map-page { max-width: 1340px; }
+html[data-campus-journey] .cj-map-page > p:first-child {
+  max-width: 72ch;
+  color: #496556;
+  font-size: 1rem;
+  line-height: 1.65;
+}
+html[data-campus-journey] .cj-map-summary {
+  display: inline-block;
+  padding: .55rem .85rem;
+  margin: .55rem 0;
+  background: #eaf3e9;
+  color: #214b3a;
+  border: 1px solid #b9d2c2;
+  border-radius: 9px;
+  font-size: .88rem;
+  font-weight: 650;
+}
+html[data-campus-journey] .cj-map-controls { margin: .9rem 0 1.15rem; gap: .6rem; }
+html[data-campus-journey] .cj-map-controls .btn { min-height: 44px; padding: .62rem .95rem; border-radius: 9px; }
+html[data-campus-journey] .cj-map-controls .btn[aria-pressed="true"] {
+  background: #174b3e;
+  border-color: #174b3e;
+  color: #fff;
+}
+html[data-campus-journey] .cj-map-status {
+  color: #4c6858;
+  font-size: .91rem;
+  line-height: 1.53;
+  margin: .55rem 0;
+}
+html[data-campus-journey] .cj-campus-map {
+  display: block;
+  width: 100%;
+  height: clamp(340px, 56vh, 570px);
+  border: 1px solid #b8d1c0;
+  border-radius: 13px;
+  overflow: hidden;
+  background: #e3ece2;
+  margin: .5rem 0 .9rem;
+}
+html[data-campus-journey] .cj-campus-map[hidden] { display: none !important; }
+html[data-campus-journey] .cj-map-list {
+  gap: clamp(.85rem, 2vw, 1.45rem);
+  margin: .45rem 0 .9rem;
+}
+html[data-campus-journey] .cj-map-group {
+  padding: 1rem 1.15rem;
+  border: 1px solid var(--cj-border);
+  border-top: 3px solid #37765d;
+  border-radius: 10px;
+  background: var(--cj-surface);
+}
+html[data-campus-journey] .cj-map-group[data-kind="Lost"] { border-top-color: #b84d3d; }
+html[data-campus-journey] .cj-map-group[data-kind="Found"] { border-top-color: #377c66; }
+html[data-campus-journey] .cj-map-group h2 {
+  font-size: clamp(1.3rem, 1.7vw, 1.54rem);
+  line-height: 1.22;
+  margin: 0 0 .75rem;
+}
+html[data-campus-journey] .cj-map-group li { font-size: .92rem; line-height: 1.54; }
+html[data-campus-journey] .campus-map-caption { font-size: .82rem; line-height: 1.5; }
+@media (max-width: 1170px) {
+  html[data-campus-journey] .cj-overview { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 800px) {
+  html[data-campus-journey] .cj-map-list { grid-template-columns: minmax(0, 1fr); }
+  html[data-campus-journey] .cj-campus-map { height: 380px; }
+  html[data-campus-journey] .journey-intro h1 { font-size: clamp(2.65rem, 8.6vw, 3.85rem); }
+}
+@media (max-width: 480px) {
+  html[data-campus-journey] .cj-map-summary { display: block; }
+  html[data-campus-journey] .cj-map-controls { display: grid; grid-template-columns: 1fr; }
+  html[data-campus-journey] .cj-ledger > .cj-stat-card { min-height: 103px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-campus-journey] :is(.cj-route-card, .cj-map-group) { animation: none; transition: none; }
+}
