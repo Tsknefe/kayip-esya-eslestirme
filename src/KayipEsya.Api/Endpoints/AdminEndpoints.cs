@@ -182,7 +182,11 @@ public static class AdminEndpoints
             .Select(c => new
             {
                 c.Id, c.LostReportId, c.FoundReportId, c.RequesterId,
-                c.Status, c.CreatedAtUtc, c.ReviewedAtUtc, c.DeliveredAtUtc
+                c.Status, c.CreatedAtUtc, c.ReviewedAtUtc, c.DeliveredAtUtc,
+                // Same Staff read boundary as /admin/reports, including hidden reports.
+                // Project only titles; no additional private report content.
+                LostReportTitle = c.LostReport.Title,
+                FoundReportTitle = c.FoundReport.Title
             }).ToListAsync(ct);
         return Results.Ok(claims);
     }

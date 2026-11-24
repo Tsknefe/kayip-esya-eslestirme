@@ -76,6 +76,9 @@ export interface AdminClaim {
   id: UUID;
   lostReportId: UUID;
   foundReportId: UUID;
+  /** Optional for compatibility with older admin APIs; current report titles. */
+  lostReportTitle?: string;
+  foundReportTitle?: string;
   requesterId: UUID;
   status: OwnershipClaimStatus;
   createdAtUtc: IsoUtc;

@@ -54,6 +54,7 @@ class FakeState:
         ]
         self.claims = [
             dict(id=guid(30), lostReportId=guid(21), foundReportId=guid(22),
+                 lostReportTitle="Siyah kablosuz kulaklık", foundReportTitle="Bulunan siyah kulaklık",
                  requesterId=guid(3), status="Pending", createdAtUtc=DATE,
                  reviewedAtUtc=None, deliveredAtUtc=None)
         ]
@@ -390,6 +391,41 @@ class BrowserTests(unittest.TestCase):
         self.page.reload()
         expect(self.page.get_by_role("heading", name="Yönetim paneli")).to_be_visible()
         expect(self.page.locator("#app-shell")).to_be_hidden()
+
+    def test_admin_claim_titles_and_read_only_detail(self) -> None:
+        self.login("staff@test.invalid")
+        self.go("Sahiplik talepleri")
+        table = self.page.get_by_role("table", name="Sahiplik başvuruları")
+        expect(table).to_contain_text("Siyah kablosuz kulaklık")
+        expect(table).to_contain_text("Bulunan siyah kulaklık")
+        expect(table.get_by_role("columnheader", name="KAYIP EŞYA")).to_be_visible()
+        expect(table.get_by_role("columnheader", name="BULUNAN EŞYA")).to_be_visible()
+        opener = self.page.get_by_role("button", name="Talep detayı")
+        opener.click()
+        dialog = self.page.get_by_role("dialog")
+        expect(dialog).to_contain_text("Siyah kablosuz kulaklık")
+        expect(dialog).to_contain_text(guid(21))
+        expect(dialog).to_contain_text(guid(22))
+        expect(self.page.locator("#dialog-submit")).to_be_hidden()
+        self.page.keyboard.press("Escape")
+        expect(opener).to_be_focused()
+
+    def test_admin_claim_titles_missing_or_untrusted_are_safe(self) -> None:
+        self.data.claims[0].pop("foundReportTitle")
+        hostile = '<img src=x onerror="window.__unsafe=1">'
+        self.data.claims[0]["lostReportTitle"] = hostile
+        self.login("admin@test.invalid")
+        self.go("Sahiplik talepleri")
+        table = self.page.get_by_role("table", name="Sahiplik başvuruları")
+        expect(table).to_contain_text(hostile)
+        expect(table).to_contain_text("İlan başlığı mevcut değil")
+        self.page.get_by_role("button", name="Talep detayı").click()
+        dialog = self.page.get_by_role("dialog")
+        expect(dialog).to_contain_text(hostile)
+        expect(dialog).to_contain_text("İlan başlığı mevcut değil")
+        expect(dialog).to_contain_text(guid(22))
+        self.assertEqual(self.page.locator("table img, #action-dialog img").count(), 0)
+        self.assertIsNone(self.page.evaluate("window.__unsafe"))
 
     def test_admin_filters_have_unique_ids_and_names(self) -> None:
         self.login("admin@test.invalid")

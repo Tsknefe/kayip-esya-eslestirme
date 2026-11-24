@@ -343,6 +343,23 @@ try {
     } $root
     Verify-Status 'Create synthetic ownership claim' $claim 201
     $claimId=[string]$claim.Data.id
+    Verify-Status 'Anonymous denied admin claims' (Send-Http 'GET' '/api/v1/admin/claims') 401
+    $claimList=Send-Http 'GET' '/api/v1/admin/claims?status=Pending&offset=0&limit=1' $null $root
+    Verify-Status 'Bootstrap reads paged pending claims' $claimList 200
+    $listed=@($claimList.Data | Where-Object { $_.id -eq $claimId })
+    Assert-Check 'Claim preserves IDs and adds correct current report titles' (
+        $listed.Count -eq 1 -and $listed[0].lostReportId -eq $rootReportId -and
+        $listed[0].foundReportId -eq $memberReportId -and $listed[0].requesterId -eq $rootId -and
+        $listed[0].status -eq 'Pending' -and
+        $listed[0].lostReportTitle -ceq 'Test lost headphones' -and
+        $listed[0].foundReportTitle -ceq 'Test found headphones')
+    Assert-Check 'Claim projection exposes no additional report details' (
+        @($listed[0].PSObject.Properties.Name | Where-Object {
+            $_ -notin @('id','lostReportId','foundReportId','requesterId','status','createdAtUtc','reviewedAtUtc','deliveredAtUtc','lostReportTitle','foundReportTitle')
+        }).Count -eq 0)
+    $approvedList=Send-Http 'GET' '/api/v1/admin/claims?status=Approved' $null $root
+    Verify-Status 'Approved claim filter remains valid' $approvedList 200
+    Assert-Check 'Pending claim excluded from approved results' (@($approvedList.Data | Where-Object { $_.id -eq $claimId }).Count -eq 0)
     $claimFlag=Send-Http 'POST' '/api/v1/moderation/flags' @{
         targetType='OwnershipClaim'; targetId=$claimId; reason='SuspectedFraud'
         note='Request needs manual verification review'
@@ -359,6 +376,12 @@ try {
     Verify-Status 'Original claim remains accessible' $claimCheck 200
     Assert-Check 'Moderation did not approve or deliver claim' ($claimCheck.Data.status -eq 'Pending')
 
+    Verify-Status 'Root grants Staff for claim title check' (Send-Http 'PUT' ('/api/v1/admin/users/'+$memberId+'/role') @{role='Staff'} $root) 200
+    $staffClaims=Send-Http 'GET' '/api/v1/admin/claims?status=Pending' $null $member
+    Verify-Status 'Staff may read admin claim titles' $staffClaims 200
+    Assert-Check 'Staff sees same claim titles' (@($staffClaims.Data | Where-Object {
+        $_.id -eq $claimId -and $_.lostReportTitle -ceq 'Test lost headphones' -and $_.foundReportTitle -ceq 'Test found headphones'
+    }).Count -eq 1)
     Verify-Status 'Root grants Administrator' (Send-Http 'PUT' ('/api/v1/admin/users/'+$memberId+'/role') @{role='Administrator'} $root) 200
     $audit=Send-Http 'GET' '/api/v1/admin/audit' $null $member
     Verify-Status 'Administrator reads audits' $audit 200
@@ -374,6 +397,7 @@ try {
 
     Verify-Status 'Root revokes role' (Send-Http 'PUT' ('/api/v1/admin/users/'+$memberId+'/role') @{role='User'} $root) 200
     Verify-Status 'Existing JWT loses access immediately' (Send-Http 'GET' '/api/v1/admin/summary' $null $member) 403
+    Verify-Status 'Revoked account cannot read claim titles' (Send-Http 'GET' '/api/v1/admin/claims' $null $member) 403
     Verify-Status 'Revoked account also loses admin capability profile' (Send-Http 'GET' '/api/v1/admin/me' $null $member) 403
     Verify-Status 'Root still reads audits' (Send-Http 'GET' '/api/v1/admin/audit' $null $root) 200
 

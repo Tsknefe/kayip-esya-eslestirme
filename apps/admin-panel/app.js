@@ -554,18 +554,23 @@
     clear($("view-content")).append(makeTable("İlan kayıtları", "Filtrelenmiş ve yetkili görünüm", columns, rows,
       { controls, paged: true }));
   }
+  // Do not invent a title when connected to an older API or incomplete data.
+  function claimReportTitle(value) {
+    return typeof value === "string" && value.trim() ? value.trim() : "İlan başlığı mevcut değil";
+  }
   async function showClaims() {
     const rows = await http("GET", "/api/v1/admin/claims" + query({ status: state.filters.status || "" }));
     const columns = [
       { label: "TALEP", important: true, render: (r) => shortId(r.id) },
-      { label: "KAYIP İLAN KİMLİĞİ", render: (r) => shortId(r.lostReportId) },
-      { label: "BULUNAN İLAN KİMLİĞİ", render: (r) => shortId(r.foundReportId) },
+      { label: "KAYIP EŞYA", render: (r) => claimReportTitle(r.lostReportTitle) },
+      { label: "BULUNAN EŞYA", render: (r) => claimReportTitle(r.foundReportTitle) },
       { label: "DURUM", render: (r) => badge(r.status, "claim") },
       { label: "OLUŞTURULDU", render: (r) => date(r.createdAtUtc) },
       { label: "TESLİM", render: (r) => r.deliveredAtUtc ? date(r.deliveredAtUtc) : "Henüz teslim edilmedi" },
       { label: "AYRINTI", render: (r) => actionButton("Talep detayı", () =>
         showReadOnly("Talep detayı", "Sahiplik doğrulaması ve teslim işlemi yetkili taraflarca yapılır.", [
-          ["Talep",r.id],["Kayıp ilan kimliği",r.lostReportId],["Bulunan ilan kimliği",r.foundReportId],
+          ["Kayıp eşya",claimReportTitle(r.lostReportTitle)],["Bulunan eşya",claimReportTitle(r.foundReportTitle)],
+          ["Talep kimliği",r.id],["Kayıp ilan kimliği",r.lostReportId],["Bulunan ilan kimliği",r.foundReportId],
           ["Başvuran kimliği",r.requesterId],["Durum",adminLabel(r.status, "claim")],["Oluşturuldu",date(r.createdAtUtc)],
           ["İncelendi",r.reviewedAtUtc ? date(r.reviewedAtUtc) : "Henüz incelenmedi"],["Teslim",r.deliveredAtUtc ? date(r.deliveredAtUtc) : "Henüz teslim edilmedi"]
         ])) }
