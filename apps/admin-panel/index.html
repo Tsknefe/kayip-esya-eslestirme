@@ -28,12 +28,16 @@
     </div>
     <section class="login-card" aria-labelledby="login-title">
       <div class="identity-symbol" aria-hidden="true">KE</div>
-      <div class="eyebrow">CAMPUS JOURNEY</div>
+      <div class="eyebrow">KAMPÜS KAYIP EŞYA SİSTEMİ</div>
       <h1 id="login-title">Yönetim paneli</h1>
       <p class="muted">Kampüsteki ilanları, sahiplik taleplerini ve inceleme kuyruğunu yönetin.</p>
       <form id="login-form" autocomplete="on">
-        <label for="api-url">Backend API adresi</label>
-        <input id="api-url" name="apiUrl" type="url" value="http://127.0.0.1:5080" spellcheck="false" required>
+        <details class="admin-api-settings">
+          <summary>Gelişmiş bağlantı ayarları</summary>
+          <label for="api-url">API sunucu adresi</label>
+          <input id="api-url" name="apiUrl" type="url" value="http://127.0.0.1:5080" spellcheck="false" required>
+          <p>Bu adres yalnızca yerel geliştirme ortamında gerektiğinde değiştirilmelidir.</p>
+        </details>
         <label for="email">E-posta</label>
         <input id="email" name="email" type="email" autocomplete="username" required>
         <label for="password">Şifre</label>
