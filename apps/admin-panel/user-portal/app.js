@@ -1008,6 +1008,13 @@
   function localDate(d){const off=d.getTimezoneOffset();return new Date(d.getTime()-off*60000).toISOString().slice(0,16);}
   async function search(el) {
     const panel = create("section", {class:"cj-core cj-search", "aria-label":"Görünür ilanları ara"});
+    const intro = create("div", {class:"cj-search-intro"});
+    attach(intro,
+      node("p","cj-search-eyebrow","KAMPÜSTE EŞYA BUL"),
+      node("p","cj-search-lead",
+        "Eşya adı veya kampüste geçtiği yer üzerinden kayıp ve bulunan ilanları keşfet."),
+      node("p","cj-search-privacy",
+        "Yalnızca görünür ilanlar listelenir. İlan fotoğrafları, paylaşım izni varsa açılır."));
     const form = create("form", {class:"cj-search-form",role:"search", "aria-label":"İlan arama"});
     form.innerHTML = `<label>Başlık veya konum<input type="search" name="q" required minlength="2" maxlength="120" placeholder="Örn. kulaklık veya kütüphane"></label><button class="btn primary" type="submit">Ara</button>`;
     const status = create("p", {class:"cj-inline-status",role:"status"},
@@ -1037,7 +1044,10 @@
         for (const {type, title, items} of core.partitionReports(data)) {
           if (!items.length) continue;
           const group = create("section", {class:"cj-search-group","data-kind":type});
-          group.append(node("h2", "", title));
+          const header = create("div", {class:"cj-search-group-heading"});
+          attach(header, node("h2", "", title),
+            node("span", "cj-search-group-count", items.length + " ilan"));
+          group.append(header);
           for (const item of items) {
             const row = create("details", {class:"cj-search-item"});
             const summary = create("summary");
@@ -1069,7 +1079,7 @@
         if (!signal.aborted) results.removeAttribute("aria-busy");
       }
     });
-    attach(panel, form, status, results);
+    attach(panel, intro, form, status, results);
     el.append(panel);
   }
   function claimInfoRow(title, value) {
