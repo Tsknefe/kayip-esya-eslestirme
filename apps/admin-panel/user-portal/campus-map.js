@@ -6,6 +6,23 @@
 })(typeof window !== "undefined" ? window : null, function () {
   const root = typeof window !== "undefined" ? window : null;
   let map = null;
+  let resizeObserver = null;
+  let resizeTimer = null;
+  const CAMPUS_CENTER = [38.0287, 32.5093]; // Approximate campus center, never the user's position.
+  function synchronizeSize(host, instance) {
+    const refresh = () => {
+      if (map !== instance || !host.isConnected || host.hidden) return;
+      instance.invalidateSize({pan:false});
+    };
+    if (root && typeof root.ResizeObserver === "function") {
+      resizeObserver = new root.ResizeObserver(refresh);
+      resizeObserver.observe(host);
+    }
+    resizeTimer = setTimeout(refresh, 90);
+    if (root && typeof root.requestAnimationFrame === "function") {
+      root.requestAnimationFrame(() => root.requestAnimationFrame(refresh));
+    }
+  }
   const validCoordinate = (lat, lng) =>
     typeof lat === "number" && typeof lng === "number" &&
     Number.isFinite(lat) && Number.isFinite(lng) &&
@@ -59,7 +76,11 @@
     return popup;
   }
 
-  function dispose() { if (map) { map.remove(); map = null; } }
+  function dispose() {
+    if (resizeObserver) { resizeObserver.disconnect(); resizeObserver = null; }
+    if (resizeTimer !== null) { clearTimeout(resizeTimer); resizeTimer = null; }
+    if (map) { map.remove(); map = null; }
+  }
 
   function render(host, locations, reports = [], onTilesUnavailable) {
     dispose();
@@ -68,7 +89,7 @@
     }
     const items = publicLocations(locations);
     const pins = publicReportPins(reports);
-    if (!items.length && !pins.length) throw new Error("Haritada gösterilecek konum yok.");
+    // Zero markers: display actual campus map without inventing any points.
     const L = root.L;
     map = L.map(host, {scrollWheelZoom:false});
     const tiles = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
@@ -109,8 +130,9 @@
         pin.locationText+" · Yaklaşık konum, sahiplik kanıtı değildir."
       )).addTo(map);
     }
-    map.fitBounds(bounds, {padding:[35,35],maxZoom:16});
-    setTimeout(() => { if (map) map.invalidateSize(); }, 0);
+    if (bounds.length) map.fitBounds(bounds, {padding:[35,35],maxZoom:16});
+    else map.setView(CAMPUS_CENTER, 15);
+    synchronizeSize(host, map);
   }
 
   function pick(host, onChoose, initial = null) {
@@ -137,7 +159,7 @@
       else marker = L.circleMarker(point, {radius:10, color:"#324f83",fillColor:"#5395dc",fillOpacity:0.7}).addTo(map);
       onChoose(selection);
     });
-    setTimeout(() => { if (map) map.invalidateSize(); }, 0);
+    synchronizeSize(host, map);
   }
 
   return Object.freeze({publicLocations, publicReportPins, normalizeSelection, render, pick, dispose});

@@ -292,7 +292,7 @@
   async function campusMap(el) {
     if (!window.KayipCampusMap) throw new Error("Harita modülü bulunamadı.");
     const panel = create("section", {class:"cj-core cj-map"});
-    const intro = node("p", "muted", "Yaklaşık ilan konumları ve onaylı teslim noktaları.");
+    const intro = node("p", "muted", "Gerçek OpenStreetMap haritasında onaylı teslim noktaları ve yalnızca yaklaşık koordinatı işaretlenmiş ilanlar gösterilir.");
     const status = create("p", {role:"status",class:"cj-inline-status"}, "Konumlar yükleniyor…");
     attach(panel, intro, status);
     el.append(panel);
@@ -303,9 +303,14 @@
     const locations = points.status === "fulfilled" ? window.KayipCampusMap.publicLocations(points.value) : [];
     const pins = reports.status === "fulfilled" ? window.KayipCampusMap.publicReportPins(reports.value) : [];
     const incomplete = points.status === "rejected" || reports.status === "rejected";
-    status.textContent = incomplete ? "Bazı konumlar alınamadı. Alınabilen kayıtlar aşağıda." : "";
+    const count = node("p", "cj-map-summary",
+      `${locations.length} onaylı teslim noktası · ${pins.filter(x => x.reportType === "Lost").length} kayıp · ${pins.filter(x => x.reportType === "Found").length} bulunan işareti`);
+    status.textContent = incomplete ?
+      "Bazı harita verileri alınamadı; yalnızca doğrulanabilen kayıtlar görüntüleniyor." :
+      locations.length + pins.length === 0 ?
+      "Henüz yaklaşık koordinatı olan ilan veya onaylı teslim noktası yok. İstersen kampüsü işaretsiz olarak haritada inceleyebilirsin." : "";
     const list = create("div", {id:"campus-location-list",class:"cj-map-list"});
-    const map = create("div", {id:"campus-location-map",class:"campus-map",role:"region",
+    const map = create("div", {id:"campus-location-map",class:"campus-map cj-campus-map",role:"region",
       "aria-label":"Kayıp, bulunan ve teslim noktaları haritası"});
     map.hidden = true;
     const groups = [
@@ -337,7 +342,9 @@
     const mapButton = button("Haritayı aç (OpenStreetMap)", () => {
       if (!map.hidden) return;
       if (!confirm("Harita altlığı OpenStreetMap'e bağlanır. IP adresin ve baktığın harita bölgesi bu hizmetçe görülebilir. Devam edilsin mi?")) return;
-      status.textContent = "";
+      status.textContent = locations.length + pins.length ?
+        "Gerçek kampüs haritası açılıyor; işaretler yaklaşık konumları gösterir." :
+        "Gerçek kampüs haritası açılıyor; henüz işaretlenmiş konum yok.";
       map.hidden = false;
       list.hidden = true;
       listButton.setAttribute("aria-pressed", "false");
@@ -354,10 +361,10 @@
     mapButton.setAttribute("aria-controls", map.id);
     listButton.setAttribute("aria-pressed", "true");
     mapButton.setAttribute("aria-pressed", "false");
-    mapButton.disabled = !locations.length && !pins.length;
+    // The real base map can display the campus even without any approved pins.
     attach(controls, listButton, mapButton);
-    attach(panel, controls, list, map, node("p", "campus-map-caption",
-      "Altlık © OpenStreetMap katkıda bulunanlar. İlan işaretleri yaklaşık konumu gösterir."));
+    attach(panel, count, controls, list, map, node("p", "campus-map-caption",
+      "Altlık © OpenStreetMap katkıda bulunanlar. İşaretler yaklaşık konumu gösterir; ana sayfadaki rota illüstratif olup gerçek bir yol tarifi değildir."));
   }
 
   async function editMapLocation(report) {
