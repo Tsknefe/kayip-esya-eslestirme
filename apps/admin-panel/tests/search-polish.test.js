@@ -67,7 +67,14 @@ test("mobile filters are an accessible native disclosure and retain selected val
   assert.doesNotMatch(search,/filterPanel\.[\w]+\s*=\s*[^;]*disabled/);
 });
 test("result details do not repeat the event date and photo close stays readable",()=>{
-  assert.equal((search.match(/Olay tarihi/g)||[]).length,1);
+  // Date filter labels are independent of the result card's event date.
+  const cardStart=search.indexOf('const row = create("details", {class:"cj-search-item"});');
+  const cardEnd=search.indexOf("group.append(attach(row, summary, detail));",cardStart);
+  assert.ok(cardStart>=0 && cardEnd>cardStart, "Result card block must exist");
+  const card=search.slice(cardStart,cardEnd);
+  assert.equal((card.match(/Olay tarihi/g)||[]).length,1);
+  assert.equal((card.match(/item\.occurredAt/g)||[]).length,1);
+  assert.match(card,/node\("span", "cj-search-date", "Olay tarihi · " \+ dt\(item\.occurredAt\)\)/);
   assert.match(search,/class:"cj-search-facts"/);
   assert.match(css,/#share-viewer \.section-heading button\s*\{[^}]*min-width: 76px;[^}]*white-space: nowrap;/s);
   assert.match(css,/\.cj-search-item\[open\]\s*\{\s*grid-column: 1 \/ -1;/);
