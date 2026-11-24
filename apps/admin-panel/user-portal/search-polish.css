@@ -338,3 +338,63 @@ html[data-campus-journey] .cj-search .cj-search-item > summary > strong {
   }
   html[data-campus-journey] .cj-search .cj-search-reset { width: 100%; }
 }
+
+/* Phase 5.20.1 — search result rhythm and native form color consistency. */
+html[data-campus-journey] .cj-search .cj-search-form { max-width: none; }
+html[data-campus-journey] .cj-search .cj-search-form input[type="search"] {
+  font-weight: 400;
+}
+html[data-campus-journey] .cj-search .cj-search-filters legend {
+  font-family: inherit;
+}
+html[data-campus-journey] .cj-search .cj-search-form input:-webkit-autofill {
+  -webkit-box-shadow: 0 0 0 1000px #fffefa inset;
+  -webkit-text-fill-color: #1d392a;
+  caret-color: #1d392a;
+}
+html[data-campus-journey] .cj-search .cj-search-group {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: .75rem;
+}
+html[data-campus-journey] .cj-search .cj-search-group-heading {
+  grid-column: 1 / -1;
+  padding-bottom: .45rem;
+}
+html[data-campus-journey] .cj-search .cj-search-item {
+  margin: 0;
+}
+html[data-campus-journey] .cj-search .cj-search-item > summary {
+  min-height: 105px;
+}
+html[data-campus-journey] .cj-search .cj-search-item > summary::after {
+  grid-row: 1 / 4;
+}
+html[data-campus-journey] .cj-search .cj-search-item > summary > .cj-search-date {
+  font-size: .79rem;
+  color: #506a5a;
+}
+html[data-campus-journey] .cj-search .cj-search-empty {
+  grid-column: 1 / -1;
+  border: 1px dashed #b8cdbd;
+  border-radius: 13px;
+  background: #f8faf4;
+  padding: clamp(1.2rem, 3vw, 2rem);
+}
+html[data-campus-journey] .cj-search .cj-search-empty h2 {
+  margin: 0 0 .5rem;
+  font-family: inherit;
+  font-size: 1.15rem;
+  color: #1d392a;
+}
+html[data-campus-journey] .cj-search .cj-search-empty p {
+  margin: 0;
+  color: #506a5a;
+  line-height: 1.6;
+}
+@media (min-width: 901px) {
+  html[data-campus-journey] .cj-search .cj-search-group:only-child {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

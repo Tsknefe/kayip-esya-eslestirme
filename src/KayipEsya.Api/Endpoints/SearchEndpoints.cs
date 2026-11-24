@@ -16,6 +16,11 @@ public static class SearchEndpoints
         return app;
     }
 
+    // Keep the database-side Replace/Lower chain equivalent on SQLite and PostgreSQL.
+    // Normalize only search comparisons; never rewrite stored display values.
+    private static string NormalizeFilter(string value) =>
+        value.Replace("İ", "i").Replace("ı", "i").Replace("Ç", "c").Replace("ç", "c").Replace("Ğ", "g").Replace("ğ", "g").Replace("Ö", "o").Replace("ö", "o").Replace("Ş", "s").Replace("ş", "s").Replace("Ü", "u").Replace("ü", "u").ToLowerInvariant();
+
     private static async Task<IResult> SearchAsync(
         string? q, ClaimsPrincipal principal, AppDbContext db,
         ElasticsearchReportIndex search, CancellationToken ct, int limit = 20,
@@ -58,29 +63,29 @@ public static class SearchEndpoints
                 query = query.Where(r => r.ReportType == type);
             if (q.Length > 0)
             {
-                var term = q.ToLowerInvariant();
-                query = query.Where(r => r.Title.ToLower().Contains(term) ||
-                    r.LocationText.ToLower().Contains(term));
+                var term = NormalizeFilter(q);
+                query = query.Where(r => r.Title.Replace("İ", "i").Replace("ı", "i").Replace("Ç", "c").Replace("ç", "c").Replace("Ğ", "g").Replace("ğ", "g").Replace("Ö", "o").Replace("ö", "o").Replace("Ş", "s").Replace("ş", "s").Replace("Ü", "u").Replace("ü", "u").Replace("I", "i").ToLower().Contains(term) ||
+                    r.LocationText.Replace("İ", "i").Replace("ı", "i").Replace("Ç", "c").Replace("ç", "c").Replace("Ğ", "g").Replace("ğ", "g").Replace("Ö", "o").Replace("ö", "o").Replace("Ş", "s").Replace("ş", "s").Replace("Ü", "u").Replace("ü", "u").Replace("I", "i").ToLower().Contains(term));
             }
             if (!string.IsNullOrEmpty(category))
             {
-                var term = category.ToLowerInvariant();
-                query = query.Where(r => r.Category.ToLower().Contains(term));
+                var term = NormalizeFilter(category);
+                query = query.Where(r => r.Category.Replace("İ", "i").Replace("ı", "i").Replace("Ç", "c").Replace("ç", "c").Replace("Ğ", "g").Replace("ğ", "g").Replace("Ö", "o").Replace("ö", "o").Replace("Ş", "s").Replace("ş", "s").Replace("Ü", "u").Replace("ü", "u").Replace("I", "i").ToLower().Contains(term));
             }
             if (!string.IsNullOrEmpty(brand))
             {
-                var term = brand.ToLowerInvariant();
-                query = query.Where(r => r.Brand != null && r.Brand.ToLower().Contains(term));
+                var term = NormalizeFilter(brand);
+                query = query.Where(r => r.Brand != null && r.Brand.Replace("İ", "i").Replace("ı", "i").Replace("Ç", "c").Replace("ç", "c").Replace("Ğ", "g").Replace("ğ", "g").Replace("Ö", "o").Replace("ö", "o").Replace("Ş", "s").Replace("ş", "s").Replace("Ü", "u").Replace("ü", "u").Replace("I", "i").ToLower().Contains(term));
             }
             if (!string.IsNullOrEmpty(color))
             {
-                var term = color.ToLowerInvariant();
-                query = query.Where(r => r.Color != null && r.Color.ToLower().Contains(term));
+                var term = NormalizeFilter(color);
+                query = query.Where(r => r.Color != null && r.Color.Replace("İ", "i").Replace("ı", "i").Replace("Ç", "c").Replace("ç", "c").Replace("Ğ", "g").Replace("ğ", "g").Replace("Ö", "o").Replace("ö", "o").Replace("Ş", "s").Replace("ş", "s").Replace("Ü", "u").Replace("ü", "u").Replace("I", "i").ToLower().Contains(term));
             }
             if (!string.IsNullOrEmpty(location))
             {
-                var term = location.ToLowerInvariant();
-                query = query.Where(r => r.LocationText.ToLower().Contains(term));
+                var term = NormalizeFilter(location);
+                query = query.Where(r => r.LocationText.Replace("İ", "i").Replace("ı", "i").Replace("Ç", "c").Replace("ç", "c").Replace("Ğ", "g").Replace("ğ", "g").Replace("Ö", "o").Replace("ö", "o").Replace("Ş", "s").Replace("ş", "s").Replace("Ü", "u").Replace("ü", "u").Replace("I", "i").ToLower().Contains(term));
             }
             var filtered = await query.OrderByDescending(r => r.CreatedAtUtc)
                 .ThenBy(r => r.Id).Take(limit).ToListAsync(ct);

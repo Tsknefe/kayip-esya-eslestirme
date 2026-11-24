@@ -338,6 +338,10 @@ try {
     Verify-Status 'Filter-only search accepts combined filters' $filtered 200
     Assert-Check 'Combined filters return restored matching report' (
         @($filtered.Data | Where-Object { $_.id -eq $rootReportId }).Count -eq 1)
+    $turkishCategory=Send-Http 'GET' '/api/v1/search/reports?reportType=Lost&category=Kulakl%C4%B1k&color=S%C4%B0YAH' $null $member
+    Verify-Status 'Turkish spelling and uppercase dotted I filters accepted' $turkishCategory 200
+    Assert-Check 'Turkish spelling matches ASCII category and color' (
+        @($turkishCategory.Data | Where-Object { $_.id -eq $rootReportId }).Count -eq 1)
     $wrongBrand=Send-Http 'GET' '/api/v1/search/reports?q=Test%20lost&brand=JBL' $null $member
     Verify-Status 'Text and brand filter combined' $wrongBrand 200
     Assert-Check 'Wrong brand excludes matching title' (

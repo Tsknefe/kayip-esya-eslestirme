@@ -1015,7 +1015,7 @@
         "Eşya adı, kampüs konumu veya ayrıntılı filtrelerle aradığın ilanı bul."),
       node("p","cj-search-privacy",
         "Yalnızca görünür ilanlar listelenir. İlan fotoğrafları, paylaşım izni varsa açılır."));
-    const form = create("form", {class:"cj-search-form",role:"search", "aria-label":"İlan arama"});
+    const form = create("form", {class:"cj-search-form",role:"search", "aria-label":"İlan arama",autocomplete:"off"});
     form.innerHTML = `<label class="cj-search-query" for="cj-search-q">Eşya adı veya konum<input id="cj-search-q" type="search" name="q" minlength="2" maxlength="120" placeholder="Örn. kulaklık veya kütüphane"></label>
       <button class="btn primary" type="submit">İlanları ara</button>
       <fieldset class="cj-search-filters">
@@ -1064,7 +1064,13 @@
         if (signal.aborted || !results.isConnected) return;
         status.textContent = data.length === 30 ? "İlk 30 ilan gösteriliyor. Daha dar bir arama yapabilirsin." :
           data.length ? `${data.length} ilan listelendi.` :
-          "Görünür ilan bulunamadı. Filtreleri azaltmayı veya farklı bir eşya adı aramayı dene.";
+          "0 ilan listelendi.";
+        if (!data.length) {
+          const empty = create("section", {class:"cj-search-empty","aria-label":"Arama sonucu yok"});
+          attach(empty, node("h2", "", "Aramana uygun ilan bulunamadı"),
+            node("p", "", "Filtrelerden birini kaldırarak veya farklı bir eşya adı yazarak yeniden deneyebilirsin."));
+          results.append(empty);
+        }
         for (const {type, title, items} of core.partitionReports(data)) {
           if (!items.length) continue;
           const group = create("section", {class:"cj-search-group","data-kind":type});
@@ -1076,7 +1082,8 @@
             const row = create("details", {class:"cj-search-item"});
             const summary = create("summary");
             attach(summary, node("strong", "", item.title),
-              node("span", "", [item.category, item.locationText].filter(Boolean).join(" · ")));
+              node("span", "", [item.category, item.locationText].filter(Boolean).join(" · ")),
+              node("span", "cj-search-date", "Olay tarihi · " + dt(item.occurredAt)));
             const detail = create("div", {class:"cj-search-detail"});
             const photoHost = create("div");
             const preview = button("Paylaşılan fotoğrafı gör", () => window.KayipPhotoShare.viewShared({

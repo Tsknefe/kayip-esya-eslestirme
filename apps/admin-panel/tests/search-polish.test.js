@@ -48,3 +48,12 @@ test("advanced search sends only nonempty allowlisted filters and guards stale r
   assert.match(search,/İlk 30 ilan gösteriliyor/);
   assert.match(css,/\.cj-search \.cj-search-filters/);
 });
+
+test("search results show event dates and an explicit empty state",()=>{
+  assert.match(search,/cj-search-date/);
+  assert.match(search,/cj-search-empty/);
+  assert.match(search,/autocomplete:"off"/);
+  assert.match(css,/-webkit-autofill/);
+  assert.match(css,/\.cj-search-group:only-child/);
+  assert.match(css,/\.cj-search-empty/);
+});
