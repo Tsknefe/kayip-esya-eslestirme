@@ -89,6 +89,15 @@ test("legacy bypass delivery is removed; approved participants see distinct acti
   assert.match(app,/openHandover\(c, false\)/);
   assert.match(app,/KayipHandover\.openRedeem/);
   assert.match(app,/KayipHandover\.openIssue/);
-  assert.match(app,/function logout\(\)\{clear\(\$\("content"\)\)/);
+  // Check logout invariants independently of the exact statement ordering.
+  // Preview tab-session cleanup was added in Phase 5.7; the old regex
+  // expected a hard-coded function prefix and failed despite correct behavior.
+  const logoutStart = app.indexOf("function logout()");
+  assert.ok(logoutStart >= 0, "The portal must define logout()");
+  const logout = app.slice(logoutStart, logoutStart + 950);
+  assert.match(logout, /previewSession\?\.clear\("portal"\)/);
+  assert.match(logout, /clear\(\$\("content"\)\)/);
+  assert.match(logout, /state\.token\s*=\s*""/);
+  assert.match(logout, /state\.user\s*=\s*null/);
   assert.doesNotMatch(app,/prompt\("Fiziksel teslimi onaylıyorsan TESLIM/);
 });

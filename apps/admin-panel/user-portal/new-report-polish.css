@@ -1,10 +1,10 @@
 /* Campus Journey Phase 5.11 — New report form; CSS-only enhancement to
    existing working, validated three-step form. No submit behavior changes. */
 html[data-campus-journey] .cj-create {
-  --create-forest: #194d3d;
-  --create-muted: #557062;
-  --create-border: #d7e1d7;
-  --create-surface: #fffdf8;
+  --create-forest: var(--cj-green, #174b3e);
+  --create-muted: var(--cj-muted, #4a5d54);
+  --create-border: var(--cj-card-border, #d7dfd5);
+  --create-surface: var(--cj-card-bg, #fffdf8);
   max-width: 1100px;
   width: 100%;
   min-width: 0;
@@ -150,6 +150,7 @@ html[data-campus-journey] .cj-create :is(input,select,textarea) {
   border: 1px solid #bfcfc0;
   border-radius: 9px;
   font-size: .96rem;
+  font-weight: 400;
   line-height: 1.45;
 }
 html[data-campus-journey] .cj-create textarea {
@@ -157,9 +158,9 @@ html[data-campus-journey] .cj-create textarea {
   resize: vertical;
 }
 html[data-campus-journey] .cj-create :is(input,select,textarea):focus-visible {
-  outline: 3px solid #9cbba7;
+  outline: 3px solid var(--cj-focus, #277154);
   outline-offset: 2px;
-  border-color: #37775b;
+  border-color: var(--cj-focus, #277154);
 }
 html[data-campus-journey] .cj-create :is(input,textarea)::placeholder {
   color: #7a8a80;

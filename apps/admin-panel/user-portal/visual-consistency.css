@@ -3,9 +3,9 @@ html[data-campus-journey] {
   --cj-heading-xl: clamp(2.65rem, 5vw, 4.5rem);
   --cj-heading-lg: clamp(2.05rem, 3.05vw, 3.08rem);
   --cj-heading-md: clamp(1.4rem, 2.1vw, 1.85rem);
-  --cj-surface: #fffdf7;
-  --cj-border: #d7dfd5;
-  font-family: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  --cj-surface: var(--cj-card-bg);
+  --cj-border: var(--cj-card-border);
+  font-family: var(--cj-ui-font);
 }
 html[data-campus-journey] .journey-intro h1 {
   font-size: var(--cj-heading-xl);

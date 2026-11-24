@@ -10,13 +10,21 @@ html[data-campus-journey] {
   --cj-accent: #ad3624;
   --cj-route: #e44c36;
   --cj-display: Georgia, "Times New Roman", serif;
+  /* Shared interface tokens for all portal components.
+     Preserve the existing palette and measured layout while letting
+     individual components inherit one canonical source. */
+  --cj-ui-font: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  --cj-card-bg: #fffdf8;
+  --cj-card-border: #d7dfd5;
+  --cj-focus: #277154;
+  --cj-link: #205b46;
   --cj-gutter: clamp(18px, 5vw, 88px);
   background: var(--cj-paper);
   color: var(--cj-ink);
 }
 html[data-campus-journey] [hidden] { display: none !important; }
 html[data-campus-journey] :focus-visible {
-  outline: 3px solid var(--cj-accent);
+  outline: 3px solid var(--cj-focus);
   outline-offset: 3px;
 }
 html[data-campus-journey] .journey-skip {
@@ -31,6 +39,15 @@ html[data-campus-journey] .journey-skip {
   color: white;
 }
 html[data-campus-journey] .journey-skip:focus { clip-path: none; }
+html[data-campus-journey] :is(.hint, .cj-privacy, footer) a:not(.btn) {
+  color: var(--cj-link);
+  text-decoration-thickness: 1px;
+  text-underline-offset: .15em;
+}
+html[data-campus-journey] footer {
+  color: var(--cj-muted);
+  border-top-color: var(--cj-rule);
+}
 html[data-campus-journey] .topbar {
   padding-inline: var(--cj-gutter);
   background: var(--cj-paper);

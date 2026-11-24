@@ -1,12 +1,12 @@
 /* Phase 5.5: Visual rhythm & typography polish, intentionally CSS-only.
    Loaded after the existing Campus Journey styles. All behavior remains unchanged. */
 html[data-campus-journey] {
-  --cj-polish-foreground: #20332a;
-  --cj-polish-muted: #53685b;
-  --cj-polish-panel: #fffdf7;
-  --cj-polish-line: #d6ddd0;
-  --cj-polish-focus: #9d3a28;
-  font-family: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  --cj-polish-foreground: var(--cj-ink);
+  --cj-polish-muted: var(--cj-muted);
+  --cj-polish-panel: var(--cj-card-bg);
+  --cj-polish-line: var(--cj-card-border);
+  --cj-polish-focus: var(--cj-focus);
+  font-family: var(--cj-ui-font);
   font-size: 16px;
   line-height: 1.55;
   text-rendering: optimizeLegibility;

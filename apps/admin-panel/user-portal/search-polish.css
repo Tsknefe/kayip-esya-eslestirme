@@ -1,9 +1,9 @@
 /* Campus Journey Phase 5.12 — İlan ara layout, cards, typography.
    Search API requests, disclosure interactions and private media rules unchanged. */
 html[data-campus-journey] .cj-search {
-  --search-rule: #d5e0d6;
-  --search-paper: #fffdf8;
-  --search-green: #1c513e;
+  --search-rule: var(--cj-card-border, #d7dfd5);
+  --search-paper: var(--cj-card-bg, #fffdf8);
+  --search-green: var(--cj-green, #174b3e);
   max-width: 1350px;
   margin: .2rem 0 2.5rem;
   min-width: 0;
@@ -68,6 +68,11 @@ html[data-campus-journey] .cj-search .cj-search-form input[type="search"] {
   color: #1d392a;
   font-size: 1rem;
   line-height: 1.4;
+}
+html[data-campus-journey] .cj-search .cj-search-form input[type="search"]:focus-visible {
+  outline: 3px solid var(--cj-focus, #277154);
+  outline-offset: 2px;
+  border-color: var(--cj-focus, #277154);
 }
 html[data-campus-journey] .cj-search .cj-search-form input[type="search"]::placeholder {
   color: #7b8c7e;
