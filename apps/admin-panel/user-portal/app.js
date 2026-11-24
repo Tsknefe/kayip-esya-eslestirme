@@ -33,8 +33,16 @@
   const dt = v => { const n = new Date(v); return Number.isNaN(n.getTime()) ? "—" : n.toLocaleString("tr-TR", {dateStyle:"medium",timeStyle:"short"}); };
   const pct = n => typeof n === "number" && Number.isFinite(n) ? "%"+(n*100).toFixed(1) : "—";
   const scrollMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth";
-  const message = (s, error=false) => { const n=$("notice");n.textContent=s;n.className="show"+(error?" error":"");n.scrollIntoView({block:"nearest",behavior:scrollMotion()}); };
-  const hideMessage=()=>{$("notice").className="";$("notice").textContent=""};
+  const clearNotice = () => { $("notice").className=""; $("notice").textContent=""; };
+  const noticeTimer = core.createNoticeTimer(clearNotice);
+  const message = (s, error=false, autoDismiss=false) => {
+    const n=$("notice");
+    n.textContent=s;
+    n.className="show"+(error?" error":"");
+    n.scrollIntoView({block:"nearest",behavior:scrollMotion()});
+    noticeTimer.show(!error && autoDismiss);
+  };
+  const hideMessage=()=>{noticeTimer.clear();clearNotice();};
   const statusNames = {Active:"Aktif",Resolved:"Çözüldü",Cancelled:"İptal",Pending:"Beklemede",Approved:"Onaylandı",Rejected:"Reddedildi",Delivered:"Teslim edildi"};
   function button(label, fn, kind="secondary") {
     const b = create("button", {class:"btn " + kind, type:"button"}, label);
@@ -203,7 +211,7 @@
       if (error.name !== "AbortError") scopedMessage(error.message, true);
     }
     if (scope.aborted) return;
-    if (notice) { message(notice); journey?.settle($("notice")); }
+    if (notice) { message(notice, false, true); journey?.settle($("notice")); }
     if (state.token) refreshNotificationBadge().catch(()=>{});
   }
   // Decorative SVG icons are assembled with DOM APIs; no HTML injection.
@@ -534,7 +542,7 @@
         const response=await request(`/api/v1/reports/${encodeURIComponent(report.id)}/photo/?autoRecognize=${wantsAi ? "true" : "false"}`,{method:"POST",form:data});
         const info=response?.aiSuggestion;
         const suggestion=info ? ` AI önerisi (otomatik kaydedilmedi): ${val(info.category)}, ${val(info.color)}, ${val(info.brand)}. Bu değerleri kontrol et; mevcut ilan otomatik güncellenmez.` : "";
-        message("Fotoğraf yüklendi."+suggestion+(wantsAi && !info ? " Yapay zekâ yanıtı alınamadı veya model devre dışı." : ""));
+        message("Fotoğraf yüklendi."+suggestion+(wantsAi && !info ? " Yapay zekâ yanıtı alınamadı veya model devre dışı." : ""), false, !wantsAi || Boolean(info));
         if(info && response.aiConsistency) renderVisionComparison(report, {consistency:response.aiConsistency});
       }catch(e){if (!scope.aborted) message(e.message,true);}
     },{once:true});
@@ -569,7 +577,7 @@
     const result = await request(`/api/v1/reports/${encodeURIComponent(report.id)}/photo/recognize`, {method:"POST"});
     if(state.page !== "mine") return;
     renderVisionComparison(report,result);
-    message("Analiz tamamlandı. Aşağıdaki alanları kontrol et; ilan otomatik değişmedi.");
+    message("Analiz tamamlandı. Aşağıdaki alanları kontrol et; ilan otomatik değişmedi.", false, true);
   }
   async function checkExistingPhotoPrivacy(report) {
     if(!confirm("Bu fotoğraf, yalnızca bilgisayarındaki Ollama görsel modeliyle olası gizlilik riskleri için incelenecek. Bu denetim kesin güvenlik garantisi vermez. Devam edilsin mi?")) return;
@@ -600,7 +608,7 @@
       node("p","muted","Fotoğraf zaten özel depoda tutuluyor ve mevcut API fotoğrafı yalnızca ilan sahibine gösteriyor. Bu işlem fotoğrafı otomatik maskelemez veya yayımlamaz."));
     $("content").prepend(panel);
     panel.scrollIntoView({block:"nearest",behavior:scrollMotion()});
-    message(safe.potentialRiskDetected?"Fotoğrafta olası gizlilik riskleri bulundu. Aşağıdaki uyarıları incele.":"Belirgin risk saptanmadı; fotoğraf yine de manuel kontrol gerektiriyor.");
+    message(safe.potentialRiskDetected?"Fotoğrafta olası gizlilik riskleri bulundu. Aşağıdaki uyarıları incele.":"Belirgin risk saptanmadı; fotoğraf yine de manuel kontrol gerektiriyor.", false, !safe.potentialRiskDetected);
   }
   async function matches(report, route) {
     const trigger = document.activeElement;
@@ -1373,7 +1381,7 @@
             if (pendingClaimMessageIds.get(item.id) === attempt)
               pendingClaimMessageIds.delete(item.id);
             if (form.isConnected) {
-              message("Mesaj gönderildi.");
+              message("Mesaj gönderildi.", false, true);
               await claimConversation(item, isReceived);
             }
           } catch(err) {

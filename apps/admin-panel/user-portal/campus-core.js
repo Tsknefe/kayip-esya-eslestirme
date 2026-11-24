@@ -29,7 +29,29 @@
     return steps.findIndex(step => [...step.elements].some(field => !valid(field)));
   }
 
-  const api = {partitionReports, overview, firstInvalidStep};
+  // One timer per portal notice. A stale callback must never hide a newer message.
+  function createNoticeTimer(hide, schedule = setTimeout, cancel = clearTimeout) {
+    let timer = null, revision = 0;
+    function clear() {
+      revision++;
+      if (timer !== null) cancel(timer);
+      timer = null;
+    }
+    function show(autoDismiss = false) {
+      clear();
+      if (!autoDismiss) return;
+      const current = revision;
+      timer = schedule(() => {
+        if (current !== revision) return;
+        timer = null;
+        revision++;
+        hide();
+      }, 8000);
+    }
+    return {show, clear};
+  }
+
+  const api = {partitionReports, overview, firstInvalidStep, createNoticeTimer};
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (root) root.KayipCampusCore = api;
 })(typeof window === "undefined" ? null : window);

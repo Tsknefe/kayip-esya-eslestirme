@@ -52,3 +52,50 @@ test("review returns to the first invalid wizard step", () => {
   assert.equal(core.firstInvalidStep(steps, Boolean), 1);
   assert.equal(core.firstInvalidStep([{elements:[true]}, {elements:[]}], Boolean), -1);
 });
+
+function noticeHarness() {
+  let hidden = 0, next = 0;
+  const jobs = new Map(), cancelled = [];
+  const timer = core.createNoticeTimer(
+    () => hidden++,
+    (fn, ms) => { const id = ++next; jobs.set(id, {fn, ms}); return id; },
+    id => cancelled.push(id)
+  );
+  return {timer, jobs, cancelled, hidden:() => hidden};
+}
+
+test("opt-in success notice dismisses after eight seconds exactly once", () => {
+  const h = noticeHarness();
+  h.timer.show(true);
+  assert.equal(h.jobs.get(1).ms, 8000);
+  assert.equal(h.hidden(), 0);
+  h.jobs.get(1).fn();
+  h.jobs.get(1).fn();
+  assert.equal(h.hidden(), 1);
+});
+
+test("a newer notice cancels the previous dismissal and receives a fresh duration", () => {
+  const h = noticeHarness();
+  h.timer.show(true);
+  h.timer.show(true);
+  assert.deepEqual(h.cancelled, [1]);
+  h.jobs.get(1).fn();
+  assert.equal(h.hidden(), 0);
+  assert.equal(h.jobs.get(2).ms, 8000);
+  h.jobs.get(2).fn();
+  assert.equal(h.hidden(), 1);
+});
+
+test("persistent warnings and navigation cancel pending dismissal", () => {
+  const h = noticeHarness();
+  h.timer.show(true);
+  h.timer.show(false);
+  h.jobs.get(1).fn();
+  assert.equal(h.jobs.size, 1);
+  assert.equal(h.hidden(), 0);
+  h.timer.show(true);
+  h.timer.clear();
+  h.jobs.get(2).fn();
+  assert.deepEqual(h.cancelled, [1, 2]);
+  assert.equal(h.hidden(), 0);
+});
