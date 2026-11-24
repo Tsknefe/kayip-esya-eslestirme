@@ -662,3 +662,16 @@ html[data-campus-journey] .cj-search #share-viewer .muted {
   from { opacity: .7; transform: translateY(-3px); }
   to { opacity: 1; transform: translateY(0); }
 }
+
+/* Phase 5.20.5 — keep the keyboard focus ring inside the clipped card.
+   Native summary retains its keyboard and disclosure semantics. */
+html[data-campus-journey] .cj-search .cj-search-item > summary:focus-visible {
+  outline: 3px solid var(--cj-focus, #277154);
+  outline-offset: -4px;
+  border-radius: 10px;
+}
+@media (forced-colors: active) {
+  html[data-campus-journey] .cj-search .cj-search-item > summary:focus-visible {
+    outline-color: Highlight;
+  }
+}

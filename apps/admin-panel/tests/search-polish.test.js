@@ -106,3 +106,10 @@ test("search visual refinements keep native dates and safely render applied filt
   assert.match(search,/current\.setAttribute\("aria-current", "page"\)/);
   assert.match(css,/@media \(prefers-reduced-motion: no-preference\)/);
 });
+
+test("keyboard focus stays visible inside clipped search cards including forced colors",()=>{
+  assert.match(css,/\.cj-search \.cj-search-item\s*\{[^}]*overflow: hidden;/);
+  assert.match(css,/\.cj-search \.cj-search-item > summary:focus-visible\s*\{[^}]*outline: 3px solid var\(--cj-focus, #277154\);[^}]*outline-offset: -4px;/);
+  assert.match(css,/@media \(forced-colors: active\)\s*\{[^{}]*\.cj-search-item > summary:focus-visible\s*\{\s*outline-color: Highlight;/);
+  assert.match(search,/const row = create\("details", \{class:"cj-search-item"\}\)/);
+});
