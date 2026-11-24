@@ -1027,41 +1027,50 @@
         <label for="cj-search-brand">Marka<input id="cj-search-brand" name="brand" maxlength="80" placeholder="Örn. JBL"></label>
         <label for="cj-search-color">Renk<input id="cj-search-color" name="color" maxlength="80" placeholder="Örn. Siyah"></label>
         <label for="cj-search-location">Konum<input id="cj-search-location" name="location" maxlength="80" placeholder="Örn. Kütüphane"></label>
+        <label for="cj-search-date-from">Olay tarihi – başlangıç<input id="cj-search-date-from" type="date" name="dateFrom" min="1900-01-01" max="9998-12-31"></label>
+        <label for="cj-search-date-to">Olay tarihi – bitiş<input id="cj-search-date-to" type="date" name="dateTo" min="1900-01-01" max="9998-12-31"></label>
+        <p class="cj-search-date-note">Tarih aralığı Türkiye saatine (UTC+03:00) göre değerlendirilir.</p>
         <button class="btn cj-search-reset" type="reset">Filtreleri temizle</button>
       </fieldset></details>`;
     const filterPanel = form.querySelector(".cj-search-filter-panel");
     filterPanel.open = window.matchMedia("(min-width: 901px)").matches;
     const filterCount = form.querySelector(".cj-search-filter-count");
-    const filterNames = ["reportType", "category", "brand", "color", "location"];
+    const filterNames = ["reportType", "category", "brand", "color", "location", "dateFrom", "dateTo"];
     function updateFilterCount() {
       const count = filterNames.filter(name => form.elements[name].value.trim()).length;
       filterCount.textContent = count ? count + " filtre seçili" : "Filtre yok";
     }
     form.addEventListener("input", updateFilterCount);
     form.addEventListener("change", updateFilterCount);
-    const status = create("p", {class:"cj-inline-status",role:"status"},
+    const status = create("p", {class:"cj-inline-status",role:"status",tabindex:"-1"},
       "Eşya adı veya konum yazabilir ya da en az bir filtre seçebilirsin.");
     const results = create("div", {class:"cj-search-results"});
+    const pagination = create("nav", {class:"cj-search-pagination","aria-label":"Arama sonuçları sayfaları",hidden:""});
     let pending;
+    let appliedQuery = null;
     form.addEventListener("reset", () => {
       pending?.abort();
       clear(results);
+      clear(pagination);
+      pagination.hidden = true;
+      appliedQuery = null;
       results.removeAttribute("aria-busy");
       status.textContent = "Filtreler temizlendi. Yeni bir arama yapabilirsin.";
       filterCount.textContent = "Filtre yok";
     });
-    form.addEventListener("submit", async (event) => {
+    form.addEventListener("submit", (event) => {
       event.preventDefault();
       pending?.abort();
-      pending = new AbortController();
-      const signal = pending.signal;
       clear(results);
+      clear(pagination);
+      pagination.hidden = true;
+      appliedQuery = null;
       results.removeAttribute("aria-busy");
       updateFilterCount();
       const values = formValues(form);
       const q = values.q.trim();
       const filters = new URLSearchParams();
-      for (const name of ["reportType", "category", "brand", "color", "location"]) {
+      for (const name of filterNames) {
         const value = values[name].trim();
         if (value) filters.set(name, value);
       }
@@ -1071,13 +1080,35 @@
         form.elements.q.focus();
         return;
       }
+      if (values.dateFrom && values.dateTo && values.dateFrom > values.dateTo) {
+        filterPanel.open = true;
+        status.textContent = "Başlangıç tarihi bitiş tarihinden sonra olamaz.";
+        form.elements.dateTo.focus();
+        return;
+      }
+      appliedQuery = {q, suffix};
+      void loadPage(1);
+    });
+    async function loadPage(page, moveFocus = false) {
+      if (!appliedQuery || !results.isConnected) return;
+      const {q, suffix} = appliedQuery;
+      pending?.abort();
+      pending = new AbortController();
+      const signal = pending.signal;
+      clear(results);
+      clear(pagination);
+      pagination.hidden = true;
       status.textContent = "İlanlar aranıyor…";
+      if (moveFocus) status.focus();
       results.setAttribute("aria-busy", "true");
       try {
-        const data = await request("/api/v1/search/reports?q=" + encodeURIComponent(q) + "&limit=30" + suffix, {signal});
+        const response = await request("/api/v1/search/reports?q=" + encodeURIComponent(q) + "&limit=12&page=" + page + suffix, {signal});
         if (signal.aborted || !results.isConnected) return;
-        status.textContent = data.length === 30 ? "İlk 30 ilan gösteriliyor. Daha dar bir arama yapabilirsin." :
-          data.length ? `${data.length} ilan listelendi.` :
+        if (!Array.isArray(response?.items) || response.page !== page ||
+            response.pageSize !== 12 || typeof response.hasNext !== "boolean")
+          throw new Error("Invalid paginated search response");
+        const data = response.items;
+        status.textContent = data.length ? `${data.length} ilan listelendi · Sayfa ${page}.` :
           "0 ilan listelendi.";
         if (!data.length) {
           const empty = create("section", {class:"cj-search-empty","aria-label":"Arama sonucu yok"});
@@ -1119,6 +1150,14 @@
           }
           results.append(group);
         }
+        if (page > 1 || response.hasNext) {
+          const previous = button("← Önceki", () => void loadPage(page - 1, true));
+          const next = button("Sonraki →", () => void loadPage(page + 1, true));
+          previous.disabled = page === 1;
+          next.disabled = !response.hasNext;
+          attach(pagination, previous, node("span", "", "Sayfa " + page), next);
+          pagination.hidden = false;
+        }
         if (results.childElementCount) journey?.settle(results);
       } catch (error) {
         if (!signal.aborted && form.isConnected && error.name !== "AbortError") {
@@ -1127,8 +1166,8 @@
       } finally {
         if (!signal.aborted) results.removeAttribute("aria-busy");
       }
-    });
-    attach(panel, intro, form, status, results);
+    }
+    attach(panel, intro, form, status, results, pagination);
     el.append(panel);
   }
   function claimInfoRow(title, value) {

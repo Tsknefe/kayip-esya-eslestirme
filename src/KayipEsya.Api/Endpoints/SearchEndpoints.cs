@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Claims;
 using KayipEsya.Api.Contracts;
 using KayipEsya.Api.Data;
@@ -21,11 +22,24 @@ public static class SearchEndpoints
     private static string NormalizeFilter(string value) =>
         value.Replace("İ", "i").Replace("ı", "i").Replace("Ç", "c").Replace("ç", "c").Replace("Ğ", "g").Replace("ğ", "g").Replace("Ö", "o").Replace("ö", "o").Replace("Ş", "s").Replace("ş", "s").Replace("Ü", "u").Replace("ü", "u").ToLowerInvariant();
 
+    // Campus dates are civil dates at UTC+03:00, independent of server locale.
+    private static bool TryCampusDay(string? value, out DateTime? start)
+    {
+        start = null;
+        if (string.IsNullOrEmpty(value)) return true;
+        if (!DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture,
+                DateTimeStyles.None, out var date) || date.Year < 1900 || date.Year > 9998)
+            return false;
+        start = new DateTimeOffset(date.ToDateTime(TimeOnly.MinValue), TimeSpan.FromHours(3)).UtcDateTime;
+        return true;
+    }
+
     private static async Task<IResult> SearchAsync(
         string? q, ClaimsPrincipal principal, AppDbContext db,
         ElasticsearchReportIndex search, CancellationToken ct, int limit = 20,
         string? reportType = null, string? category = null, string? brand = null,
-        string? color = null, string? location = null)
+        string? color = null, string? location = null,
+        string? dateFrom = null, string? dateTo = null, int? page = null)
     {
         if (!CurrentUser.TryGetId(principal, out var currentUser))
             return Results.Unauthorized();
@@ -35,9 +49,16 @@ public static class SearchEndpoints
         brand = brand?.Trim();
         color = color?.Trim();
         location = location?.Trim();
+        if (!TryCampusDay(dateFrom, out var fromUtc) ||
+            !TryCampusDay(dateTo, out var toUtc) ||
+            (fromUtc.HasValue && toUtc.HasValue && fromUtc.Value > toUtc.Value))
+            return Results.BadRequest(new { message = "Invalid event date range (yyyy-MM-dd, UTC+03:00)." });
+        if (page is < 1 or > 1000)
+            return Results.BadRequest(new { message = "page must be between 1 and 1000." });
+
         var filters = new[] { category, brand, color, location };
         var hasFilters = !string.IsNullOrEmpty(reportType) ||
-            filters.Any(value => !string.IsNullOrEmpty(value));
+            filters.Any(value => !string.IsNullOrEmpty(value)) || fromUtc.HasValue || toUtc.HasValue;
         if (q.Length == 1 || q.Length > 120 || (!hasFilters && q.Length < 2) ||
             limit < 1 || limit > 50 || filters.Any(value => value is { Length: > 80 }))
             return Results.BadRequest(new { message = "Invalid search query, filter length or limit." });
@@ -54,13 +75,21 @@ public static class SearchEndpoints
         }
 
         // Filter before limiting results. Elasticsearch's unfiltered top-N candidates
-        // cannot guarantee complete filtered results. Keep the legacy text-only path.
-        if (hasFilters)
+        // cannot guarantee complete filtered results. Keep the legacy text-only path
+        // for callers that have not opted into pagination.
+        if (hasFilters || page.HasValue)
         {
             var query = db.Reports.AsNoTracking().Where(r =>
                 r.Status == ReportStatus.Active && !r.IsHidden && r.OwnerId != currentUser);
             if (requestedType is ReportType type)
                 query = query.Where(r => r.ReportType == type);
+            if (fromUtc is DateTime start)
+                query = query.Where(r => r.OccurredAtUtc >= start);
+            if (toUtc is DateTime end)
+            {
+                var exclusiveEnd = end.AddDays(1);
+                query = query.Where(r => r.OccurredAtUtc < exclusiveEnd);
+            }
             if (q.Length > 0)
             {
                 var term = NormalizeFilter(q);
@@ -87,8 +116,21 @@ public static class SearchEndpoints
                 var term = NormalizeFilter(location);
                 query = query.Where(r => r.LocationText.Replace("İ", "i").Replace("ı", "i").Replace("Ç", "c").Replace("ç", "c").Replace("Ğ", "g").Replace("ğ", "g").Replace("Ö", "o").Replace("ö", "o").Replace("Ş", "s").Replace("ş", "s").Replace("Ü", "u").Replace("ü", "u").Replace("I", "i").ToLower().Contains(term));
             }
-            var filtered = await query.OrderByDescending(r => r.CreatedAtUtc)
-                .ThenBy(r => r.Id).Take(limit).ToListAsync(ct);
+            var ordered = query.OrderByDescending(r => r.CreatedAtUtc).ThenBy(r => r.Id);
+            if (page is int requestedPage)
+            {
+                var rows = await ordered.Skip((requestedPage - 1) * limit)
+                    .Take(limit + 1).ToListAsync(ct);
+                var hasNext = rows.Count > limit && requestedPage < 1000;
+                return Results.Ok(new
+                {
+                    items = rows.Take(limit).Select(MatchPreview.From),
+                    page = requestedPage,
+                    pageSize = limit,
+                    hasNext
+                });
+            }
+            var filtered = await ordered.Take(limit).ToListAsync(ct);
             return Results.Ok(filtered.Select(MatchPreview.From));
         }
 

@@ -45,7 +45,7 @@ test("advanced search sends only nonempty allowlisted filters and guards stale r
   assert.match(search,/if \(value\) filters\.set\(name, value\)/);
   assert.match(search,/signal\.aborted \|\| !results\.isConnected/);
   assert.match(search,/form\.addEventListener\("reset"/);
-  assert.match(search,/İlk 30 ilan gösteriliyor/);
+  assert.match(search,/&limit=12&page=/);
   assert.match(css,/\.cj-search \.cj-search-filters/);
 });
 
@@ -73,4 +73,15 @@ test("result details do not repeat the event date and photo close stays readable
   assert.match(css,/\.cj-search-item\[open\]\s*\{\s*grid-column: 1 \/ -1;/);
   assert.match(html,/rel="icon" type="image\/svg\+xml" href="\.\/favicon\.svg"/);
   assert.ok(fs.existsSync(path.join(dir,"favicon.svg")));
+});
+
+test("search date inputs and paginated navigation preserve applied query and abort stale requests",()=>{
+  for (const name of ["dateFrom","dateTo"]) assert.ok(search.includes('name="'+name+'"'));
+  assert.match(search,/values\.dateFrom > values\.dateTo/);
+  assert.match(search,/appliedQuery = \{q, suffix\}/);
+  assert.match(search,/void loadPage\(1\)/);
+  assert.match(search,/response\.page !== page/);
+  assert.match(search,/previous\.disabled = page === 1/);
+  assert.match(search,/next\.disabled = !response\.hasNext/);
+  assert.match(css,/\.cj-search-pagination\[hidden\]/);
 });

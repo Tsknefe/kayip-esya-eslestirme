@@ -510,3 +510,32 @@ html[data-campus-journey] .cj-search #share-viewer .share-canvas[hidden] { displ
   html[data-campus-journey] .cj-search #share-viewer .section-heading h3 { flex: auto; }
   html[data-campus-journey] .cj-search #share-viewer .section-heading button { align-self: flex-start; }
 }
+
+/* Phase 5.20.3 — campus event dates and bounded result navigation. */
+html[data-campus-journey] .cj-search .cj-search-date-note {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: #506a5a;
+  font-size: .8rem;
+}
+html[data-campus-journey] .cj-search .cj-search-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: .75rem;
+  margin: 1rem 0;
+  padding: .85rem;
+  border: 1px solid var(--search-rule);
+  border-radius: 10px;
+  background: #f8faf4;
+}
+html[data-campus-journey] .cj-search .cj-search-pagination[hidden] { display: none; }
+html[data-campus-journey] .cj-search .cj-search-pagination button {
+  min-height: 44px;
+  white-space: nowrap;
+}
+html[data-campus-journey] .cj-search .cj-search-pagination span {
+  color: #506a5a;
+  font-size: .9rem;
+}

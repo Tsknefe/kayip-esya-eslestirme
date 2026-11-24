@@ -294,6 +294,11 @@ try {
     Assert-Check 'Filtered search excludes hidden report' (
         @($hiddenFiltered.Data | Where-Object { $_.id -eq $rootReportId }).Count -eq 0)
 
+    $hiddenPaged=Send-Http 'GET' '/api/v1/search/reports?q=Test%20lost&page=1&limit=1' $null $member
+    Verify-Status 'Paged search allowed while report hidden' $hiddenPaged 200
+    Assert-Check 'Paged search excludes hidden report' (
+        @($hiddenPaged.Data.items | Where-Object { $_.id -eq $rootReportId }).Count -eq 0)
+
     $hiddenMatches=Send-Http 'GET' ('/api/v1/reports/'+$memberReportId+'/matches') $null $member
     Verify-Status 'Matching still works while source item active' $hiddenMatches 200
     Assert-Check 'Hidden candidate absent from matches' (
@@ -353,6 +358,37 @@ try {
     Verify-Status 'Unknown report type rejected' (Send-Http 'GET' '/api/v1/search/reports?reportType=999' $null $member) 400
     Verify-Status 'Empty search without filters rejected' (Send-Http 'GET' '/api/v1/search/reports?q=' $null $member) 400
     Verify-Status 'Anonymous filter-only search denied' (Send-Http 'GET' '/api/v1/search/reports?reportType=Lost') 401
+
+    $campusDay=([DateTimeOffset]::Parse($when)).ToOffset([TimeSpan]::FromHours(3))
+    $day=$campusDay.ToString('yyyy-MM-dd',[Globalization.CultureInfo]::InvariantCulture)
+    $otherDay=$campusDay.AddDays(-1).ToString('yyyy-MM-dd',[Globalization.CultureInfo]::InvariantCulture)
+    $dated=Send-Http 'GET' "/api/v1/search/reports?dateFrom=$day&dateTo=$day&reportType=Lost&page=1&limit=1" $null $member
+    Verify-Status 'Campus date range and pagination accepted' $dated 200
+    Assert-Check 'Inclusive campus date returns correct event' (
+        @($dated.Data.items | Where-Object { $_.id -eq $rootReportId }).Count -eq 1 -and
+        $dated.Data.page -eq 1 -and $dated.Data.pageSize -eq 1 -and $dated.Data.hasNext -eq $false)
+    $outside=Send-Http 'GET' "/api/v1/search/reports?dateTo=$otherDay&page=1" $null $member
+    Verify-Status 'Upper date boundary accepted' $outside 200
+    Assert-Check 'Previous date excludes current campus event' (
+        @($outside.Data.items | Where-Object { $_.id -eq $rootReportId }).Count -eq 0)
+    $pageOne=Send-Http 'GET' '/api/v1/search/reports?q=headphones&page=1&limit=1' $null $reviewer
+    $pageTwo=Send-Http 'GET' '/api/v1/search/reports?q=headphones&page=2&limit=1' $null $reviewer
+    Verify-Status 'First page accepted' $pageOne 200
+    Verify-Status 'Second page accepted' $pageTwo 200
+    Assert-Check 'Paging returns distinct reports and correct next state' (
+        @($pageOne.Data.items).Count -eq 1 -and @($pageTwo.Data.items).Count -eq 1 -and
+        $pageOne.Data.items[0].id -ne $pageTwo.Data.items[0].id -and
+        $pageOne.Data.hasNext -eq $true -and $pageTwo.Data.hasNext -eq $false -and
+        $pageTwo.Data.page -eq 2)
+    $ownPage=Send-Http 'GET' '/api/v1/search/reports?q=headphones&page=1&limit=10' $null $member
+    Verify-Status 'Paged search by report owner accepted' $ownPage 200
+    Assert-Check 'Paged search excludes own reports' (
+        @($ownPage.Data.items | Where-Object { $_.id -eq $memberReportId }).Count -eq 0)
+    Verify-Status 'Invalid calendar date rejected' (Send-Http 'GET' '/api/v1/search/reports?dateFrom=2026-02-30&page=1' $null $member) 400
+    Verify-Status 'Reversed date range rejected' (Send-Http 'GET' "/api/v1/search/reports?dateFrom=$day&dateTo=$otherDay&page=1" $null $member) 400
+    Verify-Status 'Page zero rejected' (Send-Http 'GET' '/api/v1/search/reports?q=headphones&page=0' $null $member) 400
+    Verify-Status 'Page above bound rejected' (Send-Http 'GET' '/api/v1/search/reports?q=headphones&page=1001' $null $member) 400
+    Verify-Status 'Anonymous paged search denied' (Send-Http 'GET' '/api/v1/search/reports?q=headphones&page=1') 401
 
     $restoredMatch=Send-Http 'GET' ('/api/v1/reports/'+$memberReportId+'/matches') $null $member
     Verify-Status 'Matching works after report restore' $restoredMatch 200
