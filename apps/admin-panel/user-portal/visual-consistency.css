@@ -126,3 +126,15 @@ html[data-campus-journey] .campus-map-caption { font-size: .82rem; line-height: 
 @media (prefers-reduced-motion: reduce) {
   html[data-campus-journey] :is(.cj-route-card, .cj-map-group) { animation: none; transition: none; }
 }
+
+/* Phase 5.20.2 — account actions follow the shared green theme. */
+html[data-campus-journey] .topbar #logout {
+  color: #174b3e;
+  border-color: #bbd0bf;
+  background: #fffefa;
+}
+html[data-campus-journey] .topbar #logout:hover { background: #edf4eb; }
+html[data-campus-journey] .topbar #logout:focus-visible {
+  outline: 3px solid var(--cj-focus, #277154);
+  outline-offset: 2px;
+}

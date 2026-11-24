@@ -1018,15 +1018,27 @@
     const form = create("form", {class:"cj-search-form",role:"search", "aria-label":"İlan arama",autocomplete:"off"});
     form.innerHTML = `<label class="cj-search-query" for="cj-search-q">Eşya adı veya konum<input id="cj-search-q" type="search" name="q" minlength="2" maxlength="120" placeholder="Örn. kulaklık veya kütüphane"></label>
       <button class="btn primary" type="submit">İlanları ara</button>
-      <fieldset class="cj-search-filters">
-        <legend>Aramayı daralt</legend>
+      <details class="cj-search-filter-panel">
+        <summary>Aramayı daralt <span class="cj-search-filter-count" aria-live="polite">Filtre yok</span></summary>
+        <fieldset class="cj-search-filters">
+        <legend>İlan özellikleri</legend>
         <label for="cj-search-type">İlan türü<select id="cj-search-type" name="reportType"><option value="">Tümü</option><option value="Lost">Kayıp eşya</option><option value="Found">Bulunan eşya</option></select></label>
         <label for="cj-search-category">Kategori<input id="cj-search-category" name="category" maxlength="80" placeholder="Örn. Kulaklık"></label>
         <label for="cj-search-brand">Marka<input id="cj-search-brand" name="brand" maxlength="80" placeholder="Örn. JBL"></label>
         <label for="cj-search-color">Renk<input id="cj-search-color" name="color" maxlength="80" placeholder="Örn. Siyah"></label>
         <label for="cj-search-location">Konum<input id="cj-search-location" name="location" maxlength="80" placeholder="Örn. Kütüphane"></label>
         <button class="btn cj-search-reset" type="reset">Filtreleri temizle</button>
-      </fieldset>`;
+      </fieldset></details>`;
+    const filterPanel = form.querySelector(".cj-search-filter-panel");
+    filterPanel.open = window.matchMedia("(min-width: 901px)").matches;
+    const filterCount = form.querySelector(".cj-search-filter-count");
+    const filterNames = ["reportType", "category", "brand", "color", "location"];
+    function updateFilterCount() {
+      const count = filterNames.filter(name => form.elements[name].value.trim()).length;
+      filterCount.textContent = count ? count + " filtre seçili" : "Filtre yok";
+    }
+    form.addEventListener("input", updateFilterCount);
+    form.addEventListener("change", updateFilterCount);
     const status = create("p", {class:"cj-inline-status",role:"status"},
       "Eşya adı veya konum yazabilir ya da en az bir filtre seçebilirsin.");
     const results = create("div", {class:"cj-search-results"});
@@ -1036,6 +1048,7 @@
       clear(results);
       results.removeAttribute("aria-busy");
       status.textContent = "Filtreler temizlendi. Yeni bir arama yapabilirsin.";
+      filterCount.textContent = "Filtre yok";
     });
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
@@ -1044,6 +1057,7 @@
       const signal = pending.signal;
       clear(results);
       results.removeAttribute("aria-busy");
+      updateFilterCount();
       const values = formValues(form);
       const q = values.q.trim();
       const filters = new URLSearchParams();
@@ -1089,9 +1103,13 @@
             const preview = button("Paylaşılan fotoğrafı gör", () => window.KayipPhotoShare.viewShared({
               report:item, host:photoHost, loadPhoto:loadPrivateImage, trigger:preview
             }));
-            attach(detail, node("p", "", `Olay tarihi  ${dt(item.occurredAt)}`),
-              item.color || item.brand ? node("p", "", [item.color,item.brand].filter(Boolean).join(" · ")) : null,
-              preview, photoHost);
+            const facts = create("dl", {class:"cj-search-facts"});
+            for (const [label, value] of [["Marka", item.brand], ["Renk", item.color]]) {
+              const fact = create("div");
+              attach(fact, node("dt", "", label), node("dd", "", value || "Belirtilmedi"));
+              facts.append(fact);
+            }
+            attach(detail, facts, preview, photoHost);
             row.addEventListener("keydown", event => {
               if (event.key !== "Escape" || !row.open) return;
               row.open = false;

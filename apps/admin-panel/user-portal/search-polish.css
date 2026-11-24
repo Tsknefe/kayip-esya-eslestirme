@@ -398,3 +398,115 @@ html[data-campus-journey] .cj-search .cj-search-empty p {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* Phase 5.20.2 — native disclosure, compact metadata and shared-photo layout. */
+html[data-campus-journey] .cj-search .cj-search-filter-panel {
+  grid-column: 1 / -1;
+  min-width: 0;
+  border-top: 1px solid var(--search-rule);
+  padding-top: .55rem;
+}
+html[data-campus-journey] .cj-search .cj-search-filter-panel > summary {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  min-height: 44px;
+  cursor: pointer;
+  list-style: none;
+  font-weight: 700;
+  color: var(--search-green);
+}
+html[data-campus-journey] .cj-search .cj-search-filter-panel > summary::-webkit-details-marker { display: none; }
+html[data-campus-journey] .cj-search .cj-search-filter-panel > summary::after {
+  content: "＋";
+  flex: none;
+  font-size: 1.15rem;
+}
+html[data-campus-journey] .cj-search .cj-search-filter-panel[open] > summary::after { content: "−"; }
+html[data-campus-journey] .cj-search .cj-search-filter-panel > summary:focus-visible {
+  outline: 3px solid var(--cj-focus, #277154);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+html[data-campus-journey] .cj-search .cj-search-filter-count {
+  margin-inline-start: auto;
+  color: #506a5a;
+  font-size: .78rem;
+  font-weight: 500;
+}
+html[data-campus-journey] .cj-search .cj-search-filters {
+  margin-top: 0;
+  border: 0;
+  padding-top: .4rem;
+}
+html[data-campus-journey] .cj-search .cj-search-filters legend {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+html[data-campus-journey] .cj-search .cj-search-facts {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: .65rem;
+  margin: 0 0 .85rem;
+}
+html[data-campus-journey] .cj-search .cj-search-facts > div {
+  min-width: 0;
+  padding: .65rem .75rem;
+  border: 1px solid var(--search-rule);
+  border-radius: 8px;
+  background: #f3f7f0;
+}
+html[data-campus-journey] .cj-search .cj-search-facts dt {
+  color: #506a5a;
+  font-size: .78rem;
+}
+html[data-campus-journey] .cj-search .cj-search-facts dd {
+  margin: .25rem 0 0;
+  color: #1d392a;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+html[data-campus-journey] .cj-search .cj-search-detail #share-viewer {
+  margin: .75rem 0 0;
+  min-width: 0;
+}
+html[data-campus-journey] .cj-search #share-viewer .section-heading {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: .7rem;
+}
+html[data-campus-journey] .cj-search #share-viewer .section-heading h3 {
+  flex: 1 1 12rem;
+  min-width: 0;
+  margin: 0;
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+html[data-campus-journey] .cj-search #share-viewer .section-heading button {
+  flex: 0 0 auto;
+  min-width: 76px;
+  white-space: nowrap;
+  word-break: normal;
+  overflow-wrap: normal;
+}
+html[data-campus-journey] .cj-search #share-viewer .share-canvas[hidden] { display: none; }
+@media (min-width: 901px) {
+  html[data-campus-journey] .cj-search .cj-search-group:only-child .cj-search-item[open] {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 570px) {
+  html[data-campus-journey] .cj-search #share-viewer .section-heading {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  html[data-campus-journey] .cj-search #share-viewer .section-heading h3 { flex: auto; }
+  html[data-campus-journey] .cj-search #share-viewer .section-heading button { align-self: flex-start; }
+}

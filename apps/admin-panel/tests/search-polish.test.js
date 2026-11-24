@@ -57,3 +57,20 @@ test("search results show event dates and an explicit empty state",()=>{
   assert.match(css,/\.cj-search-group:only-child/);
   assert.match(css,/\.cj-search-empty/);
 });
+
+test("mobile filters are an accessible native disclosure and retain selected values",()=>{
+  assert.match(search,/<details class="cj-search-filter-panel">/);
+  assert.match(search,/filterPanel\.open = window\.matchMedia/);
+  assert.match(search,/filterNames\.filter\(name => form\.elements\[name\]\.value\.trim\(\)\)/);
+  assert.match(search,/form\.addEventListener\("input", updateFilterCount\)/);
+  assert.match(search,/const values = formValues\(form\)/);
+  assert.doesNotMatch(search,/filterPanel\.[\w]+\s*=\s*[^;]*disabled/);
+});
+test("result details do not repeat the event date and photo close stays readable",()=>{
+  assert.equal((search.match(/Olay tarihi/g)||[]).length,1);
+  assert.match(search,/class:"cj-search-facts"/);
+  assert.match(css,/#share-viewer \.section-heading button\s*\{[^}]*min-width: 76px;[^}]*white-space: nowrap;/s);
+  assert.match(css,/\.cj-search-item\[open\]\s*\{\s*grid-column: 1 \/ -1;/);
+  assert.match(html,/rel="icon" type="image\/svg\+xml" href="\.\/favicon\.svg"/);
+  assert.ok(fs.existsSync(path.join(dir,"favicon.svg")));
+});
