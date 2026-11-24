@@ -92,3 +92,17 @@ test("search date inputs and paginated navigation preserve applied query and abo
   assert.match(search,/next\.disabled = !response\.hasNext/);
   assert.match(css,/\.cj-search-pagination\[hidden\]/);
 });
+
+test("search visual refinements keep native dates and safely render applied filter labels",()=>{
+  assert.match(search,/<div class="cj-search-date-range">\s*<label for="cj-search-date-from">/);
+  assert.match(search,/showAppliedFilters\(q, filters\);/);
+  assert.match(search,/appliedFilters\.append\(node\("li", "", labels\[name\] \+ ": " \+ display\)\)/);
+  assert.match(search,/appliedFilters\.hidden = true/);
+  assert.match(css,/\.cj-search-applied\[hidden\]\s*\{\s*display: none;/);
+  assert.match(search,/categoryIcon\(item\.category\)/);
+  assert.match(search,/kinds\.get\(key\) \|\| "box"/);
+  assert.match(css,/\.cj-search-group\[data-kind="Lost"\]/);
+  assert.match(search,/button\("Yeni arama", \(\) => \{ form\.reset\(\); form\.elements\.q\.focus\(\); \}\)/);
+  assert.match(search,/current\.setAttribute\("aria-current", "page"\)/);
+  assert.match(css,/@media \(prefers-reduced-motion: no-preference\)/);
+});

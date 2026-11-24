@@ -212,7 +212,15 @@
       report: "M5 4.5h9l5 5v10H5z M14 4.5v5h5 M8 13h8 M8 16h6",
       sent: "M4 12.5 20 4l-4.5 16-3.4-6.3L4 12.5z M12.1 13.7 20 4",
       received: "M4 5h16v12H4z M4 13h5l2 3h2l2-3h5 M8 9h8",
-      notification: "M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9 M10 20h4"
+      notification: "M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9 M10 20h4",
+      headphones: "M4 13v-2a8 8 0 0 1 16 0v2 M4 12h3a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z M20 12h-3a2 2 0 0 0-2 2v4a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2z",
+      phone: "M7 3h10v18H7z M10 6h4 M11 18h2",
+      bag: "M5 8h14l1 13H4z M9 8V6a3 3 0 0 1 6 0v2",
+      wallet: "M4 6h16v14H4z M4 6l12-3v3 M20 11h-6v5h6 M16 13.5h.1",
+      key: "M14 5a5 5 0 1 1-4 8l-7 7v-4l5-5a5 5 0 0 1 6-6z M15 8h.1",
+      book: "M4 5h6a2 2 0 0 1 2 2v13a4 4 0 0 0-3-2H4z M20 5h-6a2 2 0 0 0-2 2v13a4 4 0 0 1 3-2h5z",
+      box: "M4 7l8-4 8 4v10l-8 4-8-4z M4 7l8 4 8-4 M12 11v10",
+      search: "M10 4a6 6 0 1 0 0 12 6 6 0 0 0 0-12z M14.5 14.5 20 20"
     };
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     svg.setAttribute("viewBox", "0 0 24 24");
@@ -1027,10 +1035,12 @@
         <label for="cj-search-brand">Marka<input id="cj-search-brand" name="brand" maxlength="80" placeholder="Örn. JBL"></label>
         <label for="cj-search-color">Renk<input id="cj-search-color" name="color" maxlength="80" placeholder="Örn. Siyah"></label>
         <label for="cj-search-location">Konum<input id="cj-search-location" name="location" maxlength="80" placeholder="Örn. Kütüphane"></label>
-        <label for="cj-search-date-from">Olay tarihi – başlangıç<input id="cj-search-date-from" type="date" name="dateFrom" min="1900-01-01" max="9998-12-31"></label>
-        <label for="cj-search-date-to">Olay tarihi – bitiş<input id="cj-search-date-to" type="date" name="dateTo" min="1900-01-01" max="9998-12-31"></label>
-        <p class="cj-search-date-note">Tarih aralığı Türkiye saatine (UTC+03:00) göre değerlendirilir.</p>
         <button class="btn cj-search-reset" type="reset">Filtreleri temizle</button>
+        <div class="cj-search-date-range">
+          <label for="cj-search-date-from">Olay tarihi – başlangıç<input id="cj-search-date-from" type="date" name="dateFrom" min="1900-01-01" max="9998-12-31"></label>
+          <label for="cj-search-date-to">Olay tarihi – bitiş<input id="cj-search-date-to" type="date" name="dateTo" min="1900-01-01" max="9998-12-31"></label>
+          <p class="cj-search-date-note">Tarih aralığı Türkiye saatine (UTC+03:00) göre değerlendirilir. Takvim biçimi tarayıcı ayarlarına bağlıdır.</p>
+        </div>
       </fieldset></details>`;
     const filterPanel = form.querySelector(".cj-search-filter-panel");
     filterPanel.open = window.matchMedia("(min-width: 901px)").matches;
@@ -1044,6 +1054,27 @@
     form.addEventListener("change", updateFilterCount);
     const status = create("p", {class:"cj-inline-status",role:"status",tabindex:"-1"},
       "Eşya adı veya konum yazabilir ya da en az bir filtre seçebilirsin.");
+    // Only applied filters are shown; edits are not reflected until a new search.
+    const appliedFilters = create("ul", {class:"cj-search-applied","aria-label":"Uygulanan arama ölçütleri",hidden:""});
+    const labels = {reportType:"İlan türü",category:"Kategori",brand:"Marka",color:"Renk",location:"Konum",dateFrom:"Başlangıç",dateTo:"Bitiş"};
+    function showAppliedFilters(q, filters) {
+      clear(appliedFilters);
+      if (q) appliedFilters.append(node("li", "", "Arama: " + q));
+      for (const [name,value] of filters) {
+        const display = name === "reportType" ? (value === "Lost" ? "Kayıp eşya" : "Bulunan eşya") :
+          name === "dateFrom" || name === "dateTo" ? value.split("-").reverse().join(".") : value;
+        appliedFilters.append(node("li", "", labels[name] + ": " + display));
+      }
+      appliedFilters.hidden = !appliedFilters.childElementCount;
+    }
+    function categoryIcon(category) {
+      const key = String(category || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/ı/g,"i").trim();
+      const kinds = new Map([["kulaklik","headphones"],["headphones","headphones"],["telefon","phone"],
+        ["phone","phone"],["cep telefonu","phone"],["canta","bag"],["bag","bag"],
+        ["cuzdan","wallet"],["wallet","wallet"],["anahtar","key"],["key","key"],
+        ["kitap","book"],["book","book"]]);
+      return overviewIcon(kinds.get(key) || "box", "cj-search-category-icon");
+    }
     const results = create("div", {class:"cj-search-results"});
     const pagination = create("nav", {class:"cj-search-pagination","aria-label":"Arama sonuçları sayfaları",hidden:""});
     let pending;
@@ -1054,6 +1085,8 @@
       clear(pagination);
       pagination.hidden = true;
       appliedQuery = null;
+      clear(appliedFilters);
+      appliedFilters.hidden = true;
       results.removeAttribute("aria-busy");
       status.textContent = "Filtreler temizlendi. Yeni bir arama yapabilirsin.";
       filterCount.textContent = "Filtre yok";
@@ -1065,6 +1098,8 @@
       clear(pagination);
       pagination.hidden = true;
       appliedQuery = null;
+      clear(appliedFilters);
+      appliedFilters.hidden = true;
       results.removeAttribute("aria-busy");
       updateFilterCount();
       const values = formValues(form);
@@ -1087,6 +1122,7 @@
         return;
       }
       appliedQuery = {q, suffix};
+      showAppliedFilters(q, filters);
       void loadPage(1);
     });
     async function loadPage(page, moveFocus = false) {
@@ -1112,8 +1148,13 @@
           "0 ilan listelendi.";
         if (!data.length) {
           const empty = create("section", {class:"cj-search-empty","aria-label":"Arama sonucu yok"});
-          attach(empty, node("h2", "", "Aramana uygun ilan bulunamadı"),
-            node("p", "", "Filtrelerden birini kaldırarak veya farklı bir eşya adı yazarak yeniden deneyebilirsin."));
+          const emptyIcon = create("div", {class:"cj-search-empty-icon","aria-hidden":"true"});
+          emptyIcon.append(overviewIcon("search", "cj-search-category-icon"));
+          const emptyCopy = create("div", {class:"cj-search-empty-copy"});
+          attach(emptyCopy, node("h2", "", "Aramana uygun ilan bulunamadı"),
+            node("p", "", "Filtrelerden birini kaldırarak veya farklı bir eşya adı yazarak yeniden deneyebilirsin."),
+            button("Yeni arama", () => { form.reset(); form.elements.q.focus(); }));
+          attach(empty, emptyIcon, emptyCopy);
           results.append(empty);
         }
         for (const {type, title, items} of core.partitionReports(data)) {
@@ -1126,7 +1167,7 @@
           for (const item of items) {
             const row = create("details", {class:"cj-search-item"});
             const summary = create("summary");
-            attach(summary, node("strong", "", item.title),
+            attach(summary, categoryIcon(item.category), node("strong", "", item.title),
               node("span", "", [item.category, item.locationText].filter(Boolean).join(" · ")),
               node("span", "cj-search-date", "Olay tarihi · " + dt(item.occurredAt)));
             const detail = create("div", {class:"cj-search-detail"});
@@ -1155,7 +1196,9 @@
           const next = button("Sonraki →", () => void loadPage(page + 1, true));
           previous.disabled = page === 1;
           next.disabled = !response.hasNext;
-          attach(pagination, previous, node("span", "", "Sayfa " + page), next);
+          const current = node("span", "cj-search-page-current", "Sayfa " + page);
+          current.setAttribute("aria-current", "page");
+          attach(pagination, previous, current, next);
           pagination.hidden = false;
         }
         if (results.childElementCount) journey?.settle(results);
@@ -1167,7 +1210,7 @@
         if (!signal.aborted) results.removeAttribute("aria-busy");
       }
     }
-    attach(panel, intro, form, status, results, pagination);
+    attach(panel, intro, form, status, appliedFilters, results, pagination);
     el.append(panel);
   }
   function claimInfoRow(title, value) {

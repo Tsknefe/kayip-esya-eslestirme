@@ -539,3 +539,126 @@ html[data-campus-journey] .cj-search .cj-search-pagination span {
   color: #506a5a;
   font-size: .9rem;
 }
+
+/* Phase 5.20.4 — applied criteria, category cues and balanced date controls. */
+html[data-campus-journey] .cj-search .cj-search-date-range {
+  grid-column: 1 / -1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .65rem 1rem;
+  padding-top: .85rem;
+  border-top: 1px solid var(--search-rule);
+}
+html[data-campus-journey] .cj-search .cj-search-date-range input { min-inline-size: 0; }
+html[data-campus-journey] .cj-search .cj-search-applied {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: .45rem;
+  padding: 0;
+  margin: -.6rem 0 1rem;
+}
+html[data-campus-journey] .cj-search .cj-search-applied[hidden] { display: none; }
+html[data-campus-journey] .cj-search .cj-search-applied li {
+  max-width: 100%;
+  padding: .35rem .7rem;
+  border: 1px solid #c8dacb;
+  border-radius: 999px;
+  background: #edf4eb;
+  color: #28523e;
+  font-size: .82rem;
+  overflow-wrap: anywhere;
+}
+html[data-campus-journey] .cj-search .cj-search-group[data-kind="Lost"] {
+  background: #faf5ef;
+  border-color: #e6d6c8;
+}
+html[data-campus-journey] .cj-search .cj-search-group[data-kind="Lost"] .cj-search-item {
+  border-color: #e6d6c8;
+}
+html[data-campus-journey] .cj-search .cj-search-group[data-kind="Lost"] .cj-search-item[open] > summary,
+html[data-campus-journey] .cj-search .cj-search-group[data-kind="Lost"] .cj-search-item > summary:hover {
+  background: #f8eee4;
+}
+html[data-campus-journey] .cj-search .cj-search-item > summary {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  column-gap: .75rem;
+}
+html[data-campus-journey] .cj-search .cj-search-item > summary > :is(strong,span) { grid-column: 2; }
+html[data-campus-journey] .cj-search .cj-search-item > summary::after {
+  grid-column: 3;
+  grid-row: 1 / 4;
+}
+html[data-campus-journey] .cj-search .cj-search-item > summary > .cj-search-category-icon {
+  grid-column: 1;
+  grid-row: 1 / 4;
+  box-sizing: border-box;
+  width: 42px;
+  height: 42px;
+  padding: 9px;
+  border-radius: 10px;
+  color: #285b43;
+  background: #e5efe3;
+}
+html[data-campus-journey] .cj-search .cj-search-group[data-kind="Lost"] .cj-search-category-icon {
+  color: #914c37;
+  background: #f4e3d4;
+}
+html[data-campus-journey] .cj-search .cj-search-empty {
+  display: flex;
+  align-items: flex-start;
+  gap: 1rem;
+  border-style: solid;
+}
+html[data-campus-journey] .cj-search .cj-search-empty-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  color: #285b43;
+  border-radius: 12px;
+  background: #e5efe3;
+}
+html[data-campus-journey] .cj-search .cj-search-empty-icon svg { width: 26px; height: 26px; }
+html[data-campus-journey] .cj-search .cj-search-empty-copy { min-width: 0; }
+html[data-campus-journey] .cj-search .cj-search-empty-copy h2 { font-weight: 650; }
+html[data-campus-journey] .cj-search .cj-search-empty-copy button { margin-top: .8rem; min-height: 44px; }
+html[data-campus-journey] .cj-search .cj-search-pagination button:not(:disabled) {
+  color: #174b3e;
+  border-color: #a6c4ae;
+  background: #fffefa;
+}
+html[data-campus-journey] .cj-search .cj-search-pagination button:not(:disabled):hover { background: #e5efe3; }
+html[data-campus-journey] .cj-search .cj-search-pagination .cj-search-page-current {
+  padding: .45rem .75rem;
+  border-radius: 999px;
+  background: #e5efe3;
+  color: #28523e;
+  font-weight: 650;
+}
+html[data-campus-journey] .cj-search #share-viewer .muted {
+  padding: .65rem .75rem;
+  border-radius: 8px;
+  background: #fffdf7;
+  border: 1px solid var(--search-rule);
+}
+@media (max-width: 570px) {
+  html[data-campus-journey] .cj-search .cj-search-date-range { grid-template-columns: minmax(0,1fr); }
+  html[data-campus-journey] .cj-search .cj-search-item > summary { column-gap: .5rem; }
+  html[data-campus-journey] .cj-search .cj-search-item > summary > .cj-search-category-icon {
+    width: 34px;
+    height: 34px;
+    padding: 7px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html[data-campus-journey] .cj-search .cj-search-item[open] > .cj-search-detail {
+    animation: cj-search-reveal 150ms ease-out;
+  }
+}
+@keyframes cj-search-reveal {
+  from { opacity: .7; transform: translateY(-3px); }
+  to { opacity: 1; transform: translateY(0); }
+}
