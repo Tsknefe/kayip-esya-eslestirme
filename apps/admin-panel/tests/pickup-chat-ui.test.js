@@ -9,7 +9,7 @@ const css=fs.readFileSync(path.join(root,"pickup-chat.css"),"utf8");
 const notifications=fs.readFileSync(path.join(root,"notifications.js"),"utf8");
 test("pickup conversation UI has concise intro, counts, and accessible active tabs",()=>{
  assert.match(pickup,/class:"cj-pickup-intro"/);
- assert.match(pickup,/class:"cj-pickup-notice"/);
+ assert.match(pickup,/node\("p", "cj-pickup-notice"/);
  assert.match(pickup,/records\.length \+ " görüşme"/);
  assert.match(pickup,/aria-pressed/);
  assert.match(pickup,/class:"cj-pickup-heading-actions"/);
