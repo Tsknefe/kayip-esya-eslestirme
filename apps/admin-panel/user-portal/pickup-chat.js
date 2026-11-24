@@ -43,9 +43,16 @@
     const { request, create, attach, node, button, section, empty, message, dt, writeOnce, motion } = ui;
     const panel = section("Teslim noktasıyla güvenli mesajlaşma");
     panel.classList.add("pickup-chat");
-    attach(panel,
-      node("p", "muted", "Onaylı teslim noktasıyla yazışabilirsin. Görüşme yalnızca sana ve o noktada aktif olarak görevlendirilen personele açıktır."),
-      node("p", "warning", "Telefon, e-posta, açık adres veya kimlik bilgisi paylaşma. Mesajlar sunucuda saklanır; uçtan uca şifreli değildir. Bildirim ve canlı yenileme yoktur."));
+    const intro = create("div", {class:"cj-pickup-intro"});
+    attach(intro,
+      node("p", "cj-pickup-eyebrow", "GÜVENLİ TESLİM İLETİŞİMİ"),
+      node("p", "cj-pickup-lead",
+        "Onaylı teslim noktasıyla yazışmalarını burada yönet."),
+      node("p", "cj-pickup-explainer",
+        "Görüşmeler yalnızca sana ve o noktada aktif olarak görevlendirilen personele açıktır."),
+      node("p", "cj-pickup-notice",
+        "Telefon, e-posta, açık adres veya kimlik bilgisi paylaşma. Mesajlar sunucuda saklanır; uçtan uca şifreli değildir. Bildirim ve canlı yenileme yoktur."));
+    panel.append(intro);
     const tabs = create("div", {class:"pickup-chat-tabs"});
     const mineTab = button("Görüşmelerim", () => showList("mine"));
     const staffTab = button("Görevli gelen kutusu", () => showList("assigned"));
@@ -84,15 +91,17 @@
         if (!alive(n)) return;
         const records = conversationsOf(payload);
         area.replaceChildren();
-        const heading = node("h3", "", mode === "mine" ? "Benim başlattığım görüşmeler" : "Görevli olduğum teslim noktalarına gelenler");
-        area.append(heading);
+        const titleRow = create("div", {class:"cj-pickup-list-heading"});
+        const heading = node("h3", "", mode === "mine" ? "Başlattığım görüşmeler" : "Görevli gelen kutusu");
+        attach(titleRow, heading, node("span", "cj-pickup-count", records.length + " görüşme"));
+        area.append(titleRow);
         if (mode === "mine") area.append(button("Yeni görüşme başlat", startForm, "primary"));
         if (mode === "assigned") area.append(node("p", "muted", "Yalnızca güncel görevli rolü ve aktif nokta ataması olan kişiler bu listeyi görüntüleyebilir."));
         if (!records.length) area.append(empty(mode === "mine" ? "Henüz bir görüşmen bulunmuyor." : "Yetkili olduğun teslim noktasına gelen görüşme bulunmuyor."));
         const list = create("div", {class:"pickup-chat-list"});
         for (const item of records) {
           const card = create("article", {class:"pickup-chat-record"});
-          const details = create("div");
+          const details = create("div", {class:"cj-pickup-record-details"});
           attach(details,
             node("h4", "", pointNames.get(item.pickupLocationId) || "Teslim noktası"),
             node("span", "cj-pickup-status", item.status === "Closed" ? "Kapalı · geçmiş okunabilir" : "Açık görüşme"),
@@ -170,9 +179,10 @@
         area.replaceChildren();
         const top = create("div", {class:"pickup-chat-heading"});
         const title = create("h3", {tabindex:"-1"}, pointNames.get(current.pickupLocationId) || "Teslim noktası");
-        attach(top, title,
-          button("Geri", () => showList(mode)),
+        const tools = create("div", {class:"cj-pickup-heading-actions"});
+        attach(tools, button("Geri", () => showList(mode)),
           button("Yenile", () => showConversation(id)));
+        attach(top, title, tools);
         area.append(top);
         title.focus();
         if (notice) area.append(create("p", {role:"status"}, notice));

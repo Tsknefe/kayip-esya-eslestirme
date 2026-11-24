@@ -53,8 +53,7 @@
   }
   async function open(host, ui) {
     const { request, create, attach, node, button, section, empty, message, dt, goto, refreshBadge, writeOnce, motion } = ui;
-    const panel = section("Bildirimlerim");
-    panel.classList.add("notification-panel");
+    const panel = create("section", {class:"notification-panel", "aria-label":"Bildirim merkezi"});
     const intro = create("div", {class:"cj-notification-intro"});
     attach(intro,
       node("p", "cj-notification-eyebrow", "HESABINA ÖZEL BİLDİRİMLER"),
@@ -82,11 +81,11 @@
         const items = notificationsOf(raw);
         area.replaceChildren();
         const unread = items.filter(item => !item.isRead).length;
+        summary.hidden = items.length === 0;
         summary.textContent = items.length ?
-          `${items.length} bildirim · ${unread} okunmamış` :
-          "Henüz bildirimin yok";
+          `${items.length} bildirim · ${unread} okunmamış` : "";
         if (!items.length) {
-          area.append(empty("Henüz bildirimin bulunmuyor."));
+          area.append(empty("Henüz bildirimin bulunmuyor. Yeni talepler ve teslim güncellemeleri burada görünecek."));
           await refreshBadge();
           return;
         }
@@ -133,7 +132,8 @@
         await refreshBadge();
       } catch (err) {
         if (!host.isConnected || generation !== current) return;
-        summary.textContent = "Bildirimler şu anda görüntülenemiyor.";
+        summary.hidden = true;
+        summary.textContent = "";
         area.replaceChildren(empty("Bildirimler yüklenemedi. Yenile düğmesiyle tekrar dene."));
         message(err.message || "Bildirimler alınamadı.", true);
       }
