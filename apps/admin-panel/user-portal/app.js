@@ -1358,9 +1358,18 @@
     el.append(node("p", "warning", "Sahiplik yalnızca gerçek ve bağımsız doğrulama sonrası onaylanmalıdır. Teslim kaydı sadece fiziksel teslim gerçekleştikten sonra oluşturulmalıdır."));
   }
   async function privacy(el) {
-    const sectionOne = section("Gizlilik ve izinler — hazırlık sürümü");
-    sectionOne.classList.add("cj-privacy");
-    const intro = node("p", "muted", "Bu ekran, kişisel veri işleme bilgilendirmesinin taslak arayüzüdür. Henüz hukuken tamamlanmış aydınlatma metni veya kayıtlı onam sistemi değildir.");
+    // Informational preview only. Do not display or persist fake consent state.
+    const sectionOne = create("section", {class:"cj-privacy",
+      "aria-label":"Kişisel veri işleme ve izinler hakkında bilgi"});
+    const intro = create("header", {class:"cj-privacy-intro"});
+    attach(intro,
+      node("p", "cj-privacy-eyebrow", "VERİ GÜVENLİĞİ VE ŞEFFAFLIK"),
+      node("h2", "", "Verilerin nasıl kullanılıyor?"),
+      node("p", "cj-privacy-lead",
+        "Hesap bilgileri, ilanlar, konum ve iletişim özellikleri hakkında bilgilendirme."),
+      node("p", "cj-privacy-preview-state",
+        "Taslak bilgilendirme · Henüz kayıtlı onam alınmıyor"));
+    const info = create("section", {class:"cj-privacy-data", "aria-label":"Veri kategorileri"});
     const details = create("div", {class:"details-grid"});
     attach(details,
       claimInfoRow("Hesap verileri", "Ad, e-posta ve güvenli parola özeti"),
@@ -1371,9 +1380,27 @@
       claimInfoRow("Sesli giriş", "Mikrofon yalnızca kullanıcı başlattığında açılır. Tarayıcı sesi kendi dış hizmetinde işleyebilir. Portal ses dosyası saklamaz."),
       claimInfoRow("İsteğe bağlı AI", "Yerel fotoğraf tanıma; açıkça talep edildiğinde ve etkinleştirildiğinde")
     );
-    const link=create("a", {href:"./gizlilik-taslagi.html",target:"_blank",rel:"noopener noreferrer",class:"btn secondary"},"Aydınlatma taslağını aç");
-    attach(sectionOne,intro,details,link,
-      node("p","warning","Onam tercihlerini kaydeden backend henüz eklenmedi. Bu ekranda rıza alınmaz; canlı kullanıcı verisi toplamadan önce gerçek veri sorumlusu, saklama süreleri ve hak başvurusu kanalları belirlenmelidir."));
+    attach(info,
+      node("h3", "", "İşlenebilen veri kategorileri"),
+      node("p", "cj-privacy-helper",
+        "Kullanılan özelliklere göre ilgili veri kategorileri değişebilir."),
+      details);
+    const documentPanel = create("section", {class:"cj-privacy-document",
+      "aria-label":"Taslak aydınlatma metni"});
+    const link = create("a", {href:"./gizlilik-taslagi.html",
+      target:"_blank", rel:"noopener noreferrer", class:"btn secondary"},
+      "Aydınlatma taslağını yeni sekmede aç");
+    attach(documentPanel,
+      node("h3", "", "Bilgilendirme belgesi"),
+      node("p", "", "Kişisel veri işleme bilgilendirmesinin mevcut taslağını inceleyebilirsin. Bu belge henüz nihai metin değildir."),
+      link);
+    const notice = create("aside", {class:"cj-privacy-warning",
+      "aria-label":"Onam altyapısı durumu"});
+    attach(notice,
+      node("strong", "", "Henüz hukuki onam alınmıyor"),
+      node("p", "",
+        "Onam tercihlerini kaydeden backend henüz eklenmedi. Bu ekranda rıza alınmaz; canlı kullanıcı verisi toplamadan önce gerçek veri sorumlusu, saklama süreleri ve hak başvurusu kanalları belirlenmelidir."));
+    attach(sectionOne, intro, info, documentPanel, notice);
     el.append(sectionOne);
   }
   $("tab-login").addEventListener("click",()=>setAuth(false));$("tab-register").addEventListener("click",()=>setAuth(true));

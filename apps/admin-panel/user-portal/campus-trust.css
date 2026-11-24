@@ -303,3 +303,172 @@ html[data-campus-journey] .cj-trust-detail .cj-claim-compare h3 {
 @media (prefers-reduced-motion: reduce) {
   html[data-campus-journey] .cj-claim-row { animation: none; transition: none; }
 }
+
+/* Phase 5.17: informational privacy/permissions overview.
+   Presentation only: no false consent controls and no persisted acceptance. */
+html[data-campus-journey] .cj-privacy {
+  --privacy-ink: var(--cj-ink);
+  --privacy-muted: var(--cj-muted);
+  min-width: 0;
+  max-width: 1190px;
+  margin-bottom: 2.25rem;
+  padding: clamp(1.1rem, 2.6vw, 2rem);
+  border: 1px solid var(--cj-card-border);
+  border-radius: 14px;
+  background: var(--cj-card-bg);
+  color: var(--privacy-ink);
+  box-shadow: 0 5px 20px #183d2910;
+}
+html[data-campus-journey] .cj-privacy .cj-privacy-intro {
+  display: grid;
+  gap: .65rem;
+  padding-bottom: 1.2rem;
+  border-bottom: 1px solid var(--cj-card-border);
+}
+html[data-campus-journey] .cj-privacy .cj-privacy-eyebrow {
+  margin: 0;
+  font-size: .74rem;
+  font-weight: 750;
+  letter-spacing: .1em;
+  color: #a54a39;
+  line-height: 1.4;
+}
+html[data-campus-journey] .cj-privacy .cj-privacy-intro h2 {
+  font: 400 clamp(1.65rem, 2.7vw, 2.3rem)/1.16 var(--cj-display);
+  color: var(--cj-green);
+  letter-spacing: -.027em;
+  margin: 0;
+}
+html[data-campus-journey] .cj-privacy .cj-privacy-lead {
+  max-width: 68ch;
+  margin: 0;
+  color: #344e3c;
+  font-size: clamp(1rem, 1.4vw, 1.11rem);
+  font-weight: 580;
+  line-height: 1.6;
+}
+html[data-campus-journey] .cj-privacy .cj-privacy-preview-state {
+  justify-self: start;
+  display: inline-flex;
+  max-width: 100%;
+  margin: .2rem 0 0;
+  padding: .45rem .8rem;
+  border: 1px solid #e5d2b8;
+  border-radius: 99px;
+  background: #faf2e3;
+  color: #86512e;
+  font-size: .82rem;
+  line-height: 1.4;
+  font-weight: 710;
+}
+html[data-campus-journey] .cj-privacy .cj-privacy-data { margin-top: 1.65rem; }
+html[data-campus-journey] .cj-privacy .cj-privacy-data h3,
+html[data-campus-journey] .cj-privacy .cj-privacy-document h3 {
+  margin: 0 0 .35rem;
+  font: 400 clamp(1.3rem, 1.9vw, 1.65rem)/1.24 var(--cj-display);
+  letter-spacing: -.015em;
+  color: var(--cj-green);
+}
+html[data-campus-journey] .cj-privacy .cj-privacy-helper {
+  color: var(--privacy-muted);
+  font-size: .9rem;
+  line-height: 1.55;
+  margin: .25rem 0 1rem;
+}
+html[data-campus-journey] .cj-privacy .details-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0,1fr));
+  align-items: stretch;
+  gap: .8rem;
+  margin: 0;
+}
+html[data-campus-journey] .cj-privacy .details-item {
+  display: grid;
+  align-content: start;
+  gap: .45rem;
+  min-width: 0;
+  margin: 0;
+  padding: 1.05rem 1.15rem;
+  border: 1px solid #d9e3d9;
+  border-radius: 11px;
+  background: #f7faf3;
+  overflow-wrap: anywhere;
+}
+html[data-campus-journey] .cj-privacy .details-item strong {
+  font-family: var(--cj-ui-font);
+  color: #20563f;
+  font-size: .94rem;
+  line-height: 1.4;
+  font-weight: 740;
+}
+html[data-campus-journey] .cj-privacy .details-item span {
+  color: #506657;
+  font-size: .91rem;
+  line-height: 1.58;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+html[data-campus-journey] .cj-privacy .cj-privacy-document {
+  display: grid;
+  justify-items: start;
+  gap: .55rem;
+  margin-top: 1.45rem;
+  padding: 1.2rem;
+  border: 1px solid #c5d9c6;
+  border-radius: 11px;
+  background: linear-gradient(130deg, #eaf3e8, #f3f7ee);
+}
+html[data-campus-journey] .cj-privacy .cj-privacy-document p {
+  margin: 0;
+  max-width: 75ch;
+  font-size: .9rem;
+  line-height: 1.55;
+  color: #506a57;
+}
+html[data-campus-journey] .cj-privacy .cj-privacy-document .btn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-top: .25rem;
+  padding: .65rem .95rem;
+  border: 1px solid #aacbb1;
+  border-radius: 9px;
+  font-size: .89rem;
+  font-weight: 700;
+  color: #174b3e;
+  background: #fffefa;
+}
+html[data-campus-journey] .cj-privacy .cj-privacy-warning {
+  margin-top: 1rem;
+  padding: 1rem 1.15rem;
+  border: 1px solid #e6ccb6;
+  border-left: 4px solid #ad6240;
+  border-radius: 10px;
+  background: #fff6eb;
+  color: #754b2c;
+}
+html[data-campus-journey] .cj-privacy .cj-privacy-warning strong {
+  display: block;
+  font-size: .93rem;
+  line-height: 1.5;
+  font-weight: 750;
+}
+html[data-campus-journey] .cj-privacy .cj-privacy-warning p {
+  margin: .35rem 0 0;
+  font-size: .89rem;
+  line-height: 1.63;
+}
+@media (max-width: 750px) {
+  html[data-campus-journey] .cj-privacy .details-grid {
+    grid-template-columns: minmax(0,1fr);
+  }
+  html[data-campus-journey] .cj-privacy .cj-privacy-preview-state {
+    border-radius: 12px;
+  }
+}
+@media (prefers-reduced-motion:reduce) {
+  html[data-campus-journey] .cj-privacy :is(.details-item,.btn) {
+    transition: none !important;
+    animation: none !important;
+  }
+}
