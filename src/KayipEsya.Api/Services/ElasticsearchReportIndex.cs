@@ -18,7 +18,7 @@ public sealed class ElasticsearchReportIndex(
     IServiceScopeFactory scopes,
     ILogger<ElasticsearchReportIndex> logger)
 {
-    private const string IndexName = "kayipesya-reports-v1";
+    private string IndexName => IntegrationNames.IndexName(configuration);
     public bool Enabled => configuration.GetValue<bool>("Elasticsearch:Enabled");
 
     private HttpClient Client()
