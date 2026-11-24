@@ -355,6 +355,9 @@
   }
   function filterSelect(label, key, options) {
     const select = make("select");
+    // Stable identifiers for browser form recognition; preserve API filter keys.
+    select.id = `admin-filter-${state.view}-${key}`;
+    select.name = key;
     select.setAttribute("aria-label", label);
     select.dataset.filter = key;
     for (const [value, title] of options) {

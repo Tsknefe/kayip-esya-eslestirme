@@ -391,6 +391,27 @@ class BrowserTests(unittest.TestCase):
         expect(self.page.get_by_role("heading", name="Yönetim paneli")).to_be_visible()
         expect(self.page.locator("#app-shell")).to_be_hidden()
 
+    def test_admin_filters_have_unique_ids_and_names(self) -> None:
+        self.login("admin@test.invalid")
+        for view, key, expected in (
+            ("Eşya ilanları", "reports", ["status", "reportType", "isHidden"]),
+            ("Sahiplik talepleri", "claims", ["status"]),
+            ("Moderasyon", "moderation", ["status"]),
+        ):
+            self.go(view)
+            controls = self.page.locator("#view-content select[data-filter]")
+            expect(controls).to_have_count(len(expected))
+            for field in expected:
+                control = self.page.locator(
+                    f"#view-content select[data-filter='{field}']"
+                )
+                expect(control).to_have_attribute("id", f"admin-filter-{key}-{field}")
+                expect(control).to_have_attribute("name", field)
+            ids = controls.evaluate_all("elements => elements.map(element => element.id)")
+            self.assertEqual(len(ids), len(set(ids)))
+        self.page.get_by_label("Şikâyet durumu").select_option("Escalated")
+        expect(self.page.locator("#admin-filter-moderation-status")).to_have_value("Escalated")
+
     def test_permissions_for_staff_moderator_and_denied_user(self) -> None:
         self.login("staff@test.invalid")
         expect(self.page.get_by_text("Görevli", exact=True).first).to_be_visible()
