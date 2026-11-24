@@ -50,3 +50,40 @@ test("an aborted or failed request releases its gate without retrying", async ()
   assert.equal(calls, 1);
   assert.equal(await run("claim:1", () => 201), 201);
 });
+
+test("claim context resolves only the signed-in user's own report", () => {
+  const {claimContext} = require("../user-portal/campus-trust.js");
+  const claim = {id:"claim-secret",lostReportId:"lost-1",foundReportId:"found-2"};
+  const ownReports = [
+    {id:"lost-1",title:"Siyah kablosuz kulaklık",category:"Elektronik",locationText:"Kütüphane"},
+    {id:"found-2",title:"Bulunan eşya",category:"Diğer",locationText:"Merkez"}
+  ];
+  const sent = claimContext(claim,false,[ownReports[0]]);
+  const received = claimContext(claim,true,[ownReports[1]]);
+  assert.deepEqual(sent,{
+    title:"Siyah kablosuz kulaklık",
+    relationship:"Kayıp eşyan için gönderdiğin başvuru",
+    meta:"Elektronik · Kütüphane",
+    hasOwnReport:true
+  });
+  assert.equal(received.title,"Bulunan eşya");
+  assert.equal(received.relationship,"Bulduğun eşya için gelen başvuru");
+});
+test("claim context never leaks opponent details, raw UUID or fabricated titles", () => {
+  const {claimContext} = require("../user-portal/campus-trust.js");
+  const claim = {
+    id:"11111111-1111-4111-8111-111111111111",
+    lostReportId:"lost-hidden",foundReportId:"found-own"
+  };
+  const sent = claimContext(claim,false,[{
+    id:"found-own",title:"Gizli bulunan eşya"
+  }]);
+  assert.equal(sent.hasOwnReport,false);
+  assert.equal(sent.title,"Kayıp eşyam için başvuru");
+  assert.equal(sent.meta,"");
+  assert.doesNotMatch(JSON.stringify(sent),/11111111|lost-hidden|Gizli bulunan/);
+  const missing = claimContext(claim,true,null);
+  assert.equal(missing.title,"Bulduğum eşyaya başvuru");
+  const emptyTitle = claimContext(claim,true,[{id:"found-own",title:"   "}]);
+  assert.equal(emptyTitle.title,"Bulduğum eşyaya başvuru");
+});

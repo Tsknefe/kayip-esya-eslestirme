@@ -130,3 +130,176 @@ html[data-campus-journey] .cj-privacy .details-item {
   html[data-campus-journey] .notification-item-actions { grid-column: 2; justify-content: start; }
   html[data-campus-journey] :is(.cj-claim-compare, .cj-privacy .details-item) { grid-template-columns: minmax(0,1fr); }
 }
+
+/* Phase 5.14: Accessible ownership-claim cards with meaningful, own-report titles.
+   No public/hidden opponent report is loaded for a card. */
+html[data-campus-journey] .cj-claim-lane {
+  margin-block: 1.35rem 2.15rem;
+  padding-top: .8rem;
+  border-top: 3px solid var(--cj-green);
+}
+html[data-campus-journey] .cj-claim-lane[data-lane="sent"] {
+  border-top-color: var(--cj-accent);
+}
+html[data-campus-journey] .cj-claim-lane-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .5rem 1.2rem;
+  padding: .35rem 0 .95rem;
+}
+html[data-campus-journey] .cj-claim-lane-header h2 {
+  margin: 0;
+  font-size: clamp(1.45rem, 2.2vw, 1.94rem);
+  line-height: 1.2;
+}
+html[data-campus-journey] .cj-claim-count {
+  display: inline-flex;
+  color: var(--cj-green);
+  background: var(--cj-mint);
+  border: 1px solid var(--cj-card-border);
+  border-radius: 999px;
+  padding: .38rem .75rem;
+  font-size: .81rem;
+  font-weight: 750;
+}
+html[data-campus-journey] .cj-claim-lane .stack {
+  display: grid;
+  gap: .8rem;
+}
+html[data-campus-journey] .cj-claim-lane .cj-claim-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 1rem 1.5rem;
+  align-items: start;
+  margin: 0;
+  padding: clamp(.95rem, 2.2vw, 1.35rem);
+  border: 1px solid var(--cj-card-border);
+  border-radius: 13px;
+  background: var(--cj-card-bg);
+  box-shadow: 0 4px 16px #143b2910;
+}
+html[data-campus-journey] .cj-claim-content {
+  display: block;
+  min-width: 0;
+  max-width: 74ch;
+}
+html[data-campus-journey] .cj-claim-role {
+  color: #9b4c3a;
+  font-size: .74rem;
+  font-weight: 750;
+  letter-spacing: .045em;
+  margin: 0 0 .5rem;
+}
+html[data-campus-journey] .cj-claim-row h3 {
+  margin: 0 0 .65rem;
+  font: 400 clamp(1.28rem, 2.1vw, 1.78rem)/1.2 var(--cj-display);
+  color: var(--cj-ink);
+  overflow-wrap: anywhere;
+}
+html[data-campus-journey] .cj-claim-content > .badge {
+  display: inline-flex;
+  border: 1px solid #c9dbc9;
+  border-radius: 999px;
+  padding: .3rem .65rem;
+  font-size: .79rem;
+  line-height: 1.3;
+  font-weight: 740;
+}
+html[data-campus-journey] .cj-claim-content > .badge.pending {
+  color: #79551e;
+  background: #fff3d9;
+  border-color: #ead7a9;
+}
+html[data-campus-journey] .cj-claim-content > .badge.approved {
+  color: #255e43;
+  background: #e8f2e8;
+  border-color: #bfd9c2;
+}
+html[data-campus-journey] .cj-claim-content > .badge.rejected,
+html[data-campus-journey] .cj-claim-content > .badge.cancelled {
+  color: #854435;
+  background: #faece6;
+  border-color: #eccdbf;
+}
+html[data-campus-journey] .cj-claim-content > .badge.delivered {
+  color: #315d53;
+  background: #e7f1ec;
+}
+html[data-campus-journey] .cj-claim-meta,
+html[data-campus-journey] .cj-claim-date {
+  color: var(--cj-muted);
+  font-size: .89rem;
+  line-height: 1.52;
+  margin: .65rem 0 0;
+  overflow-wrap: anywhere;
+}
+html[data-campus-journey] .cj-claim-history {
+  margin-top: .9rem;
+  max-width: 540px;
+  border-top: 1px solid var(--cj-card-border);
+  padding-top: .6rem;
+}
+html[data-campus-journey] .cj-claim-history summary {
+  display: list-item;
+  cursor: pointer;
+  padding: .35rem .1rem;
+  font-size: .89rem;
+  color: var(--cj-green);
+  font-weight: 680;
+}
+html[data-campus-journey] .cj-claim-history .cj-claim-timeline {
+  margin: .6rem 0;
+}
+html[data-campus-journey] .cj-claim-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  max-width: 430px;
+  gap: .5rem;
+}
+html[data-campus-journey] .cj-claim-actions .btn {
+  min-height: 44px;
+  padding: .6rem .85rem;
+  border-radius: 9px;
+  font-size: .88rem;
+  line-height: 1.42;
+  white-space: normal;
+  text-align: center;
+}
+html[data-campus-journey] .cj-trust-detail .cj-claim-compare section {
+  padding: 1rem;
+  border-radius: 9px;
+  overflow-wrap: anywhere;
+}
+html[data-campus-journey] .cj-trust-detail .cj-claim-compare h3 {
+  font-size: clamp(1.2rem, 1.7vw, 1.55rem);
+  line-height: 1.2;
+}
+@media (max-width: 1050px) {
+  html[data-campus-journey] .cj-claim-lane .cj-claim-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  html[data-campus-journey] .cj-claim-actions {
+    max-width: none;
+    justify-content: flex-start;
+    border-top: 1px solid var(--cj-card-border);
+    padding-top: .85rem;
+  }
+}
+@media (max-width: 570px) {
+  html[data-campus-journey] .cj-claim-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  html[data-campus-journey] .cj-claim-actions .btn {
+    width: 100%;
+  }
+  html[data-campus-journey] .cj-claim-lane-header {
+    align-items: flex-start;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-campus-journey] .cj-claim-row { animation: none; transition: none; }
+}

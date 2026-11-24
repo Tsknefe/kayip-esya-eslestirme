@@ -1146,15 +1146,15 @@
         otherReport = candidates.find(match => match.candidate.id === otherId)?.candidate;
       }
       const compare = create("div", {class:"cj-claim-compare"});
-      for (const [title, id, report] of [
-        ["Kayıp ilanı", data.lostReportId, isReceived ? otherReport : ownReport],
-        ["Bulunan ilanı", data.foundReportId, isReceived ? ownReport : otherReport]
+      for (const [title, report] of [
+        ["Kayıp ilanı", isReceived ? otherReport : ownReport],
+        ["Bulunan ilanı", isReceived ? ownReport : otherReport]
       ]) {
         const card = create("section");
         attach(card, node("h3", "", title),
-          node("strong", "", report?.title || "Görünür önizleme bulunmuyor."),
-          report ? node("p", "", [report.category, report.locationText].filter(Boolean).join(" · ")) : null,
-          node("p", "muted", `İlan numarası  ${id}`));
+          node("strong", "", report?.title || "İlan bilgisi gizli veya erişilemiyor."),
+          report ? node("p", "", [report.category, report.locationText].filter(Boolean).join(" · ")) :
+            node("p", "muted", "İlanın önizlemesi yalnızca yetkili erişimde gösterilir."));
         compare.append(card);
       }
       loading.remove();
@@ -1278,10 +1278,15 @@
     else window.KayipHandover.openIssue(host, item, ui);
   }
   async function claims(el) {
-    const [sent, received] = await Promise.all([
-      request("/api/v1/claims/mine"), request("/api/v1/claims/received")
+    const [sent, received, ownReportResponse] = await Promise.all([
+      request("/api/v1/claims/mine"), request("/api/v1/claims/received"),
+      request("/api/v1/reports/mine").catch(error => {
+        if (error.name === "AbortError") throw error;
+        return null; // Claim decisions still work if titles cannot be loaded.
+      })
     ]);
     if (!el.isConnected) return;
+    const ownReports = Array.isArray(ownReportResponse) ? ownReportResponse : [];
     state.sent = sent; state.received = received;
     const details = create("section", {class:"panel claim-details cj-trust-detail", id:"claim-detail"});
     details.hidden = true;
@@ -1292,16 +1297,26 @@
     ]) {
       const lane = create("section", {class:"cj-claim-lane","data-lane":isReceived ? "received" : "sent"});
       el.append(lane);
-      lane.append(node("h2", "", heading));
+      const laneHeader = create("div", {class:"cj-claim-lane-header"});
+      attach(laneHeader, node("h2", "", heading),
+        node("span", "cj-claim-count", items.length + " başvuru"));
+      lane.append(laneHeader);
       if (!items.length) {lane.append(empty("Bu bölümde henüz kayıt yok.")); continue;}
       const list=create("div", {class:"stack"});
       for (const c of items) {
-        const row=create("div", {class:"record cj-claim-row"}), info=create("div"), actions=create("div", {class:"actions"});
+        const context = trust.claimContext(c, isReceived, ownReports);
+        const row=create("article", {class:"record cj-claim-row"});
+        const info=create("div", {class:"cj-claim-content"});
+        const actions=create("div", {class:"actions cj-claim-actions"});
+        const history=create("details", {class:"cj-claim-history"});
+        attach(history, create("summary", {}, "Başvuru geçmişini görüntüle"), claimTimeline(c));
         attach(info,
-          node("h3", "", `Sahiplik talebi • ${c.id.slice(0,8)}`),
+          node("p", "cj-claim-role", context.relationship),
+          node("h3", "", context.title),
           badge(c.status),
-          claimTimeline(c),
-          node("p", "muted", `Kayıp ilan: ${c.lostReportId.slice(0,8)} · Bulunan ilan: ${c.foundReportId.slice(0,8)}`)
+          context.meta ? node("p", "cj-claim-meta", context.meta) : null,
+          node("p", "cj-claim-date", "Başvuru tarihi: " + dt(c.createdAtUtc)),
+          history
         );
         actions.append(button("Detayları gör", () => claimDetail(c, isReceived)));
         actions.append(button("Güvenli mesajlar", () => claimConversation(c, isReceived)));
