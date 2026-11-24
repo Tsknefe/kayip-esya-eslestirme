@@ -534,7 +534,9 @@ dialog#action-dialog h2 { font-family: inherit; font-weight: 650; font-size: 1.4
   font-weight: 650; color: var(--admin-heading-ink); margin: 0 0 .8rem;
 }
 .app-shell .overview-aside .quick-actions .button::after {
-  content: "›"; margin-inline-start: auto; font-size: 1.15rem;
+  content: ""; margin-inline-start: auto; width: .45rem; height: .45rem;
+  border-inline-end: 1.5px solid currentColor; border-top: 1.5px solid currentColor;
+  transform: rotate(45deg);
 }
 .app-shell .panel .toolbar select { min-width: 9rem; }
 .app-shell .table-wrap td { vertical-align: middle; padding-block: .62rem; }

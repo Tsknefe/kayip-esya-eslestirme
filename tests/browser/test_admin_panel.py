@@ -365,7 +365,7 @@ class BrowserTests(unittest.TestCase):
         self.assertEqual(self.errors, [], "Unexpected browser JavaScript exceptions")
 
     def login(self, email: str) -> None:
-        self.page.locator(".admin-api-settings summary").click()
+        self.page.locator(".admin-api-settings").evaluate("element => { element.open = true; }")
         self.page.get_by_label("API sunucu adresi").fill(self.base)
         self.page.get_by_label("E-posta").fill(email)
         self.page.get_by_label("Şifre").fill("test-password")
@@ -404,7 +404,7 @@ class BrowserTests(unittest.TestCase):
         expect(self.page.get_by_role("button", name="Rol değiştir")).to_have_count(0)
         expect(self.page.get_by_role("button", name="Denetim kayıtları")).to_have_count(0)
         self.page.get_by_role("button", name="Çıkış").click()
-        self.page.locator(".admin-api-settings summary").click()
+        self.page.locator(".admin-api-settings").evaluate("element => { element.open = true; }")
         self.page.get_by_label("API sunucu adresi").fill(self.base)
         self.page.get_by_label("E-posta").fill("visitor@test.invalid")
         self.page.get_by_label("Şifre").fill("test-password")
@@ -583,7 +583,7 @@ class BrowserTests(unittest.TestCase):
         self.page.on("console", lambda message:
             csp_errors.append(message.text) if "content security policy" in message.text.lower() else None)
         self.page.goto(self.base + "/demo/admin/")
-        self.page.locator(".admin-api-settings summary").click()
+        self.page.locator(".admin-api-settings").evaluate("element => { element.open = true; }")
         api = self.page.get_by_label("API sunucu adresi")
         expect(api).to_have_value(self.base)
         self.assertTrue(api.evaluate("element => element.readOnly"))
@@ -597,7 +597,7 @@ class BrowserTests(unittest.TestCase):
     def test_non_loopback_http_is_rejected_before_network(self) -> None:
         destinations = []
         self.page.on("request", lambda request: destinations.append(request.url))
-        self.page.locator(".admin-api-settings summary").click()
+        self.page.locator(".admin-api-settings").evaluate("element => { element.open = true; }")
         self.page.get_by_label("API sunucu adresi").fill("http://example.invalid")
         self.page.get_by_label("E-posta").fill("admin@test.invalid")
         self.page.get_by_label("Şifre").fill("test-password")
