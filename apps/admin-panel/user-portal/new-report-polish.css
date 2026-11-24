@@ -1,0 +1,381 @@
+/* Campus Journey Phase 5.11 — New report form; CSS-only enhancement to
+   existing working, validated three-step form. No submit behavior changes. */
+html[data-campus-journey] .cj-create {
+  --create-forest: #194d3d;
+  --create-muted: #557062;
+  --create-border: #d7e1d7;
+  --create-surface: #fffdf8;
+  max-width: 1100px;
+  width: 100%;
+  min-width: 0;
+  margin: .1rem 0 2.5rem;
+}
+html[data-campus-journey] .cj-create-lead {
+  display: grid;
+  gap: .45rem;
+  margin: 0 0 1.4rem;
+  max-width: 78ch;
+}
+html[data-campus-journey] .cj-create-eyebrow {
+  color: #9f4939;
+  font-size: .74rem;
+  line-height: 1.4;
+  letter-spacing: .1em;
+  font-weight: 750;
+  margin: 0;
+}
+html[data-campus-journey] .cj-create-subtitle {
+  margin: 0;
+  color: #243e31;
+  font-size: clamp(1.04rem, 1.35vw, 1.2rem);
+  line-height: 1.58;
+  font-weight: 580;
+}
+html[data-campus-journey] .cj-create-caption {
+  margin: 0;
+  color: var(--create-muted);
+  font-size: .9rem;
+  line-height: 1.55;
+}
+/* Three visible, informational steps. Native step controls remain below. */
+html[data-campus-journey] .cj-create .cj-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .72rem;
+  padding: 0;
+  margin: 0 0 1.15rem;
+  list-style: none;
+  counter-reset: create-step;
+}
+html[data-campus-journey] .cj-create .cj-steps > li {
+  counter-increment: create-step;
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  padding: .85rem .95rem;
+  min-height: 66px;
+  min-width: 0;
+  border: 1px solid var(--create-border);
+  border-top: 3px solid #cbd8cc;
+  border-radius: 11px;
+  background: #f4f5ed;
+  color: #647467;
+  font-weight: 630;
+  font-size: .91rem;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+html[data-campus-journey] .cj-create .cj-steps > li::before {
+  content: "0" counter(create-step);
+  display: grid;
+  place-items: center;
+  flex: 0 0 35px;
+  width: 35px;
+  height: 35px;
+  border: 1px solid #c9d9ca;
+  background: #e7eee5;
+  color: #52715d;
+  border-radius: 10px;
+  font-size: .81rem;
+  font-weight: 770;
+  font-variant-numeric: tabular-nums;
+}
+html[data-campus-journey] .cj-create .cj-steps > li[aria-current="step"] {
+  color: #1c4d39;
+  border-color: #b2d0bb;
+  border-top-color: #245d46;
+  background: #e9f3e9;
+  box-shadow: 0 4px 13px #183f2910;
+}
+html[data-campus-journey] .cj-create .cj-steps > li[aria-current="step"]::before {
+  color: #fff;
+  background: #1b543f;
+  border-color: #1b543f;
+}
+/* Clean, single sheet holds the editable step and all actions. */
+html[data-campus-journey] .cj-create form#new-report {
+  width: 100%;
+  display: block;
+  padding: clamp(1.2rem, 2.8vw, 2.35rem);
+  border: 1px solid var(--create-border);
+  border-radius: 15px;
+  background: var(--create-surface);
+  box-shadow: 0 6px 22px #173f2910;
+}
+html[data-campus-journey] .cj-create .cj-step {
+  border: 0;
+  min-inline-size: 0;
+  padding: 0;
+  margin: 0;
+}
+html[data-campus-journey] .cj-create .cj-step[hidden],
+html[data-campus-journey] .cj-create .cj-step-controls > [hidden] {
+  display: none !important;
+}
+html[data-campus-journey] .cj-create .cj-step > legend {
+  color: #1d3d2f;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: clamp(1.5rem, 2.15vw, 1.9rem);
+  letter-spacing: -.025em;
+  line-height: 1.18;
+  padding: 0 0 .8rem;
+  margin: 0 0 1.15rem;
+  border-bottom: 1px solid var(--create-border);
+  width: 100%;
+}
+html[data-campus-journey] .cj-create .form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.15rem 1.4rem;
+  align-items: start;
+}
+html[data-campus-journey] .cj-create .form-grid > .full { grid-column: 1 / -1; }
+html[data-campus-journey] .cj-create .form-grid label {
+  color: #28523e;
+  font-size: .91rem;
+  font-weight: 680;
+  line-height: 1.45;
+  margin: 0;
+  min-width: 0;
+}
+html[data-campus-journey] .cj-create :is(input,select,textarea) {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  margin-top: .45rem;
+  padding: .75rem .9rem;
+  min-height: 49px;
+  background: #fffefa;
+  color: #213d2f;
+  border: 1px solid #bfcfc0;
+  border-radius: 9px;
+  font-size: .96rem;
+  line-height: 1.45;
+}
+html[data-campus-journey] .cj-create textarea {
+  min-height: 112px;
+  resize: vertical;
+}
+html[data-campus-journey] .cj-create :is(input,select,textarea):focus-visible {
+  outline: 3px solid #9cbba7;
+  outline-offset: 2px;
+  border-color: #37775b;
+}
+html[data-campus-journey] .cj-create :is(input,textarea)::placeholder {
+  color: #7a8a80;
+  opacity: 1;
+}
+/* AI tools are opt-in and visually distinct from required form controls. */
+html[data-campus-journey] .cj-create .cj-draft-tool {
+  min-width: 0;
+  padding: .9rem 1.05rem;
+  margin: 0 0 .1rem;
+  border: 1px solid #bcd4c2;
+  border-radius: 11px;
+  background: linear-gradient(135deg, #eaf3e9, #f5f8ef);
+}
+html[data-campus-journey] .cj-create .cj-draft-tool > summary {
+  cursor: pointer;
+  color: #1f563d;
+  padding: .16rem 0;
+  font-weight: 740;
+  font-size: .96rem;
+  line-height: 1.5;
+}
+html[data-campus-journey] .cj-create .cj-draft-tool[open] > summary {
+  padding-bottom: .7rem;
+  margin-bottom: .85rem;
+  border-bottom: 1px solid #c9dacb;
+}
+html[data-campus-journey] .cj-create .cj-draft-tool h3 {
+  font-size: 1.04rem;
+  font-weight: 700;
+  color: #274b36;
+  margin: .1rem 0 .45rem;
+}
+html[data-campus-journey] .cj-create .cj-draft-tool .muted,
+html[data-campus-journey] .cj-create .category-hint .muted,
+html[data-campus-journey] .cj-create .report-location-choice .muted {
+  color: #567061;
+  font-size: .89rem;
+  line-height: 1.6;
+}
+html[data-campus-journey] .cj-create .cj-draft-tool .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+  margin-top: .75rem;
+}
+html[data-campus-journey] .cj-create .category-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  gap: .55rem 1rem;
+  padding: .8rem 1rem;
+  margin: -.25rem 0 .1rem;
+  border: 1px dashed #cbdaca;
+  border-radius: 10px;
+  background: #f5f8f1;
+}
+html[data-campus-journey] .cj-create .category-hint > p {
+  flex: 1 1 230px;
+  margin: .18rem 0;
+}
+html[data-campus-journey] .cj-create .btn {
+  min-height: 43px;
+  padding: .65rem .9rem;
+  border-radius: 9px;
+  font-size: .9rem;
+  line-height: 1.4;
+  font-weight: 670;
+}
+html[data-campus-journey] .cj-create .btn.primary {
+  background: #174b3e;
+  color: #fff;
+  border-color: #174b3e;
+}
+html[data-campus-journey] .cj-create .btn:not(.primary) {
+  border-color: #bdccbf;
+  color: #24533e;
+  background: #fffefa;
+}
+html[data-campus-journey] .cj-create .btn:disabled { cursor: not-allowed; }
+html[data-campus-journey] .cj-create .report-location-choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .65rem;
+  padding: 1rem 1.1rem;
+  margin-top: .35rem;
+  border: 1px solid #c8d9cd;
+  border-radius: 11px;
+  background: #f3f7ef;
+}
+html[data-campus-journey] .cj-create .report-location-choice > p {
+  flex: 1 1 100%;
+  margin: 0;
+}
+html[data-campus-journey] .cj-create .report-location-choice .campus-map {
+  flex: 1 1 100%;
+  min-width: 0;
+  width: 100%;
+  height: min(54vh, 490px);
+  border: 1px solid #bfd4c5;
+  border-radius: 10px;
+  overflow: hidden;
+}
+html[data-campus-journey] .cj-create .cj-review {
+  display: grid;
+  grid-template-columns: minmax(135px, .75fr) minmax(0, 1.7fr);
+  gap: 0 .85rem;
+  border: 1px solid var(--create-border);
+  border-radius: 10px;
+  background: #fdfdf8;
+  overflow: hidden;
+  margin: .75rem 0 1.2rem;
+}
+html[data-campus-journey] .cj-create .cj-review dt,
+html[data-campus-journey] .cj-create .cj-review dd {
+  margin: 0;
+  padding: .78rem .9rem;
+  border-bottom: 1px solid #e3e8dd;
+  font-size: .91rem;
+  line-height: 1.5;
+}
+html[data-campus-journey] .cj-create .cj-review dt {
+  background: #f0f4eb;
+  color: #325743;
+  font-weight: 700;
+}
+html[data-campus-journey] .cj-create .cj-review dd {
+  color: #263e31;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+html[data-campus-journey] .cj-create .cj-step .warning {
+  padding: .8rem 1rem;
+  border: 1px solid #eed7bd;
+  border-radius: 9px;
+  background: #fff7eb;
+  color: #7f522b;
+  font-size: .9rem;
+  line-height: 1.55;
+}
+html[data-campus-journey] .cj-create .cj-form-error:not(:empty) {
+  padding: .8rem 1rem;
+  border: 1px solid #edc6bb;
+  border-radius: 9px;
+  background: #fff0ea;
+  color: #923b2b;
+  font-size: .9rem;
+  line-height: 1.5;
+  margin: 1rem 0 0;
+}
+html[data-campus-journey] .cj-create .cj-step-controls {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: .65rem;
+  padding-top: 1.25rem;
+  margin-top: 1.25rem;
+  border-top: 1px solid var(--create-border);
+}
+html[data-campus-journey] .cj-create .cj-step-controls .btn {
+  min-width: 124px;
+}
+html[data-campus-journey] .cj-create .cj-step-controls button[type="submit"] {
+  padding-inline: 1.1rem;
+}
+@media (hover:hover) and (pointer:fine) {
+  html[data-campus-journey] .cj-create .cj-step-controls .btn:not(:disabled):hover,
+  html[data-campus-journey] .cj-create .category-hint .btn:not(:disabled):hover {
+    box-shadow: 0 5px 14px #174b3e14;
+    transform: translateY(-1px);
+  }
+}
+@media (max-width: 800px) {
+  html[data-campus-journey] .cj-create .form-grid {
+    grid-template-columns: minmax(0,1fr);
+  }
+  html[data-campus-journey] .cj-create .cj-steps { gap: .45rem; }
+  html[data-campus-journey] .cj-create .cj-steps > li {
+    display: grid;
+    justify-items: start;
+    align-content: center;
+    gap: .35rem;
+    padding: .7rem;
+    min-height: 100px;
+    font-size: .86rem;
+  }
+}
+@media (max-width: 520px) {
+  html[data-campus-journey] .cj-create .cj-steps > li {
+    padding: .52rem;
+    font-size: .78rem;
+  }
+  html[data-campus-journey] .cj-create .cj-steps > li::before {
+    width: 29px;
+    height: 29px;
+    flex-basis: 29px;
+  }
+  html[data-campus-journey] .cj-create form#new-report { padding: 1rem; }
+  html[data-campus-journey] .cj-create .cj-review {
+    grid-template-columns: minmax(0,1fr);
+  }
+  html[data-campus-journey] .cj-create .cj-review dt {
+    padding: .6rem .8rem .1rem;
+    border-bottom: 0;
+  }
+  html[data-campus-journey] .cj-create .cj-review dd { padding: .2rem .8rem .8rem; }
+  html[data-campus-journey] .cj-create .cj-step-controls { justify-content: stretch; }
+  html[data-campus-journey] .cj-create .cj-step-controls > .btn {
+    flex: 1 1 100%;
+  }
+}
+@media (prefers-reduced-motion:reduce) {
+  html[data-campus-journey] .cj-create :is(.btn,.cj-steps li) {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
+  }
+}

@@ -709,6 +709,14 @@
       pan.append(create("p", {role:"status"}, "İlan kaydediliyor…"));
       return;
     }
+    const intro = create("div", {class:"cj-create-lead"});
+    attach(intro,
+      node("p", "cj-create-eyebrow", "ÜÇ ADIMDA GÜVENLİ İLAN"),
+      node("p", "cj-create-subtitle",
+        "Eşyanı tanımla, konum ve tarihi belirt, bilgileri kontrol ederek ilanını oluştur."),
+      node("p", "cj-create-caption",
+        "Fotoğraf eklemek isteğe bağlıdır; ilan oluşturulduktan sonra eklenebilir."));
+    pan.append(intro);
     const draftState = reportDraft ??= {step:0};
     const voice = create("details", {class:"cj-draft-tool"});
     voice.append(node("summary", "", "Sesli veya metinle taslak"));
