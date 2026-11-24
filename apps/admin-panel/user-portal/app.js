@@ -1012,15 +1012,31 @@
     attach(intro,
       node("p","cj-search-eyebrow","KAMPÜSTE EŞYA BUL"),
       node("p","cj-search-lead",
-        "Eşya adı veya kampüste geçtiği yer üzerinden kayıp ve bulunan ilanları keşfet."),
+        "Eşya adı, kampüs konumu veya ayrıntılı filtrelerle aradığın ilanı bul."),
       node("p","cj-search-privacy",
         "Yalnızca görünür ilanlar listelenir. İlan fotoğrafları, paylaşım izni varsa açılır."));
     const form = create("form", {class:"cj-search-form",role:"search", "aria-label":"İlan arama"});
-    form.innerHTML = `<label>Başlık veya konum<input type="search" name="q" required minlength="2" maxlength="120" placeholder="Örn. kulaklık veya kütüphane"></label><button class="btn primary" type="submit">Ara</button>`;
+    form.innerHTML = `<label class="cj-search-query" for="cj-search-q">Eşya adı veya konum<input id="cj-search-q" type="search" name="q" minlength="2" maxlength="120" placeholder="Örn. kulaklık veya kütüphane"></label>
+      <button class="btn primary" type="submit">İlanları ara</button>
+      <fieldset class="cj-search-filters">
+        <legend>Aramayı daralt</legend>
+        <label for="cj-search-type">İlan türü<select id="cj-search-type" name="reportType"><option value="">Tümü</option><option value="Lost">Kayıp eşya</option><option value="Found">Bulunan eşya</option></select></label>
+        <label for="cj-search-category">Kategori<input id="cj-search-category" name="category" maxlength="80" placeholder="Örn. Kulaklık"></label>
+        <label for="cj-search-brand">Marka<input id="cj-search-brand" name="brand" maxlength="80" placeholder="Örn. JBL"></label>
+        <label for="cj-search-color">Renk<input id="cj-search-color" name="color" maxlength="80" placeholder="Örn. Siyah"></label>
+        <label for="cj-search-location">Konum<input id="cj-search-location" name="location" maxlength="80" placeholder="Örn. Kütüphane"></label>
+        <button class="btn cj-search-reset" type="reset">Filtreleri temizle</button>
+      </fieldset>`;
     const status = create("p", {class:"cj-inline-status",role:"status"},
-      "Aramak için eşya adından veya bulunduğu yerden en az iki karakter yaz.");
+      "Eşya adı veya konum yazabilir ya da en az bir filtre seçebilirsin.");
     const results = create("div", {class:"cj-search-results"});
     let pending;
+    form.addEventListener("reset", () => {
+      pending?.abort();
+      clear(results);
+      results.removeAttribute("aria-busy");
+      status.textContent = "Filtreler temizlendi. Yeni bir arama yapabilirsin.";
+    });
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
       pending?.abort();
@@ -1028,19 +1044,27 @@
       const signal = pending.signal;
       clear(results);
       results.removeAttribute("aria-busy");
-      const q = formValues(form).q.trim();
-      if (q.length < 2) {
-        status.textContent = "Arama alanına en az iki karakter yaz.";
+      const values = formValues(form);
+      const q = values.q.trim();
+      const filters = new URLSearchParams();
+      for (const name of ["reportType", "category", "brand", "color", "location"]) {
+        const value = values[name].trim();
+        if (value) filters.set(name, value);
+      }
+      const suffix = filters.size ? "&" + filters.toString() : "";
+      if (q.length === 1 || (!q && !suffix)) {
+        status.textContent = "En az iki karakter yaz veya bir filtre seç.";
         form.elements.q.focus();
         return;
       }
       status.textContent = "İlanlar aranıyor…";
       results.setAttribute("aria-busy", "true");
       try {
-        const data = await request("/api/v1/search/reports?q=" + encodeURIComponent(q) + "&limit=30", {signal});
-        if (!results.isConnected) return;
-        status.textContent = data.length ? `${data.length} ilan listelendi.` :
-          "Görünür ilan bulunamadı. Eşya adını kısaltmayı veya konum adını aramayı dene.";
+        const data = await request("/api/v1/search/reports?q=" + encodeURIComponent(q) + "&limit=30" + suffix, {signal});
+        if (signal.aborted || !results.isConnected) return;
+        status.textContent = data.length === 30 ? "İlk 30 ilan gösteriliyor. Daha dar bir arama yapabilirsin." :
+          data.length ? `${data.length} ilan listelendi.` :
+          "Görünür ilan bulunamadı. Filtreleri azaltmayı veya farklı bir eşya adı aramayı dene.";
         for (const {type, title, items} of core.partitionReports(data)) {
           if (!items.length) continue;
           const group = create("section", {class:"cj-search-group","data-kind":type});
@@ -1072,7 +1096,7 @@
         }
         if (results.childElementCount) journey?.settle(results);
       } catch (error) {
-        if (form.isConnected && error.name !== "AbortError") {
+        if (!signal.aborted && form.isConnected && error.name !== "AbortError") {
           status.textContent = "Arama tamamlanamadı. Bağlantıyı kontrol edip tekrar dene.";
         }
       } finally {

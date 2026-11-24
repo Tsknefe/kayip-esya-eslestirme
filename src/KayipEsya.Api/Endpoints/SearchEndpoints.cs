@@ -17,14 +17,75 @@ public static class SearchEndpoints
     }
 
     private static async Task<IResult> SearchAsync(
-        string q, ClaimsPrincipal principal, AppDbContext db,
-        ElasticsearchReportIndex search, CancellationToken ct, int limit = 20)
+        string? q, ClaimsPrincipal principal, AppDbContext db,
+        ElasticsearchReportIndex search, CancellationToken ct, int limit = 20,
+        string? reportType = null, string? category = null, string? brand = null,
+        string? color = null, string? location = null)
     {
         if (!CurrentUser.TryGetId(principal, out var currentUser))
             return Results.Unauthorized();
         q = (q ?? "").Trim();
-        if (q.Length < 2 || q.Length > 120 || limit < 1 || limit > 50)
-            return Results.BadRequest(new { message = "q 2-120 karakter, limit 1-50 olmali." });
+        reportType = reportType?.Trim();
+        category = category?.Trim();
+        brand = brand?.Trim();
+        color = color?.Trim();
+        location = location?.Trim();
+        var filters = new[] { category, brand, color, location };
+        var hasFilters = !string.IsNullOrEmpty(reportType) ||
+            filters.Any(value => !string.IsNullOrEmpty(value));
+        if (q.Length == 1 || q.Length > 120 || (!hasFilters && q.Length < 2) ||
+            limit < 1 || limit > 50 || filters.Any(value => value is { Length: > 80 }))
+            return Results.BadRequest(new { message = "Invalid search query, filter length or limit." });
+
+        ReportType? requestedType = null;
+        if (!string.IsNullOrEmpty(reportType))
+        {
+            if (string.Equals(reportType, "Lost", StringComparison.OrdinalIgnoreCase))
+                requestedType = ReportType.Lost;
+            else if (string.Equals(reportType, "Found", StringComparison.OrdinalIgnoreCase))
+                requestedType = ReportType.Found;
+            else
+                return Results.BadRequest(new { message = "Invalid report type." });
+        }
+
+        // Filter before limiting results. Elasticsearch's unfiltered top-N candidates
+        // cannot guarantee complete filtered results. Keep the legacy text-only path.
+        if (hasFilters)
+        {
+            var query = db.Reports.AsNoTracking().Where(r =>
+                r.Status == ReportStatus.Active && !r.IsHidden && r.OwnerId != currentUser);
+            if (requestedType is ReportType type)
+                query = query.Where(r => r.ReportType == type);
+            if (q.Length > 0)
+            {
+                var term = q.ToLowerInvariant();
+                query = query.Where(r => r.Title.ToLower().Contains(term) ||
+                    r.LocationText.ToLower().Contains(term));
+            }
+            if (!string.IsNullOrEmpty(category))
+            {
+                var term = category.ToLowerInvariant();
+                query = query.Where(r => r.Category.ToLower().Contains(term));
+            }
+            if (!string.IsNullOrEmpty(brand))
+            {
+                var term = brand.ToLowerInvariant();
+                query = query.Where(r => r.Brand != null && r.Brand.ToLower().Contains(term));
+            }
+            if (!string.IsNullOrEmpty(color))
+            {
+                var term = color.ToLowerInvariant();
+                query = query.Where(r => r.Color != null && r.Color.ToLower().Contains(term));
+            }
+            if (!string.IsNullOrEmpty(location))
+            {
+                var term = location.ToLowerInvariant();
+                query = query.Where(r => r.LocationText.ToLower().Contains(term));
+            }
+            var filtered = await query.OrderByDescending(r => r.CreatedAtUtc)
+                .ThenBy(r => r.Id).Take(limit).ToListAsync(ct);
+            return Results.Ok(filtered.Select(MatchPreview.From));
+        }
 
         // Elasticsearch is only a candidate generator. DB is always the authority.
         IReadOnlyList<Guid>? ids = null;

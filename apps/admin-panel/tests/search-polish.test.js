@@ -36,3 +36,15 @@ test("responsive search and form remain independent",()=>{
   assert.match(css,/@media \(max-width: 570px\)/);
   assert.doesNotMatch(css,/\.cj-create\s*\{/);
 });
+
+test("advanced search sends only nonempty allowlisted filters and guards stale results",()=>{
+  for(const name of ["reportType","category","brand","color","location"]){
+    assert.ok(search.includes('name="'+name+'"'));
+  }
+  assert.match(search,/new URLSearchParams\(\)/);
+  assert.match(search,/if \(value\) filters\.set\(name, value\)/);
+  assert.match(search,/signal\.aborted \|\| !results\.isConnected/);
+  assert.match(search,/form\.addEventListener\("reset"/);
+  assert.match(search,/İlk 30 ilan gösteriliyor/);
+  assert.match(css,/\.cj-search \.cj-search-filters/);
+});

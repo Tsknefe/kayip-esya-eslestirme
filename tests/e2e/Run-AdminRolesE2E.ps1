@@ -289,6 +289,11 @@ try {
     Assert-Check 'Hidden report never appears in search' (
         @($hiddenSearch.Data | Where-Object { $_.id -eq $rootReportId }).Count -eq 0)
 
+    $hiddenFiltered=Send-Http 'GET' '/api/v1/search/reports?reportType=Lost&category=Kulaklik' $null $member
+    Verify-Status 'Filtered search allowed while report hidden' $hiddenFiltered 200
+    Assert-Check 'Filtered search excludes hidden report' (
+        @($hiddenFiltered.Data | Where-Object { $_.id -eq $rootReportId }).Count -eq 0)
+
     $hiddenMatches=Send-Http 'GET' ('/api/v1/reports/'+$memberReportId+'/matches') $null $member
     Verify-Status 'Matching still works while source item active' $hiddenMatches 200
     Assert-Check 'Hidden candidate absent from matches' (
@@ -329,6 +334,22 @@ try {
     Verify-Status 'Search works after restoration' $visibleSearch 200
     Assert-Check 'Restored report returns to search' (
         @($visibleSearch.Data | Where-Object { $_.id -eq $rootReportId }).Count -eq 1)
+    $filtered=Send-Http 'GET' '/api/v1/search/reports?reportType=Lost&category=Kulaklik&brand=sony&color=Siyah&location=library' $null $member
+    Verify-Status 'Filter-only search accepts combined filters' $filtered 200
+    Assert-Check 'Combined filters return restored matching report' (
+        @($filtered.Data | Where-Object { $_.id -eq $rootReportId }).Count -eq 1)
+    $wrongBrand=Send-Http 'GET' '/api/v1/search/reports?q=Test%20lost&brand=JBL' $null $member
+    Verify-Status 'Text and brand filter combined' $wrongBrand 200
+    Assert-Check 'Wrong brand excludes matching title' (
+        @($wrongBrand.Data | Where-Object { $_.id -eq $rootReportId }).Count -eq 0)
+    $ownFiltered=Send-Http 'GET' '/api/v1/search/reports?reportType=Found' $null $member
+    Verify-Status 'Type-only search is allowed' $ownFiltered 200
+    Assert-Check 'Filter-only search excludes own report' (
+        @($ownFiltered.Data | Where-Object { $_.id -eq $memberReportId }).Count -eq 0)
+    Verify-Status 'Unknown report type rejected' (Send-Http 'GET' '/api/v1/search/reports?reportType=999' $null $member) 400
+    Verify-Status 'Empty search without filters rejected' (Send-Http 'GET' '/api/v1/search/reports?q=' $null $member) 400
+    Verify-Status 'Anonymous filter-only search denied' (Send-Http 'GET' '/api/v1/search/reports?reportType=Lost') 401
+
     $restoredMatch=Send-Http 'GET' ('/api/v1/reports/'+$memberReportId+'/matches') $null $member
     Verify-Status 'Matching works after report restore' $restoredMatch 200
     Assert-Check 'Restored report becomes a candidate again' (

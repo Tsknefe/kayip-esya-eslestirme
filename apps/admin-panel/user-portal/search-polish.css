@@ -275,3 +275,66 @@ html[data-campus-journey] .cj-search .cj-search-results[aria-busy="true"] {
     animation: none !important;
   }
 }
+
+/* Phase 5.20 — advanced search, scoped to the existing Campus Journey theme. */
+html[data-campus-journey] .cj-search .cj-search-filters {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .85rem 1rem;
+  min-inline-size: 0;
+  margin: .35rem 0 0;
+  padding: .9rem 0 0;
+  border: 0;
+  border-top: 1px solid var(--search-rule);
+}
+html[data-campus-journey] .cj-search .cj-search-filters legend {
+  padding: 0 .55rem 0 0;
+  color: var(--search-green);
+  font-weight: 700;
+  font-size: .87rem;
+}
+html[data-campus-journey] .cj-search .cj-search-filters input,
+html[data-campus-journey] .cj-search .cj-search-filters select {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 46px;
+  margin: .35rem 0 0;
+  padding: .65rem .8rem;
+  border: 1px solid #bbd0bf;
+  border-radius: 9px;
+  background: #fffefa;
+  color: #1d392a;
+  font: inherit;
+  font-weight: 400;
+}
+html[data-campus-journey] .cj-search .cj-search-filters :is(input, select, button):focus-visible {
+  outline: 3px solid var(--cj-focus, #277154);
+  outline-offset: 2px;
+}
+html[data-campus-journey] .cj-search .cj-search-reset {
+  align-self: end;
+  min-height: 46px;
+  border: 1px solid #bbd0bf;
+  background: #f4f7f1;
+  color: var(--search-green);
+  border-radius: 9px;
+}
+html[data-campus-journey] .cj-search .cj-search-item > summary > strong {
+  font-family: inherit;
+  font-size: clamp(1rem, 1.4vw, 1.16rem);
+  font-weight: 650;
+  letter-spacing: 0;
+}
+@media (max-width: 900px) {
+  html[data-campus-journey] .cj-search .cj-search-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 570px) {
+  html[data-campus-journey] .cj-search .cj-search-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  html[data-campus-journey] .cj-search .cj-search-reset { width: 100%; }
+}
