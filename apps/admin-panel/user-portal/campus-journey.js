@@ -102,13 +102,52 @@
     return line;
   }
 
+  // An abstract campus journey illustration, not a geographic map.
+  // The real opt-in campus map stays in its dedicated section.
+  function overviewScene() {
+    const scene = svg("svg", {viewBox:"0 0 420 190", class:"cj-overview-scene",
+      "aria-hidden":"true", focusable:"false"});
+    scene.append(
+      svg("path", {d:"M0 171H420 M30 166H390 M44 60L94 35L144 60 M253 55L305 31L355 55",
+        class:"cj-scene-lines"}),
+      svg("rect", {x:"46",y:"61",width:"96",height:"105",rx:"9",class:"cj-scene-building"}),
+      svg("rect", {x:"259",y:"56",width:"96",height:"110",rx:"9",class:"cj-scene-building"}),
+      svg("rect", {x:"162",y:"91",width:"76",height:"75",rx:"8",class:"cj-scene-building cj-scene-mid"}),
+      svg("path", {d:"M64 82h18v17H64z M94 82h18v17H94z M64 111h18v17H64z M94 111h18v17H94z M284 77h18v17h-18z M313 77h18v17h-18z M284 106h18v17h-18z M313 106h18v17h-18z M183 112h16v16h-16z M211 112h10v16h-10z",
+        class:"cj-scene-windows"}),
+      svg("path", {d:"M98 166v-23h22v23 M297 166v-23h22v23 M187 166v-22h22v22",
+        class:"cj-scene-doors"}),
+      svg("path", {d:"M97 156 C135 158 133 42 208 56 S282 137 314 126",
+        class:"journey-guide cj-scene-path-guide"}),
+      svg("path", {d:"M97 156 C135 158 133 42 208 56 S282 137 314 126",
+        class:"journey-stroke cj-scene-path",pathLength:"1"}),
+      svg("circle", {cx:"97",cy:"156",r:"8",class:"cj-scene-stop-ring"}),
+      svg("circle", {cx:"97",cy:"156",r:"4",class:"journey-origin"}),
+      svg("circle", {cx:"208",cy:"56",r:"6",class:"cj-scene-midpoint"}),
+      svg("circle", {cx:"314",cy:"126",r:"11",class:"journey-arrival"}),
+      svg("circle", {cx:"314",cy:"126",r:"5",class:"journey-end"})
+    );
+    return scene;
+  }
+
   function strip(title = "Yerleşke rotası", description =
     "Bir ilanı açıp bilgilerini inceleyin. Aktif ilanlar için eşleşmeleri karşılaştırabilirsiniz.") {
-    const aside = make("aside", "journey-field-note");
+    const aside = make("aside", "journey-field-note cj-route-card");
     aside.setAttribute("aria-label", title);
-    aside.append(make("p", "eyebrow", title.toLocaleUpperCase("tr-TR")), routeFigure(),
-      make("p", "", description));
-    route(aside.querySelector(".journey-stroke"), 100);
+    const header = make("div", "cj-route-head");
+    header.append(make("p", "eyebrow", title.toLocaleUpperCase("tr-TR")),
+      make("span", "cj-route-chip", "EŞYA YOLCULUĞU"));
+    const art = make("div", "cj-route-illustration");
+    art.append(overviewScene());
+    const steps = make("ol", "cj-route-steps");
+    for (const [n, label] of [["01","İlan oluştur"],["02","Eşleşmeyi incele"],["03","Güvenle teslim et"]]) {
+      const item = make("li");
+      item.append(make("span", "cj-route-step-number", n),
+        make("span", "", label));
+      steps.append(item);
+    }
+    aside.append(header, art, steps, make("p", "cj-route-description", description));
+    route(art.querySelector(".journey-stroke"), 170, 850);
     return aside;
   }
 

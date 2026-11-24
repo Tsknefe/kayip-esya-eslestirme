@@ -206,6 +206,30 @@
     if (notice) { message(notice); journey?.settle($("notice")); }
     if (state.token) refreshNotificationBadge().catch(()=>{});
   }
+  // Decorative SVG icons are assembled with DOM APIs; no HTML injection.
+  function overviewIcon(kind, extraClass = "") {
+    const strokes = {
+      report: "M5 4.5h9l5 5v10H5z M14 4.5v5h5 M8 13h8 M8 16h6",
+      sent: "M4 12.5 20 4l-4.5 16-3.4-6.3L4 12.5z M12.1 13.7 20 4",
+      received: "M4 5h16v12H4z M4 13h5l2 3h2l2-3h5 M8 9h8",
+      notification: "M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9 M10 20h4"
+    };
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("stroke", "currentColor");
+    svg.setAttribute("stroke-width", "1.7");
+    svg.setAttribute("stroke-linecap", "round");
+    svg.setAttribute("stroke-linejoin", "round");
+    svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("focusable", "false");
+    svg.setAttribute("class", "cj-overview-icon " + extraClass);
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("d", strokes[kind] || strokes.report);
+    svg.append(path);
+    return svg;
+  }
+
   async function home(el) {
     const unreadCount = request("/api/v1/notifications/unread-count").catch(error => {
       if (error.name === "AbortError") throw error;
@@ -226,15 +250,17 @@
     attach(links, button("Yeni ilan oluştur", () => goto("create", {focus:true}), "primary"),
       button("İlan ara", () => goto("search", {focus:true})));
     const records = create("dl", {class:"cj-ledger"});
-    for (const [label, value, page] of [
-      ["Aktif ilanlar", data.active, "mine"],
-      ["Gönderilen talepler", data.sent, "claims"],
-      ["Alınan talepler", data.received, "claims"],
-      ["Okunmamış bildirimler", data.unread, "notifications"]
+    for (const [label, value, page, kind] of [
+      ["Aktif ilanlar", data.active, "mine", "report"],
+      ["Gönderilen talepler", data.sent, "claims", "sent"],
+      ["Alınan talepler", data.received, "claims", "received"],
+      ["Okunmamış bildirimler", data.unread, "notifications", "notification"]
     ]) {
-      const stat = create("div");
+      const stat = create("div", {class:"cj-stat-card", "data-kind":kind});
       const name = create("dt");
-      name.append(button(label, () => goto(page, {focus:true})));
+      const action = button(label, () => goto(page, {focus:true}));
+      action.prepend(overviewIcon(kind));
+      name.append(action);
       attach(stat, name, node("dd", "", value === null ? "Alınamadı" : value));
       records.append(stat);
     }
@@ -245,9 +271,15 @@
     if (data.activity.length) {
       const list = create("ol", {class:"cj-activity"});
       for (const event of data.activity) {
-        const entry = create("li");
-        attach(entry, create("time", {datetime:event.date}, dt(event.date)),
+        const kind = event.page === "mine" ? "report" :
+          event.label.includes("gönderdin") ? "sent" : "received";
+        const entry = create("li", {class:"cj-activity-item", "data-kind":kind});
+        const badge = create("span", {class:"cj-activity-symbol", "aria-hidden":"true"});
+        badge.append(overviewIcon(kind));
+        const info = create("div", {class:"cj-activity-copy"});
+        attach(info, create("time", {datetime:event.date}, dt(event.date)),
           button(event.label, () => goto(event.page, {focus:true})));
+        attach(entry, badge, info);
         list.append(entry);
       }
       attach(side, node("h2", "", "Son hareketler"), list);

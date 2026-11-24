@@ -1,0 +1,355 @@
+/* Phase 5.8 — Campüs overview composition.
+   Visual only: live data and permissions still come from the backend. */
+html[data-campus-journey] .cj-overview {
+  grid-template-columns: minmax(0, 1.45fr) minmax(350px, .95fr);
+  align-items: start;
+  gap: clamp(1.4rem, 3vw, 3.2rem);
+}
+html[data-campus-journey] .cj-overview-summary { min-width: 0; }
+html[data-campus-journey] .cj-quick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .6rem;
+  margin: 0 0 1.1rem;
+}
+html[data-campus-journey] .cj-quick .btn { min-height: 44px; }
+html[data-campus-journey] .cj-ledger {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .9rem;
+  margin: 0;
+  border: 0;
+}
+html[data-campus-journey] .cj-ledger > .cj-stat-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  min-width: 0;
+  min-height: 152px;
+  gap: .9rem;
+  padding: 1rem 1.15rem;
+  background: #fffdf7;
+  border: 1px solid #d6ddd0;
+  border-radius: 14px;
+  box-shadow: 0 3px 12px #193e2b08;
+}
+html[data-campus-journey] .cj-stat-card::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  width: 150px;
+  height: 150px;
+  top: -88px;
+  right: -85px;
+  border-radius: 50%;
+  background: #dcebe117;
+  pointer-events: none;
+}
+html[data-campus-journey] .cj-stat-card[data-kind="report"] {
+  background: linear-gradient(135deg,#fffdf7 58%,#eff4e9);
+}
+html[data-campus-journey] .cj-stat-card[data-kind="sent"] {
+  background: linear-gradient(135deg,#fffdf7 58%,#faf0e6);
+}
+html[data-campus-journey] .cj-stat-card[data-kind="received"] {
+  background: linear-gradient(135deg,#fffdf7 58%,#edf2ef);
+}
+html[data-campus-journey] .cj-stat-card[data-kind="notification"] {
+  background: linear-gradient(135deg,#fffdf7 58%,#f4f0e7);
+}
+html[data-campus-journey] .cj-stat-card dt,
+html[data-campus-journey] .cj-stat-card dd { margin: 0; }
+html[data-campus-journey] .cj-stat-card dt .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: .7rem;
+  min-height: 38px;
+  white-space: normal;
+  text-align: left;
+  font-size: .92rem;
+  padding: 0;
+  line-height: 1.4;
+  color: #244a3a;
+}
+html[data-campus-journey] .cj-stat-card dt .btn:hover {
+  color: #12593f;
+  text-decoration: underline;
+  text-underline-offset: .22em;
+}
+html[data-campus-journey] .cj-stat-card dd {
+  align-self: flex-end;
+  font: 400 clamp(2.05rem, 3.2vw, 3rem)/1 var(--cj-display);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.05em;
+  color: var(--cj-green);
+}
+html[data-campus-journey] .cj-overview-icon {
+  width: 21px;
+  height: 21px;
+  flex: none;
+}
+html[data-campus-journey] .cj-stat-card .cj-overview-icon {
+  box-sizing: content-box;
+  padding: .52rem;
+  border-radius: 10px;
+  color: #235e4a;
+  background: #e7eee4;
+}
+html[data-campus-journey] .cj-stat-card[data-kind="sent"] .cj-overview-icon {
+  color: #94503e;
+  background: #f9e9dc;
+}
+html[data-campus-journey] .cj-stat-card[data-kind="notification"] .cj-overview-icon {
+  color: #8b691c;
+  background: #f5ecce;
+}
+
+/* A drawn, schematic journey — never presented as a real location map. */
+html[data-campus-journey] .cj-route-card {
+  overflow: hidden;
+  padding: clamp(.95rem, 1.9vw, 1.4rem);
+  border: 1px solid #c6d8ca;
+  border-radius: 15px;
+  background: linear-gradient(150deg, #edf5eb, #dfebe3);
+  box-shadow: 0 9px 26px #133a2610;
+}
+html[data-campus-journey] .cj-route-head {
+  display: flex;
+  justify-content: space-between;
+  gap: .75rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+html[data-campus-journey] .cj-route-head .eyebrow {
+  margin: 0;
+  color: #225340;
+  line-height: 1.4;
+}
+html[data-campus-journey] .cj-route-chip {
+  border: 1px solid #a8c5b1;
+  border-radius: 100px;
+  background: #f9fcf6ba;
+  color: #486f57;
+  padding: .28rem .62rem;
+  font-size: .67rem;
+  font-weight: 700;
+  letter-spacing: .08em;
+}
+html[data-campus-journey] .cj-route-illustration {
+  position: relative;
+  overflow: hidden;
+  padding: .3rem 0 .15rem;
+  background-image: radial-gradient(#426e5523 1px, transparent 1px);
+  background-size: 20px 20px;
+  border-radius: 9px;
+  margin-block: .9rem .65rem;
+}
+html[data-campus-journey] .cj-route-illustration svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: none;
+  overflow: visible;
+}
+html[data-campus-journey] .cj-scene-lines {
+  stroke: #8fa99a;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  fill: none;
+  opacity: .55;
+}
+html[data-campus-journey] .cj-scene-building {
+  fill: #f8fcf4;
+  stroke: #8dad9c;
+  stroke-width: 2;
+}
+html[data-campus-journey] .cj-scene-mid { fill: #d8e8db; }
+html[data-campus-journey] .cj-scene-windows {
+  fill: #b9d3c4;
+  stroke: #a9c7b5;
+  stroke-width: 1;
+}
+html[data-campus-journey] .cj-scene-doors {
+  fill: #c7d8ca;
+  stroke: #8dad9c;
+  stroke-width: 1.5;
+}
+html[data-campus-journey] .cj-scene-path-guide {
+  stroke: #577e69;
+  stroke-width: 2.3;
+  stroke-dasharray: 4 6;
+  opacity: .75;
+}
+html[data-campus-journey] .cj-scene-path {
+  stroke: #d95a42;
+  stroke-width: 4;
+  fill: none;
+  stroke-linecap: round;
+  filter: drop-shadow(0 2px 1px #cc533929);
+}
+html[data-campus-journey] .cj-scene-stop-ring {
+  fill: #f8fcf4;
+  stroke: #d95a42;
+  stroke-width: 2;
+}
+html[data-campus-journey] .cj-scene-midpoint { fill: #fff7e9; stroke: #d95a42; stroke-width: 2; }
+html[data-campus-journey] .cj-route-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0,1fr));
+  gap: .5rem;
+  padding: .65rem 0 .85rem;
+  margin: 0;
+  list-style: none;
+}
+html[data-campus-journey] .cj-route-steps li {
+  display: flex;
+  align-items: flex-start;
+  gap: .38rem;
+  min-width: 0;
+  color: #285745;
+  font-size: .73rem;
+  line-height: 1.35;
+  font-weight: 650;
+}
+html[data-campus-journey] .cj-route-step-number {
+  color: #b44b36;
+  font-size: .74rem;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+html[data-campus-journey] .cj-route-description {
+  margin: .55rem 0 0;
+  padding-top: .8rem;
+  border-top: 1px solid #b9cebe;
+  color: #4b6d59;
+  font-size: .88rem;
+  line-height: 1.5;
+}
+
+/* Recent activity: proper readable timeline-style cards. */
+html[data-campus-journey] .cj-overview-side h2 {
+  font-size: clamp(1.55rem, 2.2vw, 1.94rem);
+  line-height: 1.15;
+  margin: 1.45rem 0 .7rem;
+}
+html[data-campus-journey] .cj-activity {
+  display: grid;
+  gap: .55rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  list-style: none;
+}
+html[data-campus-journey] .cj-activity .cj-activity-item {
+  display: grid;
+  grid-template-columns: 42px minmax(0,1fr);
+  align-items: center;
+  gap: .7rem;
+  background: #fffdf7;
+  border: 1px solid #d9ded1;
+  border-radius: 12px;
+  padding: .72rem .85rem;
+  min-height: 73px;
+}
+html[data-campus-journey] .cj-activity-symbol {
+  display: grid;
+  place-items: center;
+  width: 39px;
+  height: 39px;
+  border: 1px solid #d2e1d5;
+  border-radius: 11px;
+  background: #eaf1e9;
+  color: #275744;
+}
+html[data-campus-journey] .cj-activity-item[data-kind="sent"] .cj-activity-symbol {
+  border-color: #f1d9ca;
+  background: #fcf0e5;
+  color: #ae5941;
+}
+html[data-campus-journey] .cj-activity-copy {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: .18rem;
+}
+html[data-campus-journey] .cj-activity-copy time {
+  display: block;
+  color: #698071;
+  font-size: .77rem;
+  line-height: 1.35;
+}
+html[data-campus-journey] .cj-activity-copy .btn {
+  text-align: left;
+  justify-content: flex-start;
+  white-space: normal;
+  min-height: 28px;
+  padding: 0;
+  color: #1e4c3b;
+  font-size: .91rem;
+  font-weight: 680;
+  line-height: 1.42;
+}
+html[data-campus-journey] .cj-activity-copy .btn:hover {
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+@media (hover: hover) and (pointer: fine) {
+  html[data-campus-journey] .cj-activity-item:hover {
+    border-color: #9bbca4;
+    box-shadow: 0 5px 18px #1b483c0d;
+  }
+}
+@media (max-width: 1150px) {
+  html[data-campus-journey] .cj-overview {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.25rem;
+  }
+  html[data-campus-journey] .cj-overview-side {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0,1fr));
+    gap: .7rem 1rem;
+  }
+  html[data-campus-journey] .cj-route-card { grid-column: 1; grid-row: 1 / 3; }
+  html[data-campus-journey] .cj-overview-side h2 { grid-column: 2; margin: 0; }
+  html[data-campus-journey] .cj-activity { grid-column: 2; align-self: start; }
+}
+@media (max-width: 800px) {
+  html[data-campus-journey] .cj-overview-side {
+    display: block;
+  }
+  html[data-campus-journey] .cj-overview-side h2 { margin-top: 1.2rem; }
+  html[data-campus-journey] .cj-ledger { gap: .65rem; }
+  html[data-campus-journey] .cj-ledger > .cj-stat-card { min-height: 136px; }
+}
+@media (max-width: 480px) {
+  html[data-campus-journey] .cj-ledger {
+    grid-template-columns: 1fr;
+    gap: .6rem;
+  }
+  html[data-campus-journey] .cj-ledger > .cj-stat-card {
+    min-height: 106px;
+    flex-direction: row;
+    align-items: center;
+  }
+  html[data-campus-journey] .cj-stat-card dd { align-self: center; }
+  html[data-campus-journey] .cj-route-steps { gap: .28rem; }
+  html[data-campus-journey] .cj-route-steps li {
+    display: block;
+    font-size: .7rem;
+  }
+  html[data-campus-journey] .cj-route-step-number {
+    display: block;
+    margin-bottom: .2rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-campus-journey] .cj-route-illustration *,
+  html[data-campus-journey] .cj-activity .cj-activity-item {
+    animation: none !important;
+    transition: none !important;
+  }
+}
