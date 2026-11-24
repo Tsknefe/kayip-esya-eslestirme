@@ -62,3 +62,250 @@
 @media (prefers-reduced-motion: reduce) {
   .notification-item { transition: none; }
 }
+
+/* Phase 5.15: notification inbox in the Campus Journey design language.
+   Keep all selectors scoped to notification widgets: no generic SVG styles. */
+html[data-campus-journey] .notification-bell {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  width: 46px;
+  min-width: 46px;
+  height: 46px;
+  padding: .55rem;
+  border-radius: 11px;
+  border: 1px solid var(--cj-card-border);
+  color: var(--cj-green);
+  background: var(--cj-card-bg);
+}
+html[data-campus-journey] .notification-bell .notification-bell-icon {
+  width: 21px;
+  height: 21px;
+  max-width: 21px;
+  max-height: 21px;
+  display: block;
+  flex: none;
+}
+html[data-campus-journey] .notification-bell .notification-bell-count {
+  font-size: .69rem;
+  line-height: 1.1;
+  min-width: 20px;
+  padding: .25rem .28rem;
+  color: #fff;
+  background: #a34536;
+}
+html[data-campus-journey] .notification-panel {
+  max-width: 1130px;
+  border-radius: 14px;
+  padding: clamp(1rem,2.5vw,1.8rem);
+  background: var(--cj-card-bg);
+  border: 1px solid var(--cj-card-border);
+}
+html[data-campus-journey] .cj-notification-intro {
+  display: grid;
+  gap: .35rem;
+  max-width: 74ch;
+  margin-bottom: 1.2rem;
+}
+html[data-campus-journey] .cj-notification-eyebrow {
+  color: #a34b39;
+  font-size: .73rem;
+  font-weight: 750;
+  line-height: 1.4;
+  letter-spacing: .09em;
+  margin: 0;
+}
+html[data-campus-journey] .cj-notification-lead {
+  font-size: clamp(1.04rem,1.55vw,1.19rem);
+  font-weight: 620;
+  color: var(--cj-ink);
+  line-height: 1.55;
+  margin: 0;
+}
+html[data-campus-journey] .cj-notification-privacy {
+  color: var(--cj-muted);
+  font-size: .9rem;
+  line-height: 1.58;
+  margin: 0;
+}
+html[data-campus-journey] .notification-panel .notification-actions {
+  display: flex;
+  align-items: center;
+  gap: .7rem;
+  border-bottom: 1px solid var(--cj-card-border);
+  padding-bottom: 1rem;
+  margin-bottom: .7rem;
+}
+html[data-campus-journey] .notification-panel .notification-actions .btn {
+  min-height: 44px;
+  padding: .65rem .9rem;
+  border: 1px solid #b7ccba;
+  border-radius: 9px;
+  color: var(--cj-green);
+  background: #fffefa;
+  font-size: .89rem;
+  font-weight: 680;
+}
+html[data-campus-journey] .notification-panel .cj-notification-summary {
+  display: inline-flex;
+  max-width: 100%;
+  padding: .4rem .75rem;
+  border: 1px solid #c7dccc;
+  border-radius: 999px;
+  color: #28543f;
+  background: #eaf2e8;
+  font-size: .83rem;
+  font-weight: 720;
+  line-height: 1.45;
+  margin: .25rem 0 1.1rem;
+}
+html[data-campus-journey] .notification-panel .notification-list {
+  display: grid;
+  gap: clamp(1.1rem,2vw,1.65rem);
+}
+html[data-campus-journey] .notification-panel .cj-notification-group {
+  border: 0;
+  margin: 0;
+  min-width: 0;
+}
+html[data-campus-journey] .notification-panel .cj-notification-group-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: .6rem 1rem;
+  padding: .15rem 0 .85rem;
+  border-bottom: 2px solid var(--cj-green);
+  margin-bottom: .75rem;
+}
+html[data-campus-journey] .notification-panel .cj-notification-group-header h3 {
+  font: 400 clamp(1.35rem,2.1vw,1.84rem)/1.17 var(--cj-display);
+  letter-spacing: -.022em;
+  color: var(--cj-green);
+  margin: 0;
+}
+html[data-campus-journey] .notification-panel .cj-notification-group-count {
+  color: var(--cj-green);
+  font-size: .83rem;
+  font-weight: 730;
+  white-space: nowrap;
+}
+html[data-campus-journey] .notification-panel .notification-item {
+  display: grid;
+  grid-template-columns: 48px minmax(0,1fr) auto;
+  align-items: center;
+  gap: .85rem 1.1rem;
+  margin: 0 0 .65rem;
+  padding: clamp(.85rem,1.6vw,1.1rem);
+  border: 1px solid var(--cj-card-border);
+  border-radius: 11px;
+  background: #fffefa;
+  min-width: 0;
+  box-shadow: 0 3px 13px #153c2a09;
+}
+html[data-campus-journey] .notification-panel .notification-item.unread {
+  border: 1px solid #bad5c1;
+  border-left: 4px solid var(--cj-green);
+  background: #ecf5ec;
+}
+html[data-campus-journey] .notification-panel .notification-item.read {
+  opacity: 1;
+  background: #f7f8f2;
+}
+html[data-campus-journey] .notification-panel .notification-item > .cj-notification-icon {
+  display: block;
+  padding: 10px;
+  width: 48px;
+  height: 48px;
+  border-radius: 11px;
+  color: var(--cj-green);
+  background: #e3eee3;
+  border: 1px solid #c6dacc;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+html[data-campus-journey] .notification-panel .notification-item-details h3 {
+  color: var(--cj-ink);
+  font-size: clamp(1.01rem,1.25vw,1.15rem);
+  line-height: 1.35;
+  font-weight: 720;
+  margin: 0 0 .35rem;
+}
+html[data-campus-journey] .notification-panel .notification-item-details time {
+  color: var(--cj-muted);
+  font-size: .81rem;
+  line-height: 1.4;
+  margin: .25rem 0;
+}
+html[data-campus-journey] .notification-panel .notification-state {
+  display: inline-flex;
+  border: 1px solid #c9d9c8;
+  border-radius: 999px;
+  padding: .2rem .55rem;
+  font-size: .75rem;
+  line-height: 1.3;
+  font-weight: 710;
+  color: #326247;
+  background: #e3f0e6;
+}
+html[data-campus-journey] .notification-panel .notification-item.read .notification-state {
+  color: #627467;
+  background: #eef0e9;
+}
+html[data-campus-journey] .notification-panel .notification-item-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: .5rem;
+  max-width: 330px;
+}
+html[data-campus-journey] .notification-panel .notification-item-actions .btn {
+  padding: .6rem .8rem;
+  border: 1px solid #bdcec0;
+  color: var(--cj-green);
+  background: #fffefa;
+  border-radius: 9px;
+  min-height: 42px;
+  font-size: .87rem;
+  line-height: 1.4;
+  white-space: normal;
+  text-align: center;
+}
+html[data-campus-journey] .notification-panel .notification-item-actions .btn:hover {
+  background: #e7f0e5;
+}
+@media (max-width: 940px) {
+  html[data-campus-journey] .notification-panel .notification-item {
+    grid-template-columns: 46px minmax(0,1fr);
+  }
+  html[data-campus-journey] .notification-panel .notification-item-actions {
+    grid-column: 2;
+    justify-content: flex-start;
+    max-width: none;
+  }
+}
+@media (max-width: 520px) {
+  html[data-campus-journey] .notification-panel .notification-item {
+    gap: .75rem;
+    padding: .85rem;
+  }
+  html[data-campus-journey] .notification-panel .notification-item > .cj-notification-icon {
+    width: 44px;
+    height: 44px;
+  }
+  html[data-campus-journey] .notification-panel .notification-item-actions {
+    grid-column: 1/-1;
+  }
+  html[data-campus-journey] .notification-panel .notification-item-actions .btn {
+    flex: 1 1 auto;
+  }
+}
+@media (prefers-reduced-motion:reduce) {
+  html[data-campus-journey] .notification-panel .notification-item {
+    animation: none;
+    transition: none;
+  }
+}

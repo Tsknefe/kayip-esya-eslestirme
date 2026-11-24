@@ -55,14 +55,20 @@
     const { request, create, attach, node, button, section, empty, message, dt, goto, refreshBadge, writeOnce, motion } = ui;
     const panel = section("Bildirimlerim");
     panel.classList.add("notification-panel");
-    panel.append(node("p", "muted",
-      "Bu liste yalnızca senin hesabına aittir. Bildirimlerde mesaj içeriği veya karşı tarafın kimliği gösterilmez."));
+    const intro = create("div", {class:"cj-notification-intro"});
+    attach(intro,
+      node("p", "cj-notification-eyebrow", "HESABINA ÖZEL BİLDİRİMLER"),
+      node("p", "cj-notification-lead", "Başvurularını ve güvenli teslim sürecini buradan takip et."),
+      node("p", "cj-notification-privacy",
+        "Bildirimlerde mesaj içeriği veya karşı tarafın kimliği gösterilmez."));
+    panel.append(intro);
     const actions = create("div", {class:"notification-actions"});
     const area = create("div", {class:"notification-list", "aria-live":"polite"});
     const reload = button("Bildirimleri yenile", () => load(), "secondary");
     const feedback = create("p", {role:"status",class:"cj-chat-feedback"});
+    const summary = create("p", {class:"cj-notification-summary",role:"status"});
     actions.append(reload);
-    attach(panel, actions, feedback, area);
+    attach(panel, actions, summary, feedback, area);
     host.append(panel);
 
     let generation = 0;
@@ -75,6 +81,10 @@
         if (!Array.isArray(raw)) throw new Error("Bildirim yanıtı geçersiz.");
         const items = notificationsOf(raw);
         area.replaceChildren();
+        const unread = items.filter(item => !item.isRead).length;
+        summary.textContent = items.length ?
+          `${items.length} bildirim · ${unread} okunmamış` :
+          "Henüz bildirimin yok";
         if (!items.length) {
           area.append(empty("Henüz bildirimin bulunmuyor."));
           await refreshBadge();
@@ -83,8 +93,12 @@
         for (const [read, heading] of [[false,"Okunmamış"],[true,"Okunmuş"]]) {
           const groupItems = items.filter(item => item.isRead === read);
           if (!groupItems.length) continue;
-          const group = create("section", {class:"cj-notification-group"});
-          group.append(node("h3", "", heading));
+          const group = create("section", {class:"cj-notification-group",
+            "aria-label":heading + " bildirimler"});
+          const groupHeader = create("div", {class:"cj-notification-group-header"});
+          attach(groupHeader, node("h3", "", heading),
+            node("span", "cj-notification-group-count", groupItems.length + " bildirim"));
+          group.append(groupHeader);
           for (const item of groupItems) {
             const card = create("article", {class:item.isRead ? "notification-item read" : "notification-item unread"});
             const details = create("div", {class:"notification-item-details"});
@@ -119,6 +133,7 @@
         await refreshBadge();
       } catch (err) {
         if (!host.isConnected || generation !== current) return;
+        summary.textContent = "Bildirimler şu anda görüntülenemiyor.";
         area.replaceChildren(empty("Bildirimler yüklenemedi. Yenile düğmesiyle tekrar dene."));
         message(err.message || "Bildirimler alınamadı.", true);
       }
