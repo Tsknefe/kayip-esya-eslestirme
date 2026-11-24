@@ -365,7 +365,8 @@ class BrowserTests(unittest.TestCase):
         self.assertEqual(self.errors, [], "Unexpected browser JavaScript exceptions")
 
     def login(self, email: str) -> None:
-        self.page.get_by_label("Backend API adresi").fill(self.base)
+        self.page.locator(".admin-api-settings summary").click()
+        self.page.get_by_label("API sunucu adresi").fill(self.base)
         self.page.get_by_label("E-posta").fill(email)
         self.page.get_by_label("Şifre").fill("test-password")
         self.page.get_by_role("button", name="Giriş yap").click()
@@ -392,7 +393,7 @@ class BrowserTests(unittest.TestCase):
 
     def test_permissions_for_staff_moderator_and_denied_user(self) -> None:
         self.login("staff@test.invalid")
-        expect(self.page.get_by_text("Staff", exact=True).first).to_be_visible()
+        expect(self.page.get_by_text("Görevli", exact=True).first).to_be_visible()
         expect(self.page.get_by_role("button", name="Moderasyon")).to_have_count(0)
         expect(self.page.get_by_role("button", name="Kullanıcılar")).to_have_count(0)
         expect(self.page.get_by_role("button", name="Denetim kayıtları")).to_have_count(0)
@@ -403,7 +404,8 @@ class BrowserTests(unittest.TestCase):
         expect(self.page.get_by_role("button", name="Rol değiştir")).to_have_count(0)
         expect(self.page.get_by_role("button", name="Denetim kayıtları")).to_have_count(0)
         self.page.get_by_role("button", name="Çıkış").click()
-        self.page.get_by_label("Backend API adresi").fill(self.base)
+        self.page.locator(".admin-api-settings summary").click()
+        self.page.get_by_label("API sunucu adresi").fill(self.base)
         self.page.get_by_label("E-posta").fill("visitor@test.invalid")
         self.page.get_by_label("Şifre").fill("test-password")
         self.page.get_by_role("button", name="Giriş yap").click()
@@ -418,10 +420,10 @@ class BrowserTests(unittest.TestCase):
         self.page.get_by_label("Yeni rol").select_option("Moderator")
         self.page.locator("#action-dialog").get_by_role("button", name="Rolü değiştir").click()
         expect(self.page.get_by_role("row").filter(has_text="Kaybeden Kullanıcı")).to_contain_text(
-            "Moderator"
+            "Moderatör"
         )
         self.go("Denetim kayıtları")
-        expect(self.page.get_by_role("table", name="Rol değişiklikleri")).to_contain_text("Moderator")
+        expect(self.page.get_by_role("table", name="Rol değişiklikleri")).to_contain_text("Moderatör")
         self.assertEqual(len(self.data.role_audit), 1)
 
     def test_moderation_visibility_and_audit_workflow(self) -> None:
@@ -435,7 +437,7 @@ class BrowserTests(unittest.TestCase):
         self.page.locator("#action-dialog").get_by_role("button", name="Kararı kaydet").click()
         self.page.get_by_label("Şikâyet durumu").select_option("Escalated")
         expect(self.page.get_by_role("table", name="Şikâyet incelemeleri")).to_contain_text(
-            "Escalated"
+            "Üst incelemede"
         )
         self.page.get_by_role("button", name="İlanı gizle").click()
         self.page.get_by_label("Gerekçe").fill(
@@ -476,7 +478,7 @@ class BrowserTests(unittest.TestCase):
         self.data.moderation[0]["status"] = "Escalated"
         self.go("Eşya ilanları")
         self.page.get_by_role("button", name="Gizle").first.click()
-        self.page.get_by_label("Escalated moderasyon dosyası ID").fill(guid(41))
+        self.page.get_by_label("Üst incelemedeki moderasyon dosyası kimliği").fill(guid(41))
         self.page.get_by_label("Gerekçe").fill(
             "Şikâyet incelendi, ilan geçici olarak gizlenmelidir."
         )
@@ -581,7 +583,8 @@ class BrowserTests(unittest.TestCase):
         self.page.on("console", lambda message:
             csp_errors.append(message.text) if "content security policy" in message.text.lower() else None)
         self.page.goto(self.base + "/demo/admin/")
-        api = self.page.get_by_label("Backend API adresi")
+        self.page.locator(".admin-api-settings summary").click()
+        api = self.page.get_by_label("API sunucu adresi")
         expect(api).to_have_value(self.base)
         self.assertTrue(api.evaluate("element => element.readOnly"))
         self.page.get_by_label("E-posta").fill("admin@test.invalid")
@@ -594,7 +597,8 @@ class BrowserTests(unittest.TestCase):
     def test_non_loopback_http_is_rejected_before_network(self) -> None:
         destinations = []
         self.page.on("request", lambda request: destinations.append(request.url))
-        self.page.get_by_label("Backend API adresi").fill("http://example.invalid")
+        self.page.locator(".admin-api-settings summary").click()
+        self.page.get_by_label("API sunucu adresi").fill("http://example.invalid")
         self.page.get_by_label("E-posta").fill("admin@test.invalid")
         self.page.get_by_label("Şifre").fill("test-password")
         self.page.get_by_role("button", name="Giriş yap").click()

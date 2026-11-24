@@ -163,6 +163,7 @@ class AdminRealApiTests(unittest.TestCase):
         page.route("**/*", local_only)
         page.goto(self.site)
         email, password, _, _ = self.accounts[role]
+        page.locator(".admin-api-settings summary").click()
         page.locator("#api-url").fill(self.api)
         page.locator("#email").fill(email)
         page.locator("#password").fill(password)

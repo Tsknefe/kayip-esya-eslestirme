@@ -10,7 +10,7 @@ const app = fs.readFileSync(path.join(root, "app.js"), "utf8");
 
 test("admin polish uses a versioned final stylesheet", () => {
   const links = [...html.matchAll(/<link rel="stylesheet" href="([^"]+)">/g)].map(m => m[1]);
-  assert.equal(links.at(-1), "./visual-consistency.css?v=5.18.1");
+  assert.equal(links.at(-1), "./visual-consistency.css?v=5.18.2");
 });
 test("admin heading hierarchy and metric typography are controlled", () => {
   assert.match(css, /body\[data-view="overview"\] \.app-shell \.heading-row h1\s*\{[^}]*font-size: clamp\(2rem, 2\.75vw, 2\.9rem\)/);

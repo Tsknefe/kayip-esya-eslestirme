@@ -35,7 +35,7 @@
     claims: ["TESLİM SÜREÇLERİ", "Sahiplik talepleri", "Bekleyen ve tamamlanan sahiplik başvuruları"],
     moderation: ["GÜVENLİK", "Moderasyon", "Şikâyetleri bağımsız biçimde değerlendirin"],
     users: ["ERİŞİM YÖNETİMİ", "Kullanıcılar", "Görevli ve yönetici rollerini inceleyin"],
-    audit: ["DENETİM", "İşlem kayıtları", "Rol ve ilan görünürlüğü değişiklikleri"]
+    audit: ["DENETİM", "Denetim kayıtları", "Rol ve ilan görünürlüğü değişiklikleri"]
   };
 
   function make(tag, className, text) {
@@ -63,6 +63,22 @@
   }
   const shortId = (s) => (typeof s === "string" ? s.slice(0, 8) : "—");
   const safeText = (s) => (s === null || s === undefined || s === "" ? "—" : String(s));
+  // Translate only known protocol values at explicit presentation sites.
+  const adminLabels = Object.freeze({
+    Found: "Bulunan", Lost: "Kayıp", Active: "Aktif", Resolved: "Çözüldü",
+    Cancelled: "İptal edildi", Pending: "Bekliyor", Approved: "Onaylandı",
+    Rejected: "Reddedildi", Delivered: "Teslim edildi", Dismissed: "Reddedildi",
+    Escalated: "Üst incelemede", User: "Kullanıcı", Staff: "Görevli",
+    Moderator: "Moderatör", Administrator: "Yönetici", Report: "İlan",
+    OwnershipClaim: "Sahiplik talebi", IncorrectInformation: "Hatalı bilgi",
+    InappropriateContent: "Uygunsuz içerik", SuspectedFraud: "Dolandırıcılık şüphesi",
+    Other: "Diğer"
+  });
+  function adminLabel(value, context = "") {
+    if (value === "Pending" && context === "claim") return "Onay bekliyor";
+    if (value === "Pending" && context === "moderation") return "İnceleme bekliyor";
+    return Object.hasOwn(adminLabels, value) ? adminLabels[value] : safeText(value);
+  }
   function ability(name) { return !!(state.session && state.session.capabilities[name]); }
   function settle(element) {
     if (reduced.matches || typeof element.animate !== "function") return;
@@ -165,7 +181,7 @@
     state.session = await http("GET", "/api/v1/admin/me");
     $("account-name").textContent = state.session.displayName;
     $("account-role").textContent = state.session.bootstrapAdministrator ?
-      "Başlangıç Yöneticisi" : state.session.role;
+      "Başlangıç Yöneticisi" : adminLabel(state.session.role);
     for (const button of document.querySelectorAll("[data-view]")) {
       button.hidden = !ability(viewCapabilities[button.dataset.view]);
     }
@@ -302,14 +318,14 @@
         $("view-content").setAttribute("aria-busy", "false");
     }
   }
-  function badge(text) {
+  function badge(text, context = "") {
     const content = safeText(text);
     let color = "";
-    if (["Active", "Approved", "Delivered", "Dismissed", "Found"].includes(content)) color = "green";
+    if (["Active", "Approved", "Delivered", "Resolved", "Found"].includes(content)) color = "green";
     if (["Pending", "Escalated", "Staff", "Lost"].includes(content)) color = "amber";
-    if (["Rejected", "Cancelled", "Gizli"].includes(content)) color = "red";
+    if (["Rejected", "Dismissed", "Cancelled", "Gizli"].includes(content)) color = "red";
     if (["Moderator", "Administrator", "Görünür"].includes(content)) color = "blue";
-    return make("span", "badge " + color, content);
+    return make("span", "badge " + color, adminLabel(content, context));
   }
   function actionButton(label, handler, destructive = false) {
     const button = make("button", "button small " + (destructive ? "danger" : "secondary"), label);
@@ -320,7 +336,7 @@
   function pageBar(count) {
     const wrapper = make("div", "pager");
     const start = count ? state.offset + 1 : 0;
-    put(wrapper, make("span", "", start + "–" + (state.offset + count) + " kayıt görüntüleniyor"));
+    put(wrapper, make("span", "", count ? start + "–" + (state.offset + count) + " kayıt görüntüleniyor" : "Bu sayfada kayıt bulunmuyor"));
     const controls = make("div", "pager-actions");
     const prev = actionButton("← Önceki", () => {
       state.offset = Math.max(0, state.offset - state.limit);
@@ -369,7 +385,10 @@
     panel.append(top);
     if (!rows.length) {
       const empty = make("div", "empty");
-      put(empty, make("strong", "", "Kayıt bulunamadı"), make("span", "", "Bu filtreye uygun veri bulunmuyor."));
+      const symbol = make("span", "empty-symbol", "≡");
+      symbol.setAttribute("aria-hidden", "true");
+      put(empty, symbol, put(make("div"), make("strong", "", "Kayıt bulunamadı"),
+        make("span", "", options.controls?.length ? "Bu filtreye uygun veri bulunmuyor." : "Bu bölümde görüntülenecek kayıt bulunmuyor.")));
       panel.append(empty);
     } else {
       const wrap = make("div", "table-wrap");
@@ -488,7 +507,7 @@
         queue.append(make("p", "muted", "Moderasyon kuyruk özeti alınamadı."));
       }
     }
-    put(aside, routeLine(), actions, queue);
+    put(aside, routeLine(), make("h2", "quick-heading", "Hızlı işlemler"), actions, queue);
     clear($("view-content")).append(put(layout, grid, aside));
   }
   async function showReports() {
@@ -507,8 +526,8 @@
       { label: "İŞLEM", render: (r) => {
         const bar = put(make("div", "action-bar"), actionButton("İlan detayı", () =>
           showReadOnly("İlan detayı", "Yönetim listesinde sunulan ilan bilgileri.", [
-            ["İlan",r.title],["İlan kimliği",r.id],["Kategori",r.category],["Tür",r.reportType],
-            ["Konum",r.locationText],["Kayıt tarihi",date(r.createdAtUtc)],["Durum",r.status],
+            ["İlan",r.title],["İlan kimliği",r.id],["Kategori",r.category],["Tür",adminLabel(r.reportType)],
+            ["Konum",r.locationText],["Kayıt tarihi",date(r.createdAtUtc)],["Durum",adminLabel(r.status)],
             ["Görünürlük",r.isHidden ? "Gizli" : "Görünür"]
           ])));
         if (r.isHidden && ability("canRestoreReports") && r.ownerId !== state.session.id)
@@ -536,16 +555,16 @@
     const rows = await http("GET", "/api/v1/admin/claims" + query({ status: state.filters.status || "" }));
     const columns = [
       { label: "TALEP", important: true, render: (r) => shortId(r.id) },
-      { label: "KAYIP İLAN", render: (r) => shortId(r.lostReportId) },
-      { label: "BULUNAN İLAN", render: (r) => shortId(r.foundReportId) },
-      { label: "DURUM", render: (r) => badge(r.status) },
+      { label: "KAYIP İLAN KİMLİĞİ", render: (r) => shortId(r.lostReportId) },
+      { label: "BULUNAN İLAN KİMLİĞİ", render: (r) => shortId(r.foundReportId) },
+      { label: "DURUM", render: (r) => badge(r.status, "claim") },
       { label: "OLUŞTURULDU", render: (r) => date(r.createdAtUtc) },
-      { label: "TESLİM", render: (r) => date(r.deliveredAtUtc) },
+      { label: "TESLİM", render: (r) => r.deliveredAtUtc ? date(r.deliveredAtUtc) : "Henüz teslim edilmedi" },
       { label: "AYRINTI", render: (r) => actionButton("Talep detayı", () =>
         showReadOnly("Talep detayı", "Sahiplik doğrulaması ve teslim işlemi yetkili taraflarca yapılır.", [
           ["Talep",r.id],["Kayıp ilan kimliği",r.lostReportId],["Bulunan ilan kimliği",r.foundReportId],
-          ["Başvuran kimliği",r.requesterId],["Durum",r.status],["Oluşturuldu",date(r.createdAtUtc)],
-          ["İncelendi",date(r.reviewedAtUtc)],["Teslim",date(r.deliveredAtUtc)]
+          ["Başvuran kimliği",r.requesterId],["Durum",adminLabel(r.status, "claim")],["Oluşturuldu",date(r.createdAtUtc)],
+          ["İncelendi",r.reviewedAtUtc ? date(r.reviewedAtUtc) : "Henüz incelenmedi"],["Teslim",r.deliveredAtUtc ? date(r.deliveredAtUtc) : "Henüz teslim edilmedi"]
         ])) }
     ];
     const controls = [filterSelect("Sahiplik talebi durumu", "status", [
@@ -562,15 +581,17 @@
     const cols = [
       { label: "DOSYA", important: true, render: (r) => shortId(r.id) },
       { label: "HEDEF", render: (r) => badge(r.targetType) },
-      { label: "GEREKÇE", render: (r) => safeText(r.reason) },
-      { label: "DURUM", render: (r) => badge(r.status) },
+      { label: "GEREKÇE", render: (r) => adminLabel(r.reason) },
+      { label: "DURUM", render: (r) => badge(r.status, "moderation") },
       { label: "OLUŞTURULDU", render: (r) => date(r.createdAtUtc) },
-      { label: "İNCELENDİ", render: (r) => date(r.reviewedAtUtc) },
+      { label: "İNCELENDİ", render: (r) => r.reviewedAtUtc ? date(r.reviewedAtUtc) : "Henüz incelenmedi" },
       { label: "İŞLEMLER", render: (r) => {
         const wrap = make("div", "action-bar");
         put(wrap, actionButton("İncele", () => showCaseDetail(r.id)));
         if (r.status === "Pending" && r.reporterId !== state.session.id) {
-          put(wrap, actionButton("Karar", () => decideCase(r)));
+          const decision = actionButton("Karar", () => decideCase(r));
+          decision.classList.add("decision-action");
+          put(wrap, decision);
         }
         if (r.status === "Escalated" && r.targetType === "Report" && ability("canHideReports") && r.reporterId !== state.session.id) {
           put(wrap, actionButton("İlanı gizle", () =>
@@ -591,19 +612,20 @@
     const cols = [
       { label: "KULLANICI", important: true, render: (r) => safeText(r.displayName) },
       { label: "KİMLİK", render: (r) => shortId(r.id) },
-      { label: "ROL", render: (r) => badge(r.role) },
-      { label: "İZİN KAPSAMI", render: (r) => ({
+      { label: "KAYITLI ROL", render: (r) => badge(r.role) },
+      { label: "İZİN KAPSAMI", render: (r) => r.id === state.session.id && state.session.bootstrapAdministrator ?
+        "Başlangıç yöneticisi (etkin yetki)" : ({
         User: "Kullanıcı portalı",
         Staff: "İlan ve talep kayıtlarını görüntüleme",
-        Moderator: "Kullanıcı listesi ve moderasyon işlemleri",
-        Administrator: "Denetim kayıtları ve ilan görünürlüğü yönetimi"
+        Moderator: "İlanlar, talepler, kullanıcılar ve moderasyon",
+        Administrator: "Moderasyon, denetim ve ilan görünürlüğü"
       })[r.role] ?? "—" },
       { label: "KAYIT TARİHİ", render: (r) => date(r.createdAtUtc) },
       { label: "İŞLEM", render: (r) => ability("canManageRoles") ?
         actionButton("Rol değiştir", () => changeRole(r)) : "—" }
     ];
     clear($("view-content")).append(makeTable("Kullanıcı hesapları",
-      "Bu liste kayıtlı rolleri gösterir. Rol atama yetkisi başlangıç yöneticisine aittir.", cols, rows,
+      "Kayıtlı roller gösterilir. Başlangıç yöneticisi yetkisi yapılandırmadan gelir; rol ataması yalnızca bu yetkiye aittir.", cols, rows,
       { paged: true }));
   }
   async function showAudit() {
@@ -765,7 +787,8 @@
     openDialog("Kullanıcı rolünü değiştir", safeText(user.displayName) +
       " için yeni yetki seçin. Bu işlem denetim kayıtlarına yazılır.",
       [["role-select", "Yeni rol", "select", [
-        ["User", "User"], ["Staff", "Staff"], ["Moderator", "Moderator"], ["Administrator", "Administrator"]
+        ["User", adminLabel("User")], ["Staff", adminLabel("Staff")],
+        ["Moderator", adminLabel("Moderator")], ["Administrator", adminLabel("Administrator")]
       ]]], "Rolü değiştir", async (values) => {
         if (values["role-select"] === user.role) throw new Error("Yeni rol mevcut rolle aynı.");
         await http("PUT", "/api/v1/admin/users/" + encodeURIComponent(user.id) + "/role", {
@@ -788,7 +811,7 @@
   }
   function changeVisibility(item, hidden, caseId = "") {
     const fields = [];
-    if (hidden) fields.push(["case-id", "Escalated moderasyon dosyası ID", "text"]);
+    if (hidden) fields.push(["case-id", "Üst incelemedeki moderasyon dosyası kimliği", "text"]);
     fields.push(["visibility-reason", "Gerekçe", "textarea"]);
     openDialog(hidden ? "İlanı gizle" : "İlanı geri aç",
       safeText(item.title) + ". Bu işlem yönetici görünürlük geçmişine kaydedilir.",
@@ -812,10 +835,10 @@
       if (serial !== state.viewLoadSerial || detail.signal.aborted) return;
       toast("");
       showReadOnly("Moderasyon dosyası", "Dosya ve inceleme gerekçeleri.", [
-        ["Dosya kimliği", info.id], ["Hedef", info.targetType], ["Hedef kimliği", info.targetId],
-        ["Gerekçe kategorisi", info.reason], ["Şikâyet eden", shortId(info.reporterId)],
-        ["Durum", info.status], ["Oluşturuldu", date(info.createdAtUtc)],
-        ["İnceleyen", shortId(info.reviewerId)], ["İnceleme tarihi", date(info.reviewedAtUtc)]
+        ["Dosya kimliği", info.id], ["Hedef", adminLabel(info.targetType)], ["Hedef kimliği", info.targetId],
+        ["Gerekçe kategorisi", adminLabel(info.reason)], ["Şikâyet eden", shortId(info.reporterId)],
+        ["Durum", adminLabel(info.status, "moderation")], ["Oluşturuldu", date(info.createdAtUtc)],
+        ["İnceleyen", shortId(info.reviewerId)], ["İnceleme tarihi", info.reviewedAtUtc ? date(info.reviewedAtUtc) : "Henüz incelenmedi"]
       ], [info.note, info.reviewNote], trigger);
     } catch (error) {
       if (serial === state.viewLoadSerial && !detail.signal.aborted && error.name !== "AbortError")

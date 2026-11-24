@@ -525,3 +525,41 @@ dialog#action-dialog h2 { font-family: inherit; font-weight: 650; font-size: 1.4
     transform: none !important;
   }
 }
+
+/* Phase 5.18.2 — shared visual rhythm and localized administration views. */
+.app-shell .overview-spread { align-items: stretch; }
+.app-shell .metrics { align-items: stretch; }
+.app-shell .overview-aside .quick-heading {
+  font-family: inherit; font-size: 1.13rem; line-height: 1.4;
+  font-weight: 650; color: var(--admin-heading-ink); margin: 0 0 .8rem;
+}
+.app-shell .overview-aside .quick-actions .button::after {
+  content: "›"; margin-inline-start: auto; font-size: 1.15rem;
+}
+.app-shell .panel .toolbar select { min-width: 9rem; }
+.app-shell .table-wrap td { vertical-align: middle; padding-block: .62rem; }
+.app-shell .table-wrap .primary-cell { font-weight: 650; }
+.app-shell .table-wrap .cell-value { min-width: 0; overflow-wrap: anywhere; }
+.app-shell .action-bar .button.decision-action {
+  color: #fff; background: var(--green); border-color: var(--green);
+}
+.app-shell .action-bar .button.decision-action:hover:not(:disabled) { background: #0e392e; }
+.app-shell .panel .empty { display: flex; gap: .8rem; align-items: center; padding: 1rem 1.3rem; }
+.app-shell .empty-symbol {
+  width: 2rem; height: 2rem; flex: none; display: grid; place-items: center;
+  border: 1px solid var(--admin-card-border); border-radius: 8px;
+  color: var(--green); background: var(--admin-subtle); font-size: 1.25rem;
+}
+.app-shell .panel .empty strong { font-weight: 650; margin-bottom: .15rem; }
+.app-shell #view-content > .pager {
+  margin-top: .75rem; border: 1px solid var(--admin-card-border);
+  border-radius: 12px;
+}
+.login-art { border-radius: 13px; overflow: hidden; }
+.login-card .login-footnote { font-size: .82rem; line-height: 1.6; }
+.login-card .button.primary { font-weight: 650; }
+@media (max-width: 650px) {
+  .app-shell .table-wrap td { padding-block: .45rem; align-items: center; }
+  .app-shell .panel .toolbar select { min-width: 0; }
+  .app-shell .panel .empty { padding: .9rem; }
+}
