@@ -450,14 +450,37 @@
     for (const [, items] of groups) actions.append(...items);
     return attach(wrap, info, actions);
   }
-  async function mine(el){
+  async function mine(el) {
     const reports = await request("/api/v1/reports/mine");
     if (!el.isConnected) return;
     state.reports = reports;
-    const hd=create("div",{class:"section-heading"});attach(hd,journey ? null : node("h2","","İlanlarım"),button("Yeni ilan oluştur",()=>goto("create",{focus:true}),"primary"));el.append(hd);if (journey) hd.classList.add("journey-ledger-heading");if(!state.reports.length){el.append(empty("Henüz kayıp veya bulunan eşya ilanın yok."));return;}const list=create("div",{class:"stack"});state.reports.forEach(r=>list.append(reportRow(r)));
+    const heading = create("div", {class:"section-heading"});
+    const createAction = button("Yeni ilan oluştur",
+      () => goto("create", {focus:true}), "primary");
+    if (journey) {
+      heading.classList.add("journey-ledger-heading");
+      const info = create("div", {class:"cj-mine-heading-copy"});
+      attach(info,
+        node("p", "cj-mine-summary",
+          "Kayıp ve bulunan ilanlarını incele, eşleşmeleri takip et ve fotoğraf işlemlerini yönet."),
+        node("span", "cj-mine-count", reports.length + " ilan kaydı"));
+      attach(heading, info, createAction);
+    } else {
+      attach(heading, node("h2", "", "İlanlarım"), createAction);
+    }
+    el.append(heading);
+    if (!reports.length) {
+      el.append(empty("Henüz kayıp veya bulunan eşya ilanın yok."));
+      return;
+    }
+    const list = create("div", {class:"stack"});
+    reports.forEach(report => list.append(reportRow(report)));
     if (!journey) { el.append(list); return; }
     list.classList.add("journey-ledger");
-    el.append(attach(node("div","journey-ledger-layout"), list, journey.strip()));
+    el.append(attach(node("div", "journey-ledger-layout"),
+      list,
+      journey.strip("İlan yönetimi",
+        "İlan kartını açarak eşleşmeleri, fotoğrafı ve gizlilik araçlarını yönetebilirsin.")));
   }
   function openMap(place) {
     // Deliberately no geolocation API, no background location sharing.

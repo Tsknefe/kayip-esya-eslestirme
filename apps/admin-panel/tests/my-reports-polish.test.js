@@ -1,0 +1,42 @@
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const dir = path.join(__dirname,"..","user-portal");
+const app = fs.readFileSync(path.join(dir,"app.js"),"utf8");
+const journey = fs.readFileSync(path.join(dir,"campus-journey.js"),"utf8");
+const html = fs.readFileSync(path.join(dir,"index.html"),"utf8");
+const css = fs.readFileSync(path.join(dir,"my-reports-polish.css"),"utf8");
+
+test("my reports style loads last, scoped to native report disclosure cards",()=>{
+  assert.match(html,/href="\.\/my-reports-polish\.css"/);
+  assert.ok(html.indexOf("visual-consistency.css") < html.indexOf("my-reports-polish.css"));
+  assert.match(css,/\.journey-ledger-layout \.journey-report-summary/);
+  assert.match(css,/\.journey-ledger-layout \.journey-item-mark svg/);
+  assert.match(css,/width: 26px/);
+  assert.match(css,/height: 26px/);
+  assert.match(css,/@media \(prefers-reduced-motion:reduce\)/);
+});
+test("my reports header uses live reports count and keeps normal fallback",()=>{
+  assert.match(app,/const reports = await request\("\/api\/v1\/reports\/mine"\)/);
+  assert.match(app,/reports\.length \+ " ilan kaydı"/);
+  assert.match(app,/if \(!journey\) \{ el\.append\(list\); return; \}/);
+  assert.match(app,/list\.classList\.add\("journey-ledger"\)/);
+});
+test("report type, state, actions and privacy tools are unchanged",()=>{
+  assert.match(journey,/row\.dataset\.reportType = report\.reportType === "Lost"/);
+  assert.match(journey,/row\.dataset\.status = report\.isHidden/);
+  assert.match(journey,/const row = make\("details", "journey-report"\)/);
+  assert.match(journey,/const disclosure = make\("details", "journey-tool-group"\)/);
+  assert.match(journey,/loadPrivateImage\(`\/api\/v1\/reports\//);
+  assert.match(app,/button\("Eşleşmeleri gör"/);
+  assert.match(app,/button\("Hibrit eşleştirme"/);
+  assert.match(app,/button\("Fotoğraf gizliliğini denetle"/);
+});
+test("responsive layout does not change overview or map components",()=>{
+  assert.match(css,/@media \(max-width: 760px\)/);
+  assert.match(css,/@media \(max-width: 540px\)/);
+  assert.doesNotMatch(css,/\.cj-overview\s*\{/);
+  assert.doesNotMatch(css,/\.cj-campus-map\s*\{/);
+});

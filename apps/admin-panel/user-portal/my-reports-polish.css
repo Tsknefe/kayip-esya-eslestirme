@@ -1,0 +1,362 @@
+/* Campus Journey Phase 5.10: "İlanlarım" visual refinement.
+   Intentionally scoped: DOES NOT affect overview counters or the campus map.
+   Restrained cards, predictable SVG sizing, accessible native details. */
+html[data-campus-journey] .journey-ledger-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem 1.6rem;
+  margin: .15rem 0 1.2rem;
+  padding: 0 0 1rem;
+  border-bottom: 1px solid #d7dfd5;
+}
+html[data-campus-journey] .cj-mine-heading-copy {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .55rem 1rem;
+  min-width: 0;
+}
+html[data-campus-journey] .cj-mine-summary {
+  max-width: 63ch;
+  color: #526b5e;
+  font-size: .93rem;
+  line-height: 1.55;
+  margin: 0;
+}
+html[data-campus-journey] .cj-mine-count {
+  color: #255643;
+  font-size: .78rem;
+  font-weight: 750;
+  letter-spacing: .03em;
+  white-space: nowrap;
+  background: #e8f1e9;
+  border: 1px solid #c4d9c9;
+  border-radius: 100px;
+  padding: .32rem .66rem;
+}
+html[data-campus-journey] .journey-ledger-heading > .btn {
+  flex: none;
+  min-height: 44px;
+  padding: .7rem 1.05rem;
+  border-radius: 9px;
+  font-size: .93rem;
+}
+html[data-campus-journey] .journey-ledger-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.8fr) minmax(230px, .65fr);
+  gap: clamp(1.1rem, 2.6vw, 2.5rem);
+  align-items: start;
+  min-width: 0;
+}
+html[data-campus-journey] .journey-ledger-layout > .journey-ledger {
+  display: grid;
+  gap: .85rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+html[data-campus-journey] .journey-ledger-layout .journey-report {
+  display: block;
+  min-width: 0;
+  border: 1px solid #d9e1d8;
+  border-radius: 13px;
+  background: #fffdf7;
+  overflow: hidden;
+  box-shadow: 0 3px 14px #193e2b08;
+  transition: border-color 170ms ease, box-shadow 170ms ease;
+}
+html[data-campus-journey] .journey-ledger-layout .journey-report[open] {
+  border-color: #a2bdad;
+  box-shadow: 0 8px 23px #193e2b10;
+}
+html[data-campus-journey] .journey-ledger-layout .journey-report-summary {
+  display: grid;
+  grid-template-columns: 54px minmax(0,1.1fr) minmax(125px,.62fr) 22px;
+  align-items: center;
+  gap: 1rem;
+  min-height: 104px;
+  padding: 1rem 1.2rem;
+  list-style: none;
+  cursor: pointer;
+  background: transparent;
+  transition: background-color 150ms ease;
+}
+html[data-campus-journey] .journey-ledger-layout .journey-report-summary::-webkit-details-marker { display: none; }
+html[data-campus-journey] .journey-ledger-layout .journey-report-summary:hover,
+html[data-campus-journey] .journey-ledger-layout .journey-report[open] > .journey-report-summary {
+  background: #f1f6ee;
+}
+html[data-campus-journey] .journey-ledger-layout .journey-item-mark {
+  display: grid;
+  place-items: center;
+  width: 54px;
+  height: 54px;
+  aspect-ratio: auto;
+  box-sizing: border-box;
+  border-radius: 11px;
+  border: 1px solid #c6d9cb;
+  background: #eaf2e9;
+  color: #255e48;
+}
+html[data-campus-journey] .journey-ledger-layout .journey-item-mark svg {
+  display: block;
+  width: 26px;
+  height: 26px;
+  max-width: 26px;
+  max-height: 26px;
+}
+html[data-campus-journey] .journey-ledger-layout .journey-report[data-report-type="lost"] .journey-item-mark {
+  color: #a34d38;
+  background: #faeee6;
+  border-color: #e8ccbb;
+}
+html[data-campus-journey] .journey-ledger-layout .journey-report-name {
+  display: grid;
+  align-content: center;
+  gap: .46rem;
+  min-width: 0;
+}
+html[data-campus-journey] .journey-ledger-layout .journey-report-name > strong {
+  display: block;
+  color: #1e382c;
+  font-family: Georgia, "Times New Roman", serif;
+  font-weight: 400;
+  font-size: clamp(1.22rem, 1.65vw, 1.62rem);
+  letter-spacing: -.021em;
+  line-height: 1.22;
+  overflow-wrap: anywhere;
+}
+html[data-campus-journey] .journey-ledger-layout .journey-report-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .35rem;
+}
+html[data-campus-journey] .journey-ledger-layout .journey-report-tags .badge {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  border-radius: 100px;
+  padding: .23rem .56rem;
+  border: 1px solid #ccdbcf;
+  background: #eef2e8;
+  color: #325b43;
+  font-size: .74rem;
+  font-weight: 720;
+  line-height: 1.3;
+  white-space: normal;
+}
+html[data-campus-journey] .journey-ledger-layout .journey-report-tags .badge.lost {
+  background: #f9ebe3;
+  border-color: #ead0c2;
+  color: #9d4a36;
+}
+html[data-campus-journey] .journey-ledger-layout .journey-report-tags .badge.found {
+  background: #e8f2eb;
+  border-color: #c6dfce;
+  color: #236347;
+}
+html[data-campus-journey] .journey-ledger-layout .journey-report-tags .badge.active {
+  background: #eaf1e7;
+  color: #286043;
+}
+html[data-campus-journey] .journey-ledger-layout .journey-report-tags .badge.hidden {
+  color: #7f463a;
+  background: #fbebdf;
+  border-color: #e8c7b5;
+}
+html[data-campus-journey] .journey-ledger-layout .journey-report-meta {
+  display: grid;
+  gap: .4rem;
+  min-width: 0;
+  color: #567064;
+  font-size: .85rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+html[data-campus-journey] .journey-ledger-layout .journey-arrow {
+  justify-self: end;
+  color: #8e6546;
+  font-size: 1.35rem;
+  line-height: 1;
+  transition: transform 180ms ease;
+}
+html[data-campus-journey] .journey-ledger-layout .journey-report[open] .journey-arrow {
+  transform: rotate(90deg);
+}
+html[data-campus-journey] .journey-ledger-layout .journey-report-detail {
+  padding: 1.1rem 1.2rem 1.25rem;
+  border-top: 1px solid #d9e1d8;
+  background: #fcfcf7;
+  color: #274637;
+}
+html[data-campus-journey] .journey-ledger-layout .journey-report-detail h3 {
+  font-size: clamp(1.25rem, 1.65vw, 1.65rem);
+  line-height: 1.23;
+  letter-spacing: -.022em;
+  margin: 0 0 .35rem;
+}
+html[data-campus-journey] .journey-ledger-layout .journey-report-detail p {
+  font-size: .91rem;
+  line-height: 1.58;
+  color: #526c5d;
+  margin: .3rem 0 .6rem;
+  overflow-wrap: anywhere;
+}
+html[data-campus-journey] .journey-ledger-layout .journey-main-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .55rem;
+  margin: 1rem 0;
+}
+html[data-campus-journey] .journey-ledger-layout .journey-main-actions .btn {
+  min-height: 44px;
+  font-size: .88rem;
+  border-radius: 8px;
+  padding: .6rem .85rem;
+}
+html[data-campus-journey] .journey-ledger-layout .journey-detail-tools {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: .55rem;
+  border: 0;
+  margin: .95rem 0 0;
+  padding: 0;
+}
+html[data-campus-journey] .journey-ledger-layout .journey-tool-group {
+  min-width: 0;
+  margin: 0;
+  border: 1px solid #d7e1d7;
+  border-radius: 9px;
+  background: #fffdf7;
+  overflow: hidden;
+}
+html[data-campus-journey] .journey-ledger-layout .journey-tool-group > summary {
+  display: list-item;
+  cursor: pointer;
+  min-height: 46px;
+  padding: .8rem 1rem;
+  color: #245742;
+  font-weight: 680;
+  font-size: .89rem;
+  line-height: 1.4;
+}
+html[data-campus-journey] .journey-ledger-layout .journey-tool-group > summary:hover,
+html[data-campus-journey] .journey-ledger-layout .journey-tool-group[open] > summary {
+  background: #eaf2e9;
+}
+html[data-campus-journey] .journey-ledger-layout .journey-tool-group > summary::marker { color: #a5563e; }
+html[data-campus-journey] .journey-ledger-layout .journey-tool-content {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+  padding: .85rem;
+  border-top: 1px solid #d7e1d7;
+}
+html[data-campus-journey] .journey-ledger-layout .journey-tool-content .btn,
+html[data-campus-journey] .journey-ledger-layout .journey-photo > .btn {
+  min-height: 42px;
+  padding: .55rem .8rem;
+  border-radius: 8px;
+  font-size: .86rem;
+  line-height: 1.42;
+  white-space: normal;
+}
+html[data-campus-journey] .journey-ledger-layout .journey-photo { margin: 0; flex-basis: 100%; }
+html[data-campus-journey] .journey-ledger-layout .journey-thumbnail {
+  max-width: min(100%, 280px);
+  height: auto;
+  border-radius: 8px;
+}
+html[data-campus-journey] .journey-ledger-layout > .journey-field-note {
+  min-width: 0;
+  position: sticky;
+  top: 1.3rem;
+  padding: 1.15rem;
+  border: 1px solid #bfd5c4;
+  border-radius: 12px;
+  background: linear-gradient(145deg,#e9f3e8,#f4f7ef);
+  color: #275640;
+  box-shadow: 0 6px 18px #193e2b0b;
+}
+html[data-campus-journey] .journey-ledger-layout > .journey-field-note .eyebrow {
+  color: #2c634b;
+  font-size: .72rem;
+  line-height: 1.4;
+}
+html[data-campus-journey] .journey-ledger-layout > .journey-field-note svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 90px;
+  margin: .6rem auto;
+}
+html[data-campus-journey] .journey-ledger-layout > .journey-field-note > p:last-child {
+  font-size: .89rem;
+  line-height: 1.6;
+  color: #4b6e59;
+}
+@media (hover:hover) and (pointer:fine) {
+  html[data-campus-journey] .journey-ledger-layout .journey-report:hover {
+    border-color: #98b8a2;
+    box-shadow: 0 8px 25px #193e2b12;
+  }
+}
+@media (max-width: 1120px) {
+  html[data-campus-journey] .journey-ledger-layout {
+    grid-template-columns: minmax(0,1fr);
+  }
+  html[data-campus-journey] .journey-ledger-layout > .journey-field-note {
+    position: static;
+    max-width: 720px;
+  }
+}
+@media (max-width: 760px) {
+  html[data-campus-journey] .journey-ledger-heading {
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+  html[data-campus-journey] .journey-ledger-layout .journey-report-summary {
+    grid-template-columns: 48px minmax(0,1fr) 22px;
+    gap: .6rem .8rem;
+    padding: .9rem;
+  }
+  html[data-campus-journey] .journey-ledger-layout .journey-item-mark {
+    width: 48px; height: 48px;
+    grid-column: 1; grid-row: 1 / 3;
+  }
+  html[data-campus-journey] .journey-ledger-layout .journey-item-mark svg {
+    width: 24px; height: 24px;
+  }
+  html[data-campus-journey] .journey-ledger-layout .journey-report-name {
+    grid-column: 2; grid-row: 1;
+  }
+  html[data-campus-journey] .journey-ledger-layout .journey-report-meta {
+    grid-column: 2; grid-row: 2;
+  }
+  html[data-campus-journey] .journey-ledger-layout .journey-arrow {
+    grid-column: 3; grid-row: 1 / 3;
+  }
+  html[data-campus-journey] .journey-ledger-layout .journey-report-detail { padding: .9rem; }
+}
+@media (max-width: 540px) {
+  html[data-campus-journey] .journey-ledger-layout .journey-detail-tools {
+    grid-template-columns: minmax(0,1fr);
+  }
+  html[data-campus-journey] .journey-ledger-layout .journey-main-actions {
+    display: grid;
+    grid-template-columns: minmax(0,1fr);
+  }
+  html[data-campus-journey] .journey-ledger-layout .journey-main-actions .btn:first-child {
+    grid-column: auto;
+  }
+}
+@media (prefers-reduced-motion:reduce) {
+  html[data-campus-journey] .journey-ledger-layout .journey-report,
+  html[data-campus-journey] .journey-ledger-layout .journey-arrow,
+  html[data-campus-journey] .journey-ledger-layout .journey-report-summary {
+    transition: none !important;
+    animation: none !important;
+  }
+}

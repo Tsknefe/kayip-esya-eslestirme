@@ -163,6 +163,10 @@
 
   function reportRow(info, actions, groups, report, loadPrivateImage) {
     const row = make("details", "journey-report");
+    row.dataset.reportType = report.reportType === "Lost" ? "lost" :
+      report.reportType === "Found" ? "found" : "other";
+    row.dataset.status = report.isHidden ? "hidden" :
+      report.status === "Active" ? "active" : "inactive";
     const summary = make("summary", "journey-report-summary");
     const heading = make("span", "journey-report-name");
     heading.append(make("strong", "", report.title));
