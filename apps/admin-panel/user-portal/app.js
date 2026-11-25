@@ -33,9 +33,11 @@
   const dt = v => { const n = new Date(v); return Number.isNaN(n.getTime()) ? "—" : n.toLocaleString("tr-TR", {dateStyle:"medium",timeStyle:"short"}); };
   const pct = n => typeof n === "number" && Number.isFinite(n) ? "%"+(n*100).toFixed(1) : "—";
   const scrollMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth";
-  const clearNotice = () => { $("notice").className=""; $("notice").textContent=""; };
+  let photoConflictReportId = null;
+  const clearNotice = () => { photoConflictReportId = null; $("notice").className=""; $("notice").textContent=""; };
   const noticeTimer = core.createNoticeTimer(clearNotice);
   const message = (s, error=false, autoDismiss=false) => {
+    photoConflictReportId = null;
     const n=$("notice");
     n.textContent=s;
     n.className="show"+(error?" error":"");
@@ -87,7 +89,12 @@
       if (response.status===403) reason="Bu işlem için erişim izniniz yok.";
       if (response.status===409) reason=path.includes("/identity") ? (typeof data.message === "string" ? data.message : "İlanın son sürümü değişti.") : path.includes("/photo/share/") ? (typeof data.message==="string" ? data.message : "Paylaşım güvenlik kontrolü nedeniyle reddedildi.") : "İşlem çakışması: kayıt zaten var veya durumu değişti.";
       if (response.status===429) reason="Çok fazla istek yapıldı; daha sonra tekrar deneyin.";
-      throw new Error(reason);
+      const existingPhoto = response.status === 409 && method === "POST" &&
+        /^\/api\/v1\/reports\/[^/]+\/photo\/\?autoRecognize=(true|false)$/.test(path) &&
+        data.message === "Bu bildirim icin bir fotograf zaten var. Once silmelisin.";
+      const error = new Error(existingPhoto ? "Bu ilanda zaten bir fotoğraf var. Mevcut fotoğrafı korumak için yeniden yükleme yapılmadı." : reason);
+      if (existingPhoto) error.code = "PHOTO_ALREADY_EXISTS";
+      throw error;
     }
     if (response.status===204)return null;
     const data = await response.json();
@@ -442,9 +449,9 @@
       attach(actions,
         button("Eşleşmeleri gör", () => matches(report,"matches"), "primary"),
         button("Hibrit eşleştirme", () => matches(report,"hybrid-matches")),
-        button("Fotoğraf yükle", () => uploadPhoto(report)));
+        button("Fotoğraf yükle", () => uploadPhoto(report), "secondary cj-photo-action"));
       map.push(button("Harita konumunu seç / düzenle", () => editMapLocation(report)));
-      analysis.push(button("Fotoğrafı analiz et", () => analyzeExistingPhoto(report)));
+      analysis.push(button("Fotoğrafı analiz et", () => analyzeExistingPhoto(report), "secondary cj-photo-action"));
       identity.push(
         button("Markayı yakından incele", () => window.KayipBrandFocus.open({
           report,host,request:scopedRequest,loadPhoto:loadPrivateImage,
@@ -453,10 +460,11 @@
         button("İlan bilgilerini düzelt", () => editIdentity(
           "İlan başlığı ve marka alanı güncellendi. Fotoğraf markası AI tarafından doğrulanmış sayılmaz.")));
       privacy.push(
-        button("Fotoğraf gizliliğini denetle", () => checkExistingPhotoPrivacy(report)),
+        button("Fotoğraf gizliliğini denetle", () => checkExistingPhotoPrivacy(report), "secondary cj-photo-action"),
         button("Fotoğraf paylaşımı / maskeleme", () => window.KayipPhotoShare.open({
-          report,host,request:scopedRequest,loadPhoto:loadPrivateImage,signal:scope
-        })));
+          report,host,request:scopedRequest,loadPhoto:loadPrivateImage,signal:scope,
+          onSuccess:() => { if (!scope.aborted && photoConflictReportId === report.id) hideMessage(); }
+        }), "secondary cj-photo-action"));
     }
     const groups = [
       ["Harita ve konum", map], ["Fotoğraf analizi", analysis],
@@ -534,10 +542,10 @@
       if(!file || scope.aborted)return;
       if(!["image/jpeg","image/png","image/webp"].includes(file.type)){message("Yalnızca JPEG, PNG veya WebP kullanılabilir.",true);return;}
       if(file.size <= 0 || file.size > 5*1024*1024){message("Fotoğraf en fazla 5 MB olabilir.",true);return;}
-      if ((await window.KayipPhotoConfirm.ask({title:"Fotoğraf güvenliği",message:"FOTOĞRAF GÜVENLİĞİ: Bu sürümde fotoğraflardaki kimlik, öğrenci numarası, yüz, QR kod ve özel bilgiler otomatik maskelemiyor. Bunları fotoğraftan kendin kaldırdın mı? Onaylarsan fotoğraf saklanır.",accept:"Kontrol ettim",signal:scope})) !== true || scope.aborted) return;
-      const wantsAi = await window.KayipPhotoConfirm.ask({title:"İsteğe bağlı yapay zekâ",message:"İSTEĞE BAĞLI YAPAY ZEKÂ: Fotoğrafın yalnızca yerel yapılandırılmış görsel modelle analiz edilmesini ister misin? Reddetmen fotoğraf yüklemeyi engellemez. AI henüz etkin olmayabilir.",accept:"Analiz et",signal:scope,decline:"Analiz etmeden devam et"});
+      if ((await window.KayipPhotoConfirm.ask({title:"Fotoğraf güvenliği",message:"Bu sürümde fotoğraflardaki kimlik, öğrenci numarası, yüz, QR kod ve özel bilgiler otomatik maskelenmiyor. Bunları fotoğraftan kendin kaldırdın mı? Onaylarsan fotoğraf saklanır.",accept:"Kontrol ettim",signal:scope})) !== true || scope.aborted) return;
+      const wantsAi = await window.KayipPhotoConfirm.ask({title:"İsteğe bağlı yapay zekâ",message:"Fotoğrafın yalnızca yerel yapılandırılmış görsel modelle analiz edilmesini ister misin? Reddetmen fotoğraf yüklemeyi engellemez. Yapay zekâ henüz etkin olmayabilir.",accept:"Analiz et",signal:scope,decline:"Analiz etmeden devam et"});
       if (wantsAi === null || scope.aborted) return;
-      if ((await window.KayipPhotoConfirm.ask({title:"Fotoğrafı yükle",message:`${report.title} ilanına fotoğraf yüklensin mi? Gerçek depolamaya kaydedilir.`,accept:"Fotoğrafı yükle",signal:scope})) !== true || scope.aborted) return;
+      if ((await window.KayipPhotoConfirm.ask({title:"Fotoğrafı yükle",message:`${report.title} ilanına fotoğraf yüklensin mi? Fotoğraf özel depoya kaydedilir; otomatik paylaşılmaz.`,accept:"Fotoğrafı yükle",signal:scope})) !== true || scope.aborted) return;
       const data=new FormData();data.append("file",file,file.name);
       try{
         const response=await request(`/api/v1/reports/${encodeURIComponent(report.id)}/photo/?autoRecognize=${wantsAi ? "true" : "false"}`,{method:"POST",form:data});
@@ -545,7 +553,12 @@
         const suggestion=info ? ` AI önerisi (otomatik kaydedilmedi): ${val(info.category)}, ${val(info.color)}, ${val(info.brand)}. Bu değerleri kontrol et; mevcut ilan otomatik güncellenmez.` : "";
         message("Fotoğraf yüklendi."+suggestion+(wantsAi && !info ? " Yapay zekâ yanıtı alınamadı veya model devre dışı." : ""), false, !wantsAi || Boolean(info));
         if(info && response.aiConsistency) renderVisionComparison(report, {consistency:response.aiConsistency});
-      }catch(e){if (!scope.aborted) message(e.message,true);}
+      }catch(e){
+        if (!scope.aborted) {
+          message(e.message,true);
+          if (e.code === "PHOTO_ALREADY_EXISTS") photoConflictReportId = report.id;
+        }
+      }
     },{once:true});
     picker.click();
   }

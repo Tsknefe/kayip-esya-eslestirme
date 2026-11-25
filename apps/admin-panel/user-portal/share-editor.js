@@ -7,6 +7,13 @@
     r.x < 1 && r.y < 1 && r.x + r.width <= 1 && r.y + r.height <= 1;
   const percentRect = (x, y, width, height) => ({x:x/100,y:y/100,width:width/100,height:height/100});
   const safeRegions = (list) => Array.isArray(list) && list.length <= 24 && list.every(validate);
+  function maskSummary(count, phase) {
+    const prefix = count + " gizleme bölgesi seçildi.";
+    if (phase === "ready") return prefix + " Güncel sunucu önizlemesi hazır; yayımlamak için incele ve onayla.";
+    if (phase === "published") return prefix + " Maskeli kopya yayımlandı.";
+    if (phase === "revoked") return prefix + " Paylaşım kapalı; yeniden paylaşmak için önizlemeyi hazırla.";
+    return prefix + " Yeni önizleme hazırlanana kadar paylaşım yapılamaz.";
+  }
 
   const create = (tag, cls, text) => {
     const el = document.createElement(tag);
@@ -28,7 +35,7 @@
       throw new Error("Beklenmeyen fotoğraf yanıtı.");
     return createImageBitmap(blob);
   }
-  async function open({report, host, request, loadPhoto, signal}) {
+  async function open({report, host, request, loadPhoto, signal, onSuccess}) {
     if (!root || !host || !report || !request || !loadPhoto) throw new Error("Eksik oturum bilgisi.");
     document.getElementById("share-editor")?.remove();
     const panel=create("section","panel share-editor");
@@ -40,7 +47,7 @@
     panel.append(heading,
       create("p","warning","Orijinal fotoğraf yalnızca sana özeldir. Maske, sunucuda ayrı JPEG dosyasının piksellerine kalıcı uygulanır; önizleme paylaşıldığı anlamına gelmez."),
       create("p","muted","Fotoğraf üzerinde fareyle dikdörtgen çizerek veya aşağıdaki yüzde alanlarını doldurarak hassas bölgeleri kapatabilirsin. En fazla 24 maske kullanılabilir."));
-    const status=create("p","share-status","Henüz paylaşım yapılmadı. Önce maskeleri seç ve sunucu önizlemesini hazırla.");
+    const status=create("p","share-status","Bu düzenleyicide henüz önizleme hazırlanmadı. Paylaşım durumunu değiştirmek için aşağıdaki araçları kullan.");
     status.setAttribute("role","status");status.setAttribute("aria-live","polite");
     const canvas=create("canvas","share-canvas");
     canvas.setAttribute("aria-label","Fotoğraf ve üzerine çizilecek gizleme bölgeleri. Klavyeyle erişim için yüzde alanlarını kullan.");
@@ -68,12 +75,13 @@
     function changed() {
       ready=false;
       staged?.close();staged=null;
-      maskList.textContent=`${masks.length} gizleme bölgesi seçildi. Yeni önizleme hazırlanana kadar paylaşım yapılamaz.`;
+      maskList.textContent=maskSummary(masks.length, "draft");
       if(base)display();
       review.checked=false;
       status.textContent="Seçimleri değiştirdin. Önizlemeyi yeniden hazırla. Daha önce yayımlanmış bir fotoğraf varsa, önizlemeyi hazırladığında paylaşımı kaldırılacak.";
     }
     function addRect(r) {
+      if (busy) return;
       if(masks.length>=24 || !validate(r)) throw new Error("Maske konumu geçersiz veya sınır aşıldı.");
       if(r.width < .01 || r.height < .01) throw new Error("Maske genişlik ve yüksekliği en az %1 olmalı.");
       masks.push(r); changed();
@@ -83,16 +91,23 @@
       if(ns.some(n=>!Number.isFinite(n)))throw new Error("Yüzde alanlarını kontrol et.");
       addRect(percentRect(...ns));
     });
-    const clear=btn("Seçimleri temizle",()=>{masks=[];changed();});
+    const clear=btn("Seçimleri temizle",()=>{if (busy) return;masks=[];changed();});
     const prepare=btn("Maskeli önizlemeyi hazırla",async()=>{
       if(busy || !base) return;
       if(!safeRegions(masks))throw new Error("Maskeler geçersiz.");
       busy=true;prepare.disabled=true;
+      ready=false;review.checked=false;
+      staged?.close();staged=null;
+      maskList.textContent=maskSummary(masks.length, "draft");
+      display();
+      status.textContent="Sunucu maskeli önizlemeyi hazırlıyor.";
       try {
         await request(path+"/share/prepare",{method:"POST",body:{rectangles:masks}});
         staged=await bitmapFromBlob(await loadPhoto(path+"/share/preview"));
         ready=true;display(staged);
+        maskList.textContent=maskSummary(masks.length, "ready");
         status.textContent="Özel maskeleme önizlemesi hazır. Taslak paylaşılmadı. Görseldeki tüm hassas alanları gözle kontrol et.";
+        if (panel.isConnected && !signal?.aborted) onSuccess?.();
       } finally {busy=false;prepare.disabled=false;}
     },"primary");
     const reviewRow=create("label","share-review");
@@ -100,22 +115,30 @@
     reviewRow.append(review, document.createTextNode("Sunucunun hazırladığı maskelenmiş önizlemeyi inceledim; paylaşılacak görüntüde hassas bilgi olmadığını ayrıca kontrol ettim."));
     const publish=btn("Onaylayarak paylaş",async()=>{
       if(busy || !ready || !review.checked) throw new Error("Önce güncel önizlemeyi hazırla, incele ve onay kutusunu işaretle.");
-      const approved = await root.KayipPhotoConfirm.ask({title:"Maskelenmiş fotoğrafı paylaş",message:"Bu işlem maskelenmiş kopyayı diğer GİRİŞ YAPMIŞ kullanıcılara açar. Fotoğrafı dikkatle inceledin mi?",accept:"Onaylayarak paylaş",signal});
+      const approved = await root.KayipPhotoConfirm.ask({title:"Maskelenmiş fotoğrafı paylaş",message:"Bu işlem maskelenmiş kopyayı diğer giriş yapmış kullanıcılara açar. Fotoğrafı dikkatle inceledin mi?",accept:"Onaylayarak paylaş",signal});
       if (approved !== true || signal?.aborted || !panel.isConnected || busy || !ready || !review.checked) return;
       busy=true;publish.disabled=true;
       status.textContent="Sunucu maskelenmiş kopyayı yeniden gizlilik analizinden geçiriyor. Risk tespit edilirse paylaşım engellenecek.";
       try {
         await request(path+"/share/publish",{method:"POST",body:{confirmManualReview:true}});
+        maskList.textContent=maskSummary(masks.length, "published");
         status.textContent="Paylaşım açıldı. Yalnızca maskelenmiş kopya gösterilebilir; ham fotoğraf özel kalır. İstediğin zaman paylaşımı durdurabilirsin.";
+        if (panel.isConnected && !signal?.aborted) onSuccess?.();
       } catch(e) {
         status.textContent="Paylaşım etkinleştirilemedi. Model risk bulmuş, yanıt verememiş veya taslak değişmiş olabilir. Hassas alanları yeniden kontrol et.";
         throw e;
       } finally {busy=false;publish.disabled=false;}
     },"primary");
     const revoke=btn("Paylaşımı durdur",async()=>{
-      await request(path+"/share/revoke",{method:"POST"});
-      ready=false;review.checked=false;
-      status.textContent="Paylaşım kaldırıldı. Ham fotoğraf ve özel önizleme yalnızca sana açık kalır.";
+      if (busy) return;
+      busy=true;revoke.disabled=true;
+      try {
+        await request(path+"/share/revoke",{method:"POST"});
+        ready=false;review.checked=false;
+        maskList.textContent=maskSummary(masks.length, "revoked");
+        status.textContent="Paylaşım kaldırıldı. Ham fotoğraf ve özel önizleme yalnızca sana açık kalır.";
+        if (panel.isConnected && !signal?.aborted) onSuccess?.();
+      } finally {busy=false;revoke.disabled=false;}
     },"danger");
     buttons.append(add,clear,prepare,publish,revoke);
     panel.append(canvas,tools,maskList,buttons,reviewRow,status,
@@ -125,7 +148,7 @@
     const loc=(evt)=>{const rect=canvas.getBoundingClientRect();return {x:Math.max(0,Math.min(1,(evt.clientX-rect.left)/rect.width)),y:Math.max(0,Math.min(1,(evt.clientY-rect.top)/rect.height))};};
     canvas.addEventListener("pointerdown",evt=>{if(!base||busy)return;drawing=loc(evt);canvas.setPointerCapture(evt.pointerId);});
     canvas.addEventListener("pointerup",evt=>{
-      if(!drawing || !base) return;
+      if(!drawing || !base || busy) {drawing=null;return;}
       const end=loc(evt), start=drawing;drawing=null;
       const rect={x:Math.min(start.x,end.x),y:Math.min(start.y,end.y),width:Math.abs(end.x-start.x),height:Math.abs(end.y-start.y)};
       try{addRect(rect);}catch(e){status.textContent=e.message;}
@@ -169,7 +192,7 @@
     if (panel.isConnected) panel.scrollIntoView({block:"nearest",behavior:window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth"});
   }
 
-  const exposed={validate,safeRegions,percentRect,open,viewShared};
+  const exposed={validate,safeRegions,percentRect,maskSummary,open,viewShared};
   if(typeof module !== "undefined" && module.exports)module.exports=exposed;
   if(root)root.KayipPhotoShare=exposed;
 })(typeof window === "undefined" ? null : window);

@@ -1,0 +1,78 @@
+/* Phase 5.21.2: owner photo tools only. The search viewer keeps its own layout. */
+html[data-campus-journey] :is(.vision-review, .photo-privacy-review, #share-editor) {
+  background: var(--cj-card-bg);
+  border-color: var(--cj-card-border);
+  color: var(--cj-ink);
+  padding: clamp(1rem, 2.5vw, 1.65rem);
+}
+html[data-campus-journey] :is(.vision-review, .photo-privacy-review, #share-editor) > .section-heading {
+  margin: 0 0 1rem;
+  flex-wrap: wrap;
+  gap: .8rem;
+}
+html[data-campus-journey] :is(.vision-review, .photo-privacy-review, #share-editor) > .section-heading h2 {
+  font: 400 var(--cj-heading-md)/1.25 var(--cj-display);
+  letter-spacing: -.02em;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+html[data-campus-journey] :is(.vision-review, .photo-privacy-review, #share-editor) .btn:not(.primary):not(.danger),
+html[data-campus-journey] .btn.cj-photo-action {
+  background: var(--cj-card-bg);
+  color: var(--cj-green);
+  border-color: var(--cj-rule);
+}
+html[data-campus-journey] #share-editor .btn.primary {
+  color: white;
+  background: var(--cj-green);
+  border-color: var(--cj-green);
+}
+html[data-campus-journey] #share-editor .btn.danger {
+  color: #963829;
+  background: #fff6ef;
+  border-color: #d7b3a7;
+}
+html[data-campus-journey] :is(.vision-review, .photo-privacy-review, #share-editor) .btn {
+  min-height: 44px;
+}
+html[data-campus-journey] :is(.vision-review, .photo-privacy-review, #share-editor) :is(.muted,.hint),
+html[data-campus-journey] #share-editor :is(.share-tools label,.share-review) {
+  color: var(--cj-muted);
+}
+html[data-campus-journey] .vision-review .vision-field {
+  background: #f1f5ee;
+  border-color: var(--cj-card-border);
+}
+html[data-campus-journey] .vision-review .vision-field strong { color: var(--cj-green); }
+html[data-campus-journey] :is(.vision-review, .photo-privacy-review, #share-editor) .warning {
+  color: #805019;
+  line-height: 1.65;
+}
+html[data-campus-journey] #share-editor .share-canvas {
+  background: #f0f2eb;
+  border-color: var(--cj-card-border);
+}
+html[data-campus-journey] #share-editor .share-tools input {
+  background: var(--cj-card-bg);
+  color: var(--cj-ink);
+  border-color: var(--cj-rule);
+}
+html[data-campus-journey] #share-editor .share-review input { accent-color: var(--cj-green); }
+html[data-campus-journey] #share-editor .share-status {
+  background: #eef4eb;
+  border: 1px solid var(--cj-card-border);
+  color: var(--cj-ink);
+  overflow-wrap: anywhere;
+}
+@media (max-width: 480px) {
+  html[data-campus-journey] #share-editor .share-actions .btn {
+    flex: 1 1 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+@media (forced-colors: active) {
+  html[data-campus-journey] :is(.vision-review, .photo-privacy-review, #share-editor) .btn:focus-visible {
+    outline: 3px solid Highlight;
+  }
+}
