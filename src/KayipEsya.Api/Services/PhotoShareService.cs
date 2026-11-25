@@ -189,16 +189,34 @@ public sealed class PhotoShareService(PhotoStorage original)
         finally { gate.Release(); }
     }
 
-    public async Task DeleteAllAsync(Guid id, CancellationToken ct)
+    // Serialize creation with deletion and share operations for this report.
+    // This gate is process-local; it does not coordinate independent API replicas.
+    public async Task<PhotoSaveStatus> SaveOriginalAsync(
+        Guid id, IFormFile upload, CancellationToken ct)
     {
         var gate = Gate(id);
         await gate.WaitAsync(ct);
         try
         {
+            var status = await original.SaveAsync(id, upload, ct);
+            if (status == PhotoSaveStatus.Saved)
+                Revisions.AddOrUpdate(id, 1L, static (_, old) => old + 1);
+            return status;
+        }
+        finally { gate.Release(); }
+    }
+
+    public async Task<bool> DeleteAllAsync(Guid id, CancellationToken ct)
+    {
+        var gate = Gate(id);
+        await gate.WaitAsync(ct);
+        try
+        {
+            if (!original.Exists(id)) return false;
             Revisions.AddOrUpdate(id, 1L, static (_, old) => old + 1);
             if (File.Exists(Shared(id))) File.Delete(Shared(id));
             if (File.Exists(Draft(id))) File.Delete(Draft(id));
-            original.Delete(id);
+            return original.Delete(id);
         }
         finally { gate.Release(); }
     }

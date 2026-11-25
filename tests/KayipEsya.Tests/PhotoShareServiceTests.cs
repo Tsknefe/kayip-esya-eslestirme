@@ -37,7 +37,7 @@ public sealed class PhotoShareServiceTests
             using var stream = new MemoryStream(bytes);
             var form = new FormFile(stream, 0, bytes.Length, "file", "test.jpg");
             Assert.Equal(PhotoSaveStatus.Saved,
-                await Storage.SaveAsync(Id, form, CancellationToken.None));
+                await Share.SaveOriginalAsync(Id, form, CancellationToken.None));
         }
 
         public ValueTask DisposeAsync()
@@ -144,9 +144,86 @@ public sealed class PhotoShareServiceTests
         Assert.True(await fixture.Share.PublishIfUnchangedAsync(
             fixture.Id, scan.Value.Bytes, scan.Value.Version, CancellationToken.None));
 
-        await fixture.Share.DeleteAllAsync(fixture.Id, CancellationToken.None);
+        Assert.True(await fixture.Share.DeleteAllAsync(fixture.Id, CancellationToken.None));
         Assert.False(fixture.Storage.Exists(fixture.Id));
+        Assert.False(File.Exists(fixture.Storage.FullPath(fixture.Id, thumbnail: true)));
         Assert.Null(await fixture.Share.ReadDraftAsync(fixture.Id, CancellationToken.None));
         Assert.Null(await fixture.Share.ReadSharedAsync(fixture.Id, CancellationToken.None));
     }
+
+    [Fact]
+    public async Task ReuploadRequiresNewDraftAndRejectsOldScanEvenForIdenticalPhoto()
+    {
+        await using var fixture = new Fixture();
+        var ct = CancellationToken.None;
+        await fixture.UploadAsync();
+        await fixture.Share.PrepareAsync(fixture.Id, [], ct);
+        var old = await fixture.Share.ReadDraftSnapshotAsync(fixture.Id, ct);
+        Assert.NotNull(old);
+        Assert.True(await fixture.Share.PublishIfUnchangedAsync(
+            fixture.Id, old.Value.Bytes, old.Value.Version, ct));
+
+        Assert.True(await fixture.Share.DeleteAllAsync(fixture.Id, ct));
+        Assert.False(await fixture.Share.DeleteAllAsync(fixture.Id, ct));
+        await fixture.UploadAsync();
+        Assert.Null(await fixture.Share.ReadDraftAsync(fixture.Id, ct));
+        Assert.Null(await fixture.Share.ReadSharedAsync(fixture.Id, ct));
+        await fixture.Share.PrepareAsync(fixture.Id, [], ct);
+        Assert.False(await fixture.Share.PublishIfUnchangedAsync(
+            fixture.Id, old.Value.Bytes, old.Value.Version, ct));
+        Assert.Null(await fixture.Share.ReadSharedAsync(fixture.Id, ct));
+    }
+
+    private sealed class BlockingUpload(IFormFile inner) : IFormFile
+    {
+        public TaskCompletionSource<bool> Entered { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource<bool> Release { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public string ContentType => inner.ContentType;
+        public string ContentDisposition => inner.ContentDisposition;
+        public IHeaderDictionary Headers => inner.Headers;
+        public long Length => inner.Length;
+        public string Name => inner.Name;
+        public string FileName => inner.FileName;
+        public Stream OpenReadStream() => inner.OpenReadStream();
+        public void CopyTo(Stream target) => inner.CopyTo(target);
+        public async Task CopyToAsync(Stream target, CancellationToken cancellationToken = default)
+        {
+            Entered.TrySetResult(true);
+            await Release.Task.WaitAsync(cancellationToken);
+            await inner.CopyToAsync(target, cancellationToken);
+        }
+    }
+
+    [Fact]
+    public async Task DeleteWaitsForInProgressUploadAndRemovesOriginalAndThumbnail()
+    {
+        await using var fixture = new Fixture();
+        using var bitmap = new SKBitmap(16, 12);
+        bitmap.Erase(SKColors.Blue);
+        using var encoded = bitmap.Encode(SKEncodedImageFormat.Jpeg, 90);
+        var bytes = encoded.ToArray();
+        using var stream = new MemoryStream(bytes);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var upload = new BlockingUpload(new FormFile(stream, 0, bytes.Length, "file", "test.jpg"));
+        var saving = fixture.Share.SaveOriginalAsync(fixture.Id, upload, timeout.Token);
+        try
+        {
+            await upload.Entered.Task.WaitAsync(timeout.Token);
+            var deleting = fixture.Share.DeleteAllAsync(fixture.Id, timeout.Token);
+            Assert.False(deleting.IsCompleted);
+            upload.Release.TrySetResult(true);
+            Assert.Equal(PhotoSaveStatus.Saved, await saving);
+            Assert.True(await deleting);
+            Assert.False(fixture.Storage.Exists(fixture.Id));
+            Assert.False(File.Exists(fixture.Storage.FullPath(fixture.Id, thumbnail: true)));
+        }
+        finally
+        {
+            upload.Release.TrySetResult(true);
+            await saving;
+        }
+    }
+
 }

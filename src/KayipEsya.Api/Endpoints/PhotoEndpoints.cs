@@ -50,7 +50,7 @@ public static class PhotoEndpoints
     // The saved report is NEVER updated by the model.
     private static async Task<IResult> UploadAsync(
         Guid id, HttpRequest request, ClaimsPrincipal principal,
-        AppDbContext db, PhotoStorage storage, LocalAiService ai,
+        AppDbContext db, PhotoStorage storage, PhotoShareService shares, LocalAiService ai,
         CancellationToken ct, bool autoRecognize = false)
     {
         if (!CurrentUser.TryGetId(principal, out Guid ownerId))
@@ -78,7 +78,7 @@ public static class PhotoEndpoints
         if (file is null)
             return Results.BadRequest(new { message = "file isimli fotograf alani gerekli." });
 
-        var status = await storage.SaveAsync(id, file, ct);
+        var status = await shares.SaveOriginalAsync(id, file, ct);
         if (status != PhotoSaveStatus.Saved)
             return status switch
             {
@@ -473,11 +473,10 @@ public static class PhotoEndpoints
 
     private static async Task<IResult> DeleteAsync(
         Guid id, ClaimsPrincipal principal, AppDbContext db,
-        PhotoStorage storage, PhotoShareService shares, CancellationToken ct)
+        PhotoShareService shares, CancellationToken ct)
     {
         if (!await IsOwnerAsync(id, principal, db, ct)) return Results.NotFound();
-        if (!storage.Exists(id)) return Results.NotFound();
-        await shares.DeleteAllAsync(id, ct);
-        return Results.NoContent();
+        return await shares.DeleteAllAsync(id, ct)
+            ? Results.NoContent() : Results.NotFound();
     }
 }
