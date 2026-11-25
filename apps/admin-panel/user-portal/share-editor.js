@@ -28,7 +28,7 @@
       throw new Error("Beklenmeyen fotoğraf yanıtı.");
     return createImageBitmap(blob);
   }
-  async function open({report, host, request, loadPhoto}) {
+  async function open({report, host, request, loadPhoto, signal}) {
     if (!root || !host || !report || !request || !loadPhoto) throw new Error("Eksik oturum bilgisi.");
     document.getElementById("share-editor")?.remove();
     const panel=create("section","panel share-editor");
@@ -100,7 +100,8 @@
     reviewRow.append(review, document.createTextNode("Sunucunun hazırladığı maskelenmiş önizlemeyi inceledim; paylaşılacak görüntüde hassas bilgi olmadığını ayrıca kontrol ettim."));
     const publish=btn("Onaylayarak paylaş",async()=>{
       if(busy || !ready || !review.checked) throw new Error("Önce güncel önizlemeyi hazırla, incele ve onay kutusunu işaretle.");
-      if(!root.confirm("Bu işlem maskelenmiş kopyayı diğer GİRİŞ YAPMIŞ kullanıcılara açar. Fotoğrafı dikkatle inceledin mi?"))return;
+      const approved = await root.KayipPhotoConfirm.ask({title:"Maskelenmiş fotoğrafı paylaş",message:"Bu işlem maskelenmiş kopyayı diğer GİRİŞ YAPMIŞ kullanıcılara açar. Fotoğrafı dikkatle inceledin mi?",accept:"Onaylayarak paylaş",signal});
+      if (approved !== true || signal?.aborted || !panel.isConnected || busy || !ready || !review.checked) return;
       busy=true;publish.disabled=true;
       status.textContent="Sunucu maskelenmiş kopyayı yeniden gizlilik analizinden geçiriyor. Risk tespit edilirse paylaşım engellenecek.";
       try {

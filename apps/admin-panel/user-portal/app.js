@@ -455,7 +455,7 @@
       privacy.push(
         button("Fotoğraf gizliliğini denetle", () => checkExistingPhotoPrivacy(report)),
         button("Fotoğraf paylaşımı / maskeleme", () => window.KayipPhotoShare.open({
-          report,host,request:scopedRequest,loadPhoto:loadPrivateImage
+          report,host,request:scopedRequest,loadPhoto:loadPrivateImage,signal:scope
         })));
     }
     const groups = [
@@ -534,9 +534,10 @@
       if(!file || scope.aborted)return;
       if(!["image/jpeg","image/png","image/webp"].includes(file.type)){message("Yalnızca JPEG, PNG veya WebP kullanılabilir.",true);return;}
       if(file.size <= 0 || file.size > 5*1024*1024){message("Fotoğraf en fazla 5 MB olabilir.",true);return;}
-      if(!confirm("FOTOĞRAF GÜVENLİĞİ: Bu sürümde fotoğraflardaki kimlik, öğrenci numarası, yüz, QR kod ve özel bilgiler otomatik maskelemiyor. Bunları fotoğraftan kendin kaldırdın mı? Onaylarsan fotoğraf saklanır."))return;
-      const wantsAi = confirm("İSTEĞE BAĞLI YAPAY ZEKÂ: Fotoğrafın yalnızca yerel yapılandırılmış görsel modelle analiz edilmesini ister misin? Reddetmen fotoğraf yüklemeyi engellemez. AI henüz etkin olmayabilir.");
-      if(!confirm(`${report.title} ilanına fotoğraf yüklensin mi? Gerçek depolamaya kaydedilir.`))return;
+      if ((await window.KayipPhotoConfirm.ask({title:"Fotoğraf güvenliği",message:"FOTOĞRAF GÜVENLİĞİ: Bu sürümde fotoğraflardaki kimlik, öğrenci numarası, yüz, QR kod ve özel bilgiler otomatik maskelemiyor. Bunları fotoğraftan kendin kaldırdın mı? Onaylarsan fotoğraf saklanır.",accept:"Kontrol ettim",signal:scope})) !== true || scope.aborted) return;
+      const wantsAi = await window.KayipPhotoConfirm.ask({title:"İsteğe bağlı yapay zekâ",message:"İSTEĞE BAĞLI YAPAY ZEKÂ: Fotoğrafın yalnızca yerel yapılandırılmış görsel modelle analiz edilmesini ister misin? Reddetmen fotoğraf yüklemeyi engellemez. AI henüz etkin olmayabilir.",accept:"Analiz et",signal:scope,decline:"Analiz etmeden devam et"});
+      if (wantsAi === null || scope.aborted) return;
+      if ((await window.KayipPhotoConfirm.ask({title:"Fotoğrafı yükle",message:`${report.title} ilanına fotoğraf yüklensin mi? Gerçek depolamaya kaydedilir.`,accept:"Fotoğrafı yükle",signal:scope})) !== true || scope.aborted) return;
       const data=new FormData();data.append("file",file,file.name);
       try{
         const response=await request(`/api/v1/reports/${encodeURIComponent(report.id)}/photo/?autoRecognize=${wantsAi ? "true" : "false"}`,{method:"POST",form:data});
@@ -572,7 +573,8 @@
     panel.scrollIntoView({block:"nearest",behavior:scrollMotion()});
   }
   async function analyzeExistingPhoto(report) {
-    if(!confirm("Bu ilan için daha önce yüklediğin fotoğraf, yalnızca yerel Ollama modeliyle yeniden analiz edilsin mi? Sonuç otomatik kaydedilmeyecek.")) return;
+    const scope = view.signal;
+    if ((await window.KayipPhotoConfirm.ask({title:"Fotoğrafı yeniden analiz et",message:"Bu ilan için daha önce yüklediğin fotoğraf, yalnızca yerel Ollama modeliyle yeniden analiz edilsin mi? Sonuç otomatik kaydedilmeyecek.",accept:"Analizi başlat",signal:scope})) !== true || scope.aborted) return;
     message("Mevcut fotoğraf yerel yapay zekâ ile inceleniyor...");
     const result = await request(`/api/v1/reports/${encodeURIComponent(report.id)}/photo/recognize`, {method:"POST"});
     if(state.page !== "mine") return;
@@ -580,8 +582,8 @@
     message("Analiz tamamlandı. Aşağıdaki alanları kontrol et; ilan otomatik değişmedi.", false, true);
   }
   async function checkExistingPhotoPrivacy(report) {
-    if(!confirm("Bu fotoğraf, yalnızca bilgisayarındaki Ollama görsel modeliyle olası gizlilik riskleri için incelenecek. Bu denetim kesin güvenlik garantisi vermez. Devam edilsin mi?")) return;
     const scope = view.signal;
+    if ((await window.KayipPhotoConfirm.ask({title:"Fotoğraf gizlilik denetimi",message:"Bu fotoğraf, yalnızca bilgisayarındaki Ollama görsel modeliyle olası gizlilik riskleri için incelenecek. Bu denetim kesin güvenlik garantisi vermez. Devam edilsin mi?",accept:"Denetimi başlat",signal:scope})) !== true || scope.aborted) return;
     message("Fotoğrafın gizlilik riskleri yerel modelle inceleniyor...");
     let safe;
     try {

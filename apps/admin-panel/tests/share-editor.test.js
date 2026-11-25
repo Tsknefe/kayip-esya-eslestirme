@@ -23,7 +23,7 @@ test("no more than 24 redaction areas can be prepared",()=>{
 test("explicit privacy flow has approval, scan and revocation controls",()=>{
   const fs=require('node:fs'),path=require('node:path');
   const c=fs.readFileSync(path.join(__dirname,'../user-portal/share-editor.js'),'utf8');
-  for(const phrase of ['confirmManualReview:true','/share/prepare','/share/preview','/share/publish','/share/revoke','root.confirm','review.checked'])
+  for(const phrase of ['confirmManualReview:true','/share/prepare','/share/preview','/share/publish','/share/revoke','root.KayipPhotoConfirm.ask','review.checked'])
     assert.ok(c.includes(phrase),phrase);
   assert.ok(!c.includes('localStorage'));
   assert.ok(!c.includes('innerHTML'));
