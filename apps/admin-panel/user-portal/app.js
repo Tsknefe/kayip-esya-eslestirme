@@ -435,6 +435,7 @@
     const analysis = [];
     const identity = [];
     const privacy = [];
+    const photoControls = {};
     const host = $("content");
     const scope = view.signal;
     const scopedRequest = (path, options) => request(path, options, scope);
@@ -446,10 +447,12 @@
           await goto("mine", {focus:true, notice:confirmation});
         }
       });
+      photoControls.uploadButton = button("Fotoğraf yükle",
+        () => uploadPhoto(report, photoControls.refresh), "secondary cj-photo-action");
       attach(actions,
         button("Eşleşmeleri gör", () => matches(report,"matches"), "primary"),
         button("Hibrit eşleştirme", () => matches(report,"hybrid-matches")),
-        button("Fotoğraf yükle", () => uploadPhoto(report), "secondary cj-photo-action"));
+        photoControls.uploadButton);
       map.push(button("Harita konumunu seç / düzenle", () => editMapLocation(report)));
       analysis.push(button("Fotoğrafı analiz et", () => analyzeExistingPhoto(report), "secondary cj-photo-action"));
       identity.push(
@@ -470,7 +473,7 @@
       ["Harita ve konum", map], ["Fotoğraf analizi", analysis],
       ["Marka ve ilan bilgileri", identity], ["Gizlilik ve maskeleme", privacy]
     ];
-    if (journey) return journey.reportRow(info, actions, groups, report, loadPrivateImage);
+    if (journey) return journey.reportRow(info, actions, groups, report, loadPrivateImage, photoControls);
     for (const [, items] of groups) actions.append(...items);
     return attach(wrap, info, actions);
   }
@@ -519,14 +522,18 @@
       headers:{Authorization:"Bearer " + state.token,Accept:"image/jpeg"},signal:scope,
       credentials:"omit",cache:"no-store",referrerPolicy:"no-referrer"
     });
-    if (!response.ok) throw new Error(response.status === 404 ? "Fotoğraf bulunamadı veya paylaşılmadı." : "Fotoğrafa erişilemiyor.");
+    if (!response.ok) {
+      const error = new Error(response.status === 404 ? "Fotoğraf bulunamadı veya paylaşılmadı." : "Fotoğrafa erişilemiyor.");
+      error.status = response.status;
+      throw error;
+    }
     if (!(response.headers.get("Content-Type") || "").startsWith("image/jpeg")) throw new Error("Beklenmeyen fotoğraf türü.");
     const blob=await response.blob();
     scope.throwIfAborted();
     if (blob.size > 6*1024*1024) throw new Error("Fotoğraf beklenenden büyük.");
     return blob;
   }
-  async function uploadPhoto(report){
+  async function uploadPhoto(report, refreshPhoto){
     const scope = view.signal;
     const picker=create("input",{type:"file",accept:"image/jpeg,image/png,image/webp"});
     picker.hidden=true;document.body.append(picker);
@@ -553,10 +560,12 @@
         const suggestion=info ? ` AI önerisi (otomatik kaydedilmedi): ${val(info.category)}, ${val(info.color)}, ${val(info.brand)}. Bu değerleri kontrol et; mevcut ilan otomatik güncellenmez.` : "";
         message("Fotoğraf yüklendi."+suggestion+(wantsAi && !info ? " Yapay zekâ yanıtı alınamadı veya model devre dışı." : ""), false, !wantsAi || Boolean(info));
         if(info && response.aiConsistency) renderVisionComparison(report, {consistency:response.aiConsistency});
+        refreshPhoto?.();
       }catch(e){
         if (!scope.aborted) {
           message(e.message,true);
           if (e.code === "PHOTO_ALREADY_EXISTS") photoConflictReportId = report.id;
+          if (e.code === "PHOTO_ALREADY_EXISTS") refreshPhoto?.();
         }
       }
     },{once:true});

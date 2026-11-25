@@ -161,7 +161,7 @@
     return mark;
   }
 
-  function reportRow(info, actions, groups, report, loadPrivateImage) {
+  function reportRow(info, actions, groups, report, loadPrivateImage, photoControls = {}) {
     const row = make("details", "journey-report");
     row.dataset.reportType = report.reportType === "Lost" ? "lost" :
       report.reportType === "Found" ? "found" : "other";
@@ -222,9 +222,27 @@
     // Owner-only thumbnail. Read only when the report card is open.
     // A closed card or a newer attempt invalidates every pending result.
     let thumbnail, loading = false, revision = 0;
+    let photoState = "unknown";
+    function setUploadState(state) {
+      photoState = state;
+      const upload = photoControls.uploadButton;
+      if (!upload) return;
+      upload.disabled = state !== "missing";
+      upload.textContent = state === "present" ? "Fotoğraf mevcut" :
+        state === "checking" ? "Fotoğraf kontrol ediliyor…" :
+        state === "missing" ? "Fotoğraf yükle" : "Fotoğraf durumu belirsiz";
+    }
+    setUploadState("unknown");
+    photoControls.refresh = () => {
+      if (!row.isConnected) return;
+      resetThumbnail();
+      setUploadState("present");
+      if (row.open) void revealThumbnail();
+    };
     function resetThumbnail() {
       revision++;
       loading = false;
+      if (photoState === "checking") setUploadState("unknown");
       thumbnail?.remove();
       thumbnail = null;
       showPhoto.removeAttribute("aria-busy");
@@ -236,12 +254,14 @@
       const current = ++revision;
       const valid = () => current === revision && row.isConnected && row.open;
       loading = true;
+      setUploadState("checking");
       showPhoto.setAttribute("aria-busy", "true");
       showPhoto.textContent = "Önizlemeyi gizle";
       feedback.textContent = "Fotoğraf yükleniyor…";
       try {
         const blob = await loadPrivateImage(`/api/v1/reports/${encodeURIComponent(report.id)}/photo/thumbnail`);
         if (!valid()) return;
+        setUploadState("present");
         const drawable = await createImageBitmap(blob);
         try {
           if (!valid()) return;
@@ -259,7 +279,9 @@
       } catch (error) {
         if (valid()) {
           showPhoto.textContent = "Küçük fotoğrafı tekrar dene";
+          if (photoState !== "present") setUploadState(error.status === 404 ? "missing" : "unknown");
           feedback.textContent = error.name === "AbortError" ? "" :
+            error.status === 404 ? "Küçük fotoğraf bulunamadı. Yeni fotoğraf yüklemeyi deneyebilir veya tekrar kontrol edebilirsin." :
             "Küçük fotoğraf görüntülenemiyor. Fotoğraf bulunmayabilir veya bağlantı kurulamadı.";
         }
       } finally {
