@@ -361,19 +361,26 @@ html[data-campus-journey] .journey-ledger-layout > .journey-field-note > p:last-
   }
 }
 
-/* Phase 5.22.1: private thumbnail in the expanded owner card only. */
+/* Phase 5.22.2: compact private thumbnail, using the Campus Journey theme. */
 html[data-campus-journey] .journey-ledger-layout .journey-report-detail > .journey-photo {
-  display: grid;
-  justify-items: start;
-  gap: .45rem;
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: .65rem .9rem;
+  width: fit-content;
+  max-width: 100%;
   min-width: 0;
-  padding: .8rem;
+  padding: .85rem;
   margin: .75rem 0;
-  background: #fffdf7;
-  border: 1px solid #d7e1d7;
+  background: var(--cj-card-bg);
+  border: 1px solid var(--cj-card-border);
   border-radius: 9px;
 }
-html[data-campus-journey] .journey-ledger-layout .cj-owner-thumbnail-label {
+html[data-campus-journey] .journey-ledger-layout .journey-photo > .cj-owner-thumbnail-label {
+  flex: 0 0 100%;
+  color: var(--cj-green);
   font-weight: 680;
   margin: 0;
 }
@@ -381,6 +388,7 @@ html[data-campus-journey] .journey-ledger-layout .cj-owner-thumbnail-frame:empty
   display: none;
 }
 html[data-campus-journey] .journey-ledger-layout .cj-owner-thumbnail-frame {
+  flex: 0 1 auto;
   min-width: 0;
   max-width: 100%;
 }
@@ -391,10 +399,58 @@ html[data-campus-journey] .journey-ledger-layout .cj-owner-thumbnail-frame .jour
   height: auto;
   margin: 0;
   object-fit: contain;
-  border: 1px solid #d7e1d7;
+  border: 1px solid var(--cj-card-border);
+}
+html[data-campus-journey] .journey-ledger-layout .journey-report-detail > .journey-photo > .btn {
+  min-height: 44px;
+  max-width: 100%;
+  color: var(--cj-green);
+  background: var(--cj-card-bg);
+  border-color: var(--cj-rule);
+  overflow-wrap: anywhere;
+}
+html[data-campus-journey] .journey-ledger-layout .journey-photo > .btn:hover:not(:disabled) {
+  background: var(--cj-mint);
+  border-color: var(--cj-green);
+}
+html[data-campus-journey] .journey-ledger-layout .journey-photo > .btn:focus-visible {
+  outline: 3px solid var(--cj-focus);
+  outline-offset: 3px;
+}
+html[data-campus-journey] .journey-ledger-layout .journey-photo > [role="status"] {
+  flex: 0 0 100%;
+  min-width: 0;
+  margin: 0;
+  color: var(--cj-muted);
+}
+/* Keep an empty live region available to assistive technology without blank space. */
+html[data-campus-journey] .journey-ledger-layout .journey-photo > [role="status"]:empty {
+  display: block;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 @media (max-width: 540px) {
+  html[data-campus-journey] .journey-ledger-layout .journey-report-detail > .journey-photo {
+    display: grid;
+    grid-template-columns: minmax(0,1fr);
+    width: 100%;
+    justify-items: center;
+  }
+  html[data-campus-journey] .journey-ledger-layout .journey-photo > .cj-owner-thumbnail-label {
+    justify-self: start;
+  }
   html[data-campus-journey] .journey-ledger-layout .journey-report-detail > .journey-photo > .btn {
     width: 100%;
+  }
+  html[data-campus-journey] .journey-ledger-layout .journey-photo > [role="status"] {
+    justify-self: stretch;
+  }
+}
+@media (forced-colors: active) {
+  html[data-campus-journey] .journey-ledger-layout .journey-photo > .btn:focus-visible {
+    outline-color: Highlight;
   }
 }

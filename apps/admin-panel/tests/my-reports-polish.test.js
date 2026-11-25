@@ -40,3 +40,21 @@ test("responsive layout does not change overview or map components",()=>{
   assert.doesNotMatch(css,/\.cj-overview\s*\{/);
   assert.doesNotMatch(css,/\.cj-campus-map\s*\{/);
 });
+
+test("owner thumbnail uses compact wrapping layout and centered mobile preview",()=>{
+  const section=css.slice(css.indexOf("/* Phase 5.22.2:"));
+  assert.match(section,/\.journey-report-detail > \.journey-photo\s*\{[^}]*display: flex;[^}]*flex-wrap: wrap;[^}]*width: fit-content;[^}]*max-width: 100%;/s);
+  assert.match(section,/@media \(max-width: 540px\)\s*\{[^}]*\.journey-photo\s*\{[^}]*grid-template-columns: minmax\(0,1fr\);[^}]*width: 100%;[^}]*justify-items: center;/s);
+  assert.match(section,/\.cj-owner-thumbnail-frame \.journey-thumbnail\s*\{[^}]*max-height: 160px;[^}]*height: auto;[^}]*object-fit: contain;/s);
+});
+test("owner thumbnail actions use theme tokens and visible keyboard focus",()=>{
+  const section=css.slice(css.indexOf("/* Phase 5.22.2:"));
+  assert.match(section,/\.journey-photo > \.btn\s*\{[^}]*min-height: 44px;[^}]*color: var\(--cj-green\);[^}]*background: var\(--cj-card-bg\);[^}]*border-color: var\(--cj-rule\);/s);
+  assert.match(section,/\.journey-photo > \.btn:focus-visible\s*\{[^}]*outline: 3px solid var\(--cj-focus\);/s);
+  assert.match(section,/@media \(forced-colors: active\)[\s\S]*outline-color: Highlight;/);
+});
+test("owner thumbnail empty status stays available without occupying layout space",()=>{
+  const section=css.slice(css.indexOf("/* Phase 5.22.2:"));
+  assert.match(section,/\.journey-photo > \[role="status"\]:empty\s*\{[^}]*display: block;[^}]*position: absolute;[^}]*clip-path: inset\(50%\);/s);
+  assert.match(journey,/feedback\.setAttribute\("role", "status"\)/);
+});
