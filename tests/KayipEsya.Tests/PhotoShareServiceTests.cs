@@ -71,7 +71,8 @@ public sealed class PhotoShareServiceTests
     {
         await using var fixture = new Fixture();
         await fixture.UploadAsync();
-        var source = await File.ReadAllBytesAsync(fixture.Storage.FullPath(fixture.Id));
+        var source = await File.ReadAllBytesAsync(fixture.Storage.FullPath(fixture.Id),
+            TestContext.Current.CancellationToken);
 
         var response = await fixture.Share.PrepareAsync(fixture.Id,
             [new PhotoMaskRectangle(.2, .1, .4, .4)], CancellationToken.None);

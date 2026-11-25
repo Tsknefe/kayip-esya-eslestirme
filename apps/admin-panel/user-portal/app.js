@@ -34,6 +34,7 @@
   const pct = n => typeof n === "number" && Number.isFinite(n) ? "%"+(n*100).toFixed(1) : "—";
   const scrollMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth";
   let photoConflictReportId = null;
+  let pendingPhotoDeletion;
   const clearNotice = () => { photoConflictReportId = null; $("notice").className=""; $("notice").textContent=""; };
   const noticeTimer = core.createNoticeTimer(clearNotice);
   const message = (s, error=false, autoDismiss=false) => {
@@ -161,7 +162,7 @@
       }
     }
   }
-  function logout(){previewSession?.clear("portal");clear($("content"));writeOnce=trust.createWriteGate();pendingClaimMessageIds.clear();reportDraft=undefined;reportWrite=undefined;resetView();journey?.closeNavigation();state.page="home";state.token="";state.user=null;state.reports=[];state.sent=[];state.received=[];$("identity").textContent="Giriş yapılmadı";$("logout").hidden=true;$("notification-bell").hidden=true;$("notification-count").hidden=true;$("notification-count").textContent="0";$("workspace").hidden=true;$("auth-view").hidden=false;$("login-form").reset();journey?.welcome();}
+  function logout(){pendingPhotoDeletion=undefined;previewSession?.clear("portal");clear($("content"));writeOnce=trust.createWriteGate();pendingClaimMessageIds.clear();reportDraft=undefined;reportWrite=undefined;resetView();journey?.closeNavigation();state.page="home";state.token="";state.user=null;state.reports=[];state.sent=[];state.received=[];$("identity").textContent="Giriş yapılmadı";$("logout").hidden=true;$("notification-bell").hidden=true;$("notification-count").hidden=true;$("notification-count").textContent="0";$("workspace").hidden=true;$("auth-view").hidden=false;$("login-form").reset();journey?.welcome();}
   const section = title => attach(node("section","panel"),node("h2","",title));
   const empty = text => node("div","empty",text);
   function resetView() {
@@ -181,7 +182,7 @@
     return content;
   }
 
-  async function goto(page, {focus = false, notice} = {}) {
+  async function goto(page, {focus = false, notice, noticeError = false} = {}) {
     const content = resetView();
     const scope = view.signal;
     const scopedRequest = (path, options) => request(path, options, scope);
@@ -218,7 +219,7 @@
       if (error.name !== "AbortError") scopedMessage(error.message, true);
     }
     if (scope.aborted) return;
-    if (notice) { message(notice, false, true); journey?.settle($("notice")); }
+    if (notice) { message(notice, noticeError, !noticeError); journey?.settle($("notice")); }
     if (state.token) refreshNotificationBadge().catch(()=>{});
   }
   // Decorative SVG icons are assembled with DOM APIs; no HTML injection.
@@ -449,10 +450,12 @@
       });
       photoControls.uploadButton = button("Fotoğraf yükle",
         () => uploadPhoto(report, photoControls.refresh), "secondary cj-photo-action");
+      photoControls.deleteButton = button("Fotoğrafı sil", () => deletePhoto(report), "danger");
+      photoControls.deleteButton.disabled = true;
       attach(actions,
         button("Eşleşmeleri gör", () => matches(report,"matches"), "primary"),
         button("Hibrit eşleştirme", () => matches(report,"hybrid-matches")),
-        photoControls.uploadButton);
+        photoControls.uploadButton, photoControls.deleteButton);
       map.push(button("Harita konumunu seç / düzenle", () => editMapLocation(report)));
       analysis.push(button("Fotoğrafı analiz et", () => analyzeExistingPhoto(report), "secondary cj-photo-action"));
       identity.push(
@@ -478,7 +481,11 @@
     return attach(wrap, info, actions);
   }
   async function mine(el) {
-    const reports = await request("/api/v1/reports/mine");
+    const scope = view.signal;
+    // Returning to this page while a submitted delete is pending must not show stale photos.
+    if (pendingPhotoDeletion) await pendingPhotoDeletion.catch(() => {});
+    if (scope.aborted || !el.isConnected) return;
+    const reports = await request("/api/v1/reports/mine", {}, scope);
     if (!el.isConnected) return;
     state.reports = reports;
     const heading = create("div", {class:"section-heading"});
@@ -533,6 +540,38 @@
     if (blob.size > 6*1024*1024) throw new Error("Fotoğraf beklenenden büyük.");
     return blob;
   }
+  async function deletePhoto(report) {
+    const scope = view.signal;
+    if (pendingPhotoDeletion || scope.aborted) return;
+    const approved = await window.KayipPhotoConfirm.ask({
+      title:"Fotoğrafı kalıcı olarak sil",
+      message:`${report.title} ilanının fotoğrafı, küçük önizlemesi ve varsa maskelenmiş taslak ve paylaşılan kopyası silinecek. İlan silinmez. Sonradan yeni fotoğraf yükleyebilirsin. Daha önce başkalarının kaydettiği kopyalar geri alınamaz. Bu işlem geri alınamaz.`,
+      accept:"Fotoğrafı sil", signal:scope
+    });
+    if (approved !== true || scope.aborted || pendingPhotoDeletion) return;
+    // Invalidate all old view callbacks and remove private image/AI/share panels before the write.
+    const content = resetView();
+    const deletionScope = view.signal;
+    const status = node("p", "hint", "Fotoğraf silme işlemi sürüyor…");
+    status.setAttribute("role", "status");
+    content.append(status);
+    const task = request(`/api/v1/reports/${encodeURIComponent(report.id)}/photo/`,
+      {method:"DELETE"}, null);
+    pendingPhotoDeletion = task;
+    let deleted = false;
+    try {
+      await task;
+      deleted = true;
+    } catch {
+      // A lost response does not prove that the server did not delete the photo.
+    } finally {
+      if (pendingPhotoDeletion === task) pendingPhotoDeletion = undefined;
+    }
+    if (deletionScope.aborted) return;
+    await goto("mine", {focus:true, noticeError:!deleted,
+      notice:deleted ? "Fotoğraf silindi. Yeni fotoğraf yükleyebilirsin." :
+        "Fotoğraf silme işlemi doğrulanamadı. Güncel durumu kontrol et."});
+  }
   async function uploadPhoto(report, refreshPhoto){
     const scope = view.signal;
     const picker=create("input",{type:"file",accept:"image/jpeg,image/png,image/webp"});
@@ -556,6 +595,7 @@
       const data=new FormData();data.append("file",file,file.name);
       try{
         const response=await request(`/api/v1/reports/${encodeURIComponent(report.id)}/photo/?autoRecognize=${wantsAi ? "true" : "false"}`,{method:"POST",form:data});
+        if (scope.aborted) return;
         const info=response?.aiSuggestion;
         const suggestion=info ? ` AI önerisi (otomatik kaydedilmedi): ${val(info.category)}, ${val(info.color)}, ${val(info.brand)}. Bu değerleri kontrol et; mevcut ilan otomatik güncellenmez.` : "";
         message("Fotoğraf yüklendi."+suggestion+(wantsAi && !info ? " Yapay zekâ yanıtı alınamadı veya model devre dışı." : ""), false, !wantsAi || Boolean(info));
@@ -599,7 +639,7 @@
     if ((await window.KayipPhotoConfirm.ask({title:"Fotoğrafı yeniden analiz et",message:"Bu ilan için daha önce yüklediğin fotoğraf, yalnızca yerel Ollama modeliyle yeniden analiz edilsin mi? Sonuç otomatik kaydedilmeyecek.",accept:"Analizi başlat",signal:scope})) !== true || scope.aborted) return;
     message("Mevcut fotoğraf yerel yapay zekâ ile inceleniyor...");
     const result = await request(`/api/v1/reports/${encodeURIComponent(report.id)}/photo/recognize`, {method:"POST"});
-    if(state.page !== "mine") return;
+    if(scope.aborted || state.page !== "mine") return;
     renderVisionComparison(report,result);
     message("Analiz tamamlandı. Aşağıdaki alanları kontrol et; ilan otomatik değişmedi.", false, true);
   }
@@ -616,7 +656,7 @@
       message("Gizlilik incelemesi tamamlanamadı. Fotoğraf güvenli sayılmıyor. " + (e.message.includes("503") || e.message.includes("unavailable") ? "Yerel model kullanılamıyor." : "Lütfen tekrar deneyin."),true);
       return;
     }
-    if(state.page!=="mine") return;
+    if(scope.aborted || state.page!=="mine") return;
     document.getElementById("photo-privacy-review")?.remove();
     const panel=create("section",{class:"panel photo-privacy-review",id:"photo-privacy-review"});
     panel.setAttribute("aria-live","polite");

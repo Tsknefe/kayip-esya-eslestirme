@@ -24,7 +24,8 @@ function harness() {
   vm.runInNewContext(source,{document,window,matchMedia:()=>({matches:true,addEventListener(){}}),createImageBitmap:async blob=>({width:80,height:60,close(){closed.push(blob);}})});
   const load=uri=>{requests.push(uri);return new Promise((resolve,reject)=>pending.push({resolve,reject}));};
   const uploadButton=new El("button");
-  const controls={uploadButton};
+  const deleteButton=new El("button");
+  const controls={uploadButton,deleteButton};
   const row=window.KayipCampusJourney.reportRow(new El("div"),new El("div"),[],{id:"r 1",title:"Çanta",reportType:"Lost",status:"Active"},load,controls);
   const button=nodes.find(n=>n.textContent==="Küçük fotoğrafı göster");
   const frame=nodes.find(n=>n.className==="cj-owner-thumbnail-frame");
@@ -32,7 +33,7 @@ function harness() {
   const open=()=>{row.open=true;row.fire("toggle");};
   const close=()=>{row.open=false;row.fire("toggle");};
   const settle=async()=>{for(let i=0;i<12;i++)await Promise.resolve();};
-  return {row,button,frame,feedback,open,close,requests,pending,closed,settle,uploadButton,controls};
+  return {row,button,frame,feedback,open,close,requests,pending,closed,settle,uploadButton,deleteButton,controls};
 }
 test("owner thumbnail only loads on card expansion, uses private route and can be hidden",async()=>{
   const h=harness();assert.equal(h.requests.length,0);
@@ -87,4 +88,40 @@ test("upload completion refreshes only an open connected card",async()=>{
   h.pending[1].resolve("new");await h.settle();assert.equal(h.frame.children.length,1);
   h.close();h.controls.refresh();assert.equal(h.requests.length,2);
   h.row.isConnected=false;h.controls.refresh();assert.equal(h.requests.length,2);
+});
+
+test("delete is enabled only for an existing photo and stays available when hidden",async()=>{
+  const h=harness();assert.equal(h.deleteButton.disabled,true);
+  h.open();assert.equal(h.deleteButton.disabled,true);
+  h.pending[0].resolve("jpeg");await h.settle();
+  assert.equal(h.deleteButton.disabled,false);
+  h.button.fire("click");assert.equal(h.deleteButton.disabled,false);
+  h.button.fire("click");h.pending[1].reject(Object.assign(Error("missing"),{status:404}));await h.settle();
+  assert.equal(h.deleteButton.disabled,true);
+});
+const appSource=fs.readFileSync(path.join(__dirname,"../user-portal/app.js"),"utf8");
+function deletionHarness(approval,fail=false){
+  const events=[],oldView=new AbortController();
+  const ctx={view:oldView,pendingPhotoDeletion:undefined,
+    window:{KayipPhotoConfirm:{ask:async options=>{events.push("confirm");assert.match(options.message,/İlan silinmez/);return approval;}}},
+    resetView(){events.push("reset");ctx.view.abort();ctx.view=new AbortController();return {append(){}};},
+    node(){return {setAttribute(){}};},
+    async request(uri,options,scope){events.push("delete");assert.equal(uri,"/api/v1/reports/r%201/photo/");assert.equal(options.method,"DELETE");assert.equal(scope,null);assert.equal(oldView.signal.aborted,true);if(fail)throw Error("offline");},
+    async goto(page,options){events.push("refresh");assert.equal(page,"mine");ctx.notice=options;}
+  };
+  const code=appSource.slice(appSource.indexOf("  async function deletePhoto("),appSource.indexOf("  async function uploadPhoto("));
+  const run=vm.runInNewContext("("+code.trim()+")",ctx);
+  return {ctx,events,run:()=>run({id:"r 1",title:"test"})};
+}
+test("cancelled deletion never submits a write or resets the view",async()=>{
+  const h=deletionHarness(null);await h.run();assert.deepEqual(h.events,["confirm"]);
+});
+test("confirmed deletion invalidates old view before one DELETE and refreshes on success",async()=>{
+  const h=deletionHarness(true);await h.run();assert.deepEqual(h.events,["confirm","reset","delete","refresh"]);
+  assert.equal(h.ctx.notice.noticeError,false);assert.match(h.ctx.notice.notice,/Fotoğraf silindi/);
+  assert.equal(h.ctx.pendingPhotoDeletion,undefined);
+});
+test("failed deletion refreshes actual state without claiming success",async()=>{
+  const h=deletionHarness(true,true);await h.run();assert.deepEqual(h.events,["confirm","reset","delete","refresh"]);
+  assert.equal(h.ctx.notice.noticeError,true);assert.match(h.ctx.notice.notice,/doğrulanamadı/);
 });

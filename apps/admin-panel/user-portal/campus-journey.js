@@ -226,6 +226,7 @@
     function setUploadState(state) {
       photoState = state;
       const upload = photoControls.uploadButton;
+      if (photoControls.deleteButton) photoControls.deleteButton.disabled = state !== "present";
       if (!upload) return;
       upload.disabled = state !== "missing";
       upload.textContent = state === "present" ? "Fotoğraf mevcut" :

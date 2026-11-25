@@ -61,7 +61,7 @@ test("photo confirmation assets load before app and publication remains explicit
   const html=read("index.html"), app=read("app.js"), share=read("share-editor.js"), css=read("photo-confirm.css");
   assert.ok(html.indexOf('src="./photo-confirm.js"') < html.indexOf('src="./share-editor.js"'));
   assert.ok(html.includes('href="./photo-confirm.css"'));
-  assert.equal((app.match(/KayipPhotoConfirm\.ask\(/g)||[]).length,5);
+  assert.equal((app.match(/KayipPhotoConfirm\.ask\(/g)||[]).length,6);
   assert.ok(app.includes('wantsAi === null || scope.aborted'));
   assert.ok(share.includes('approved !== true || signal?.aborted || !panel.isConnected || busy || !ready || !review.checked'));
   assert.ok(share.includes('confirmManualReview:true'));
