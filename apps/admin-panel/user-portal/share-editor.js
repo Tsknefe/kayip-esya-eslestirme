@@ -15,6 +15,19 @@
     return prefix + " Yeni önizleme hazırlanana kadar paylaşım yapılamaz.";
   }
 
+  // Revocation remains available when idle: another tab may have published.
+  function controlState({hasPhoto, busy, ready, reviewed, count}) {
+    return {
+      add: !hasPhoto || busy || count >= 24,
+      clear: !hasPhoto || busy || count === 0,
+      prepare: !hasPhoto || busy,
+      review: !hasPhoto || busy || !ready,
+      publish: !hasPhoto || busy || !ready || !reviewed,
+      revoke: !!busy,
+      fields: !hasPhoto || busy || count >= 24
+    };
+  }
+
   const create = (tag, cls, text) => {
     const el = document.createElement(tag);
     if (cls) el.className = cls;
@@ -72,6 +85,13 @@
         for (const r of masks) ctx.fillRect(r.x*canvas.width,r.y*canvas.height,r.width*canvas.width,r.height*canvas.height);
       }
     }
+    function syncControls() {
+      const state=controlState({hasPhoto:!!base,busy,ready,reviewed:review.checked,count:masks.length});
+      for (const [control,disabled] of [[add,state.add],[clear,state.clear],[prepare,state.prepare],[review,state.review],[publish,state.publish],[revoke,state.revoke]]) {
+        control.disabled=disabled;
+      }
+      for (const field of fields) field.disabled=state.fields;
+    }
     function changed() {
       ready=false;
       staged?.close();staged=null;
@@ -79,9 +99,10 @@
       if(base)display();
       review.checked=false;
       status.textContent="Seçimleri değiştirdin. Önizlemeyi yeniden hazırla. Daha önce yayımlanmış bir fotoğraf varsa, önizlemeyi hazırladığında paylaşımı kaldırılacak.";
+      syncControls();
     }
     function addRect(r) {
-      if (busy) return;
+      if (busy || !base) return;
       if(masks.length>=24 || !validate(r)) throw new Error("Maske konumu geçersiz veya sınır aşıldı.");
       if(r.width < .01 || r.height < .01) throw new Error("Maske genişlik ve yüksekliği en az %1 olmalı.");
       masks.push(r); changed();
@@ -98,6 +119,7 @@
       busy=true;prepare.disabled=true;
       ready=false;review.checked=false;
       staged?.close();staged=null;
+      syncControls();
       maskList.textContent=maskSummary(masks.length, "draft");
       display();
       status.textContent="Sunucu maskeli önizlemeyi hazırlıyor.";
@@ -108,41 +130,53 @@
         maskList.textContent=maskSummary(masks.length, "ready");
         status.textContent="Özel maskeleme önizlemesi hazır. Taslak paylaşılmadı. Görseldeki tüm hassas alanları gözle kontrol et.";
         if (panel.isConnected && !signal?.aborted) onSuccess?.();
-      } finally {busy=false;prepare.disabled=false;}
+      } finally {busy=false;syncControls();}
     },"primary");
     const reviewRow=create("label","share-review");
     const review=create("input");review.type="checkbox";
     reviewRow.append(review, document.createTextNode("Sunucunun hazırladığı maskelenmiş önizlemeyi inceledim; paylaşılacak görüntüde hassas bilgi olmadığını ayrıca kontrol ettim."));
+    review.addEventListener("change",()=>{
+      if (busy || !ready) return;
+      status.textContent=review.checked
+        ? "İnceleme onayı alındı. Paylaşımı başlatmak için Onaylayarak paylaş düğmesini kullan."
+        : "Özel maskeleme önizlemesi hazır. Paylaşmak için görseli incele ve onay kutusunu işaretle.";
+      syncControls();
+    });
     const publish=btn("Onaylayarak paylaş",async()=>{
       if(busy || !ready || !review.checked) throw new Error("Önce güncel önizlemeyi hazırla, incele ve onay kutusunu işaretle.");
       const approved = await root.KayipPhotoConfirm.ask({title:"Maskelenmiş fotoğrafı paylaş",message:"Bu işlem maskelenmiş kopyayı diğer giriş yapmış kullanıcılara açar. Fotoğrafı dikkatle inceledin mi?",accept:"Onaylayarak paylaş",signal});
       if (approved !== true || signal?.aborted || !panel.isConnected || busy || !ready || !review.checked) return;
       busy=true;publish.disabled=true;
+      syncControls();
       status.textContent="Sunucu maskelenmiş kopyayı yeniden gizlilik analizinden geçiriyor. Risk tespit edilirse paylaşım engellenecek.";
       try {
         await request(path+"/share/publish",{method:"POST",body:{confirmManualReview:true}});
         maskList.textContent=maskSummary(masks.length, "published");
+        ready=false;review.checked=false;
         status.textContent="Paylaşım açıldı. Yalnızca maskelenmiş kopya gösterilebilir; ham fotoğraf özel kalır. İstediğin zaman paylaşımı durdurabilirsin.";
         if (panel.isConnected && !signal?.aborted) onSuccess?.();
       } catch(e) {
-        status.textContent="Paylaşım etkinleştirilemedi. Model risk bulmuş, yanıt verememiş veya taslak değişmiş olabilir. Hassas alanları yeniden kontrol et.";
-        throw e;
-      } finally {busy=false;publish.disabled=false;}
+        ready=false;review.checked=false;
+        maskList.textContent=maskSummary(masks.length, "draft");
+        status.textContent="Paylaşım doğrulanamadı. "+(e instanceof Error ? e.message+" " : "")+"Hassas alanları kontrol et ve yeni önizleme hazırla. Gerekirse paylaşımı durdur.";
+      } finally {busy=false;syncControls();}
     },"primary");
     const revoke=btn("Paylaşımı durdur",async()=>{
       if (busy) return;
       busy=true;revoke.disabled=true;
+      syncControls();
       try {
         await request(path+"/share/revoke",{method:"POST"});
         ready=false;review.checked=false;
         maskList.textContent=maskSummary(masks.length, "revoked");
         status.textContent="Paylaşım kaldırıldı. Ham fotoğraf ve özel önizleme yalnızca sana açık kalır.";
         if (panel.isConnected && !signal?.aborted) onSuccess?.();
-      } finally {busy=false;revoke.disabled=false;}
+      } finally {busy=false;syncControls();}
     },"danger");
     buttons.append(add,clear,prepare,publish,revoke);
     panel.append(canvas,tools,maskList,buttons,reviewRow,status,
       create("p","warning","Yapay zekânın risk bulmaması güvenlik garantisi değildir. Kimlik, öğrenci numarası, QR/barkod, adres ve yüz gibi bilgileri kapat. Onay verilmez veya model çalışmazsa paylaşım başlamaz."));
+    syncControls();
     host.prepend(panel);panel.scrollIntoView({block:"nearest",behavior:window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth"});
 
     const loc=(evt)=>{const rect=canvas.getBoundingClientRect();return {x:Math.max(0,Math.min(1,(evt.clientX-rect.left)/rect.width)),y:Math.max(0,Math.min(1,(evt.clientY-rect.top)/rect.height))};};
@@ -158,6 +192,7 @@
       base=await bitmapFromBlob(await loadPhoto(path+"/"));
       if(panel.isConnected)display();else base.close();
     }catch(e){status.textContent="Özel fotoğraf yüklenemedi: "+e.message;}
+    finally {syncControls();}
   }
 
   async function viewShared({report,host,loadPhoto,trigger}) {
@@ -192,7 +227,7 @@
     if (panel.isConnected) panel.scrollIntoView({block:"nearest",behavior:window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth"});
   }
 
-  const exposed={validate,safeRegions,percentRect,maskSummary,open,viewShared};
+  const exposed={validate,safeRegions,percentRect,maskSummary,controlState,open,viewShared};
   if(typeof module !== "undefined" && module.exports)module.exports=exposed;
   if(root)root.KayipPhotoShare=exposed;
 })(typeof window === "undefined" ? null : window);

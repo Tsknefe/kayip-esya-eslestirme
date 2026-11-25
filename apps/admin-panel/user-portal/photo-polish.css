@@ -76,3 +76,22 @@ html[data-campus-journey] #share-editor .share-status {
     outline: 3px solid Highlight;
   }
 }
+
+/* Phase 5.21.3: visible native disabled states, scoped to the owner editor. */
+html[data-campus-journey] #share-editor .share-actions .btn:disabled {
+  opacity: 1;
+  color: #52665b;
+  background: #e8ede6;
+  border-color: #c5d0c5;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+html[data-campus-journey] #share-editor :is(.share-tools input,.share-review input):disabled {
+  cursor: not-allowed;
+}
+@media (forced-colors: active) {
+  html[data-campus-journey] #share-editor .share-actions .btn:disabled {
+    color: GrayText;
+    border-color: GrayText;
+  }
+}
