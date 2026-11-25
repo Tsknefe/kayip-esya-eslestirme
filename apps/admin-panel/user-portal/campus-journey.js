@@ -198,15 +198,16 @@
     showPhoto.type = "button";
     const feedback = make("p", "");
     feedback.setAttribute("role", "status");
-    photo.append(showPhoto, feedback);
+    const preview = make("div", "cj-owner-thumbnail-frame");
+    photo.append(make("p", "cj-owner-thumbnail-label", "Özel ilan fotoğrafı"),
+      preview, showPhoto, feedback);
+    detail.append(photo);
     const tools = make("div", "journey-detail-tools");
     for (const [title, buttons] of groups) {
-      const photoTools = title === "Fotoğraf analizi";
-      if (buttons.length === 0 && !photoTools) continue;
+      if (buttons.length === 0) continue;
       const disclosure = make("details", "journey-tool-group");
       const content = make("div", "journey-tool-content");
       content.append(...buttons);
-      if (photoTools) content.append(photo);
       disclosure.append(make("summary", "", title), content);
       disclosure.addEventListener("keydown", event => {
         if (event.key !== "Escape" || !disclosure.open) return;
@@ -218,46 +219,69 @@
       tools.append(disclosure);
     }
     detail.append(tools);
-    let thumbnail;
-    showPhoto.addEventListener("click", async () => {
-      if (thumbnail) {
-        thumbnail.remove();
-        thumbnail = null;
-        showPhoto.textContent = "Küçük fotoğrafı göster";
-        return;
-      }
-      if (showPhoto.getAttribute("aria-busy") === "true") return;
+    // Owner-only thumbnail. Read only when the report card is open.
+    // A closed card or a newer attempt invalidates every pending result.
+    let thumbnail, loading = false, revision = 0;
+    function resetThumbnail() {
+      revision++;
+      loading = false;
+      thumbnail?.remove();
+      thumbnail = null;
+      showPhoto.removeAttribute("aria-busy");
+      showPhoto.textContent = "Küçük fotoğrafı göster";
+      feedback.textContent = "";
+    }
+    async function revealThumbnail() {
+      if (!row.isConnected || !row.open || loading || thumbnail) return;
+      const current = ++revision;
+      const valid = () => current === revision && row.isConnected && row.open;
+      loading = true;
       showPhoto.setAttribute("aria-busy", "true");
+      showPhoto.textContent = "Önizlemeyi gizle";
       feedback.textContent = "Fotoğraf yükleniyor…";
       try {
         const blob = await loadPrivateImage(`/api/v1/reports/${encodeURIComponent(report.id)}/photo/thumbnail`);
+        if (!valid()) return;
         const drawable = await createImageBitmap(blob);
         try {
-          if (!row.isConnected || !row.open) return;
+          if (!valid()) return;
           const canvas = make("canvas", "journey-thumbnail");
           canvas.width = drawable.width;
           canvas.height = drawable.height;
           canvas.setAttribute("role", "img");
-          canvas.setAttribute("aria-label", report.title + " — ilan fotoğrafı");
+          canvas.setAttribute("aria-label", report.title + " — özel ilan fotoğrafı");
           canvas.getContext("2d").drawImage(drawable, 0, 0);
+          preview.append(canvas);
           thumbnail = canvas;
-          photo.append(canvas);
           showPhoto.textContent = "Küçük fotoğrafı gizle";
           feedback.textContent = "";
         } finally { drawable.close(); }
       } catch (error) {
-        if (row.isConnected) feedback.textContent = error.message;
+        if (valid()) {
+          showPhoto.textContent = "Küçük fotoğrafı tekrar dene";
+          feedback.textContent = error.name === "AbortError" ? "" :
+            "Küçük fotoğraf görüntülenemiyor. Fotoğraf bulunmayabilir veya bağlantı kurulamadı.";
+        }
       } finally {
-        if (showPhoto.isConnected) {
+        if (current === revision) {
+          loading = false;
           showPhoto.removeAttribute("aria-busy");
-          if (!row.open) feedback.textContent = "";
         }
       }
+    }
+    showPhoto.addEventListener("click", () => {
+      if (thumbnail || loading) resetThumbnail();
+      else void revealThumbnail();
     });
 
     row.addEventListener("toggle", () => {
-      if (row.open && row.isConnected) appear(detail, "translateY(5px)", 210);
-      else stop(detail);
+      if (row.open && row.isConnected) {
+        appear(detail, "translateY(5px)", 210);
+        void revealThumbnail();
+      } else {
+        resetThumbnail();
+        stop(detail);
+      }
     });
     row.addEventListener("keydown", event => {
       if (event.key === "Escape" && row.open && !event.defaultPrevented) {

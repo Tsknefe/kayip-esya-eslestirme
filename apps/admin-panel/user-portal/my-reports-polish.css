@@ -360,3 +360,41 @@ html[data-campus-journey] .journey-ledger-layout > .journey-field-note > p:last-
     animation: none !important;
   }
 }
+
+/* Phase 5.22.1: private thumbnail in the expanded owner card only. */
+html[data-campus-journey] .journey-ledger-layout .journey-report-detail > .journey-photo {
+  display: grid;
+  justify-items: start;
+  gap: .45rem;
+  min-width: 0;
+  padding: .8rem;
+  margin: .75rem 0;
+  background: #fffdf7;
+  border: 1px solid #d7e1d7;
+  border-radius: 9px;
+}
+html[data-campus-journey] .journey-ledger-layout .cj-owner-thumbnail-label {
+  font-weight: 680;
+  margin: 0;
+}
+html[data-campus-journey] .journey-ledger-layout .cj-owner-thumbnail-frame:empty {
+  display: none;
+}
+html[data-campus-journey] .journey-ledger-layout .cj-owner-thumbnail-frame {
+  min-width: 0;
+  max-width: 100%;
+}
+html[data-campus-journey] .journey-ledger-layout .cj-owner-thumbnail-frame .journey-thumbnail {
+  width: auto;
+  max-width: min(100%, 160px);
+  max-height: 160px;
+  height: auto;
+  margin: 0;
+  object-fit: contain;
+  border: 1px solid #d7e1d7;
+}
+@media (max-width: 540px) {
+  html[data-campus-journey] .journey-ledger-layout .journey-report-detail > .journey-photo > .btn {
+    width: 100%;
+  }
+}
