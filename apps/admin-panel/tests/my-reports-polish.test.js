@@ -19,7 +19,7 @@ test("my reports style loads last, scoped to native report disclosure cards",()=
   assert.match(css,/@media \(prefers-reduced-motion:reduce\)/);
 });
 test("my reports header uses live reports count and keeps normal fallback",()=>{
-  assert.match(app,/const reports = await request\("\/api\/v1\/reports\/mine"\)/);
+  assert.match(app,/const reports = await request\("\/api\/v1\/reports\/mine", \{\}, scope\)/);
   assert.match(app,/reports\.length \+ " ilan kaydı"/);
   assert.match(app,/if \(!journey\) \{ el\.append\(list\); return; \}/);
   assert.match(app,/list\.classList\.add\("journey-ledger"\)/);
@@ -57,4 +57,39 @@ test("owner thumbnail empty status stays available without occupying layout spac
   const section=css.slice(css.indexOf("/* Phase 5.22.2:"));
   assert.match(section,/\.journey-photo > \[role="status"\]:empty\s*\{[^}]*display: block;[^}]*position: absolute;[^}]*clip-path: inset\(50%\);/s);
   assert.match(journey,/feedback\.setAttribute\("role", "status"\)/);
+});
+
+function pendingMineHarness() {
+  const vm = require("node:vm");
+  const view = new AbortController();
+  let finish;
+  const pendingPhotoDeletion = new Promise(resolve => { finish = resolve; });
+  const calls = [];
+  const stop = new Error("stop after request");
+  const el = {isConnected:true};
+  const ctx = {view, pendingPhotoDeletion, request:async (...args) => {
+    calls.push(args);
+    throw stop;
+  }};
+  const source = app.slice(app.indexOf("  async function mine(el)"), app.indexOf("  function openMap(place)"));
+  const mine = vm.runInNewContext("(" + source.trim() + ")", ctx);
+  return {view, finish, calls, stop, el, run:() => mine(el)};
+}
+test("my reports waits for pending photo deletion before fetching fresh data",async()=>{
+  const h = pendingMineHarness();
+  const running = h.run();
+  assert.equal(h.calls.length, 0);
+  h.finish();
+  await assert.rejects(running, error => error === h.stop);
+  assert.equal(h.calls.length, 1);
+  assert.equal(h.calls[0][0], "/api/v1/reports/mine");
+  assert.equal(h.calls[0][2], h.view.signal);
+});
+test("leaving my reports during pending photo deletion prevents stale fetch",async()=>{
+  const h = pendingMineHarness();
+  const running = h.run();
+  h.view.abort();
+  h.finish();
+  await running;
+  assert.equal(h.calls.length, 0);
 });
