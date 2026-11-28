@@ -3,7 +3,10 @@ using KayipEsya.Api.Models;
 namespace KayipEsya.Api.Contracts;
 
 public sealed record UserResponse(Guid Id, string DisplayName);
-public sealed record UserMeResponse(Guid Id, string DisplayName, string Email);
+public sealed record UserMeResponse(Guid Id, string DisplayName, string Email)
+{
+    public bool IsStudent { get; init; }
+}
 public sealed record TokenResponse(string AccessToken, string TokenType = "Bearer");
 public sealed record ReportResponse(
     Guid Id, ReportType ReportType, ReportStatus Status, string Category, string Title,

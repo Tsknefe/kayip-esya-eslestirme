@@ -26,6 +26,8 @@ public static class AuthEndpoints
             .WithMetadata(new AuthAbuseProtection.IpQuotaMarker(AuthAbuseProtection.IpQuota.Register));
         auth.MapPost("/token", LoginAsync)
             .WithMetadata(new AuthAbuseProtection.IpQuotaMarker(AuthAbuseProtection.IpQuota.Login));
+        auth.MapPost("/student-token", StudentLoginAsync)
+            .WithMetadata(new AuthAbuseProtection.IpQuotaMarker(AuthAbuseProtection.IpQuota.Login));
         auth.MapGet("/me", MeAsync).RequireAuthorization();
         return app;
     }
@@ -69,14 +71,42 @@ public static class AuthEndpoints
         return RegistrationReceived();
     }
 
-    private static async Task<IResult> LoginAsync(
+    private static Task<IResult> LoginAsync(
         LoginRequest request, AppDbContext db, IPasswordHasher<AppUser> hasher,
         JwtTokenService tokens, AuthAbuseProtection protection, HttpContext context,
         CancellationToken ct)
+        => LoginCoreAsync(request.Email, request.Password, false,
+            db, hasher, tokens, protection, context, ct);
+
+    private static Task<IResult> StudentLoginAsync(
+        StudentLoginRequest request, AppDbContext db, IPasswordHasher<AppUser> hasher,
+        JwtTokenService tokens, AuthAbuseProtection protection, HttpContext context,
+        CancellationToken ct)
+        => LoginCoreAsync(request.StudentNumber, request.Password, true,
+            db, hasher, tokens, protection, context, ct);
+
+    private static async Task<IResult> LoginCoreAsync(
+        string? input, string? password, bool studentLogin,
+        AppDbContext db, IPasswordHasher<AppUser> hasher,
+        JwtTokenService tokens, AuthAbuseProtection protection, HttpContext context,
+        CancellationToken ct)
     {
-        string email = (request.Email ?? "").Trim().ToLowerInvariant();
-        if (email.Length > 254) email = "";
-        using var attempt = protection.TryBegin(context.Connection.RemoteIpAddress, email,
+        string identifier = (input ?? "").Trim().ToLowerInvariant();
+
+        if (studentLogin)
+        {
+            if (identifier.Length is < 1 or > 32 ||
+                identifier.Any(c => c is < '0' or > '9'))
+                identifier = "";
+        }
+        else if (identifier.Length > 254)
+        {
+            identifier = "";
+        }
+
+        string attemptKey = (studentLogin ? "student:" : "email:") + identifier;
+
+        using var attempt = protection.TryBegin(context.Connection.RemoteIpAddress, attemptKey,
             out var retryAfter, out bool capacityReached);
         if (attempt is null && !capacityReached)
         {
@@ -91,12 +121,15 @@ public static class AuthEndpoints
             return Results.StatusCode(StatusCodes.Status429TooManyRequests);
         }
 
-        var user = email.Length == 0 ? null :
-            await db.Users.SingleOrDefaultAsync(u => u.Email == email, ct);
+        var user = identifier.Length == 0 ? null :
+            studentLogin
+                ? await db.Users.SingleOrDefaultAsync(u => u.StudentNumber == identifier, ct)
+                : await db.Users.SingleOrDefaultAsync(
+                    u => u.Email == identifier && u.StudentNumber == null, ct);
         // Perform comparable password hashing for unknown accounts as well.
         var verification = hasher.VerifyHashedPassword(user ?? DummyUser,
-            user?.PasswordHash ?? DummyPasswordHash, request.Password ?? "");
-        if (user is null || request.Password is null || verification == PasswordVerificationResult.Failed)
+            user?.PasswordHash ?? DummyPasswordHash, password ?? "");
+        if (user is null || password is null || verification == PasswordVerificationResult.Failed)
         {
             // The IP quota still bounds verification when the account table is full.
             // Existing account windows stay intact. Untracked failures are rejected.
@@ -121,7 +154,8 @@ public static class AuthEndpoints
         if (!CurrentUser.TryGetId(principal, out Guid id)) return Results.Unauthorized();
         var user = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == id, ct);
         return user is null ? Results.Unauthorized() :
-            Results.Ok(new UserMeResponse(user.Id, user.DisplayName, user.Email));
+            Results.Ok(new UserMeResponse(user.Id, user.DisplayName, user.Email)
+            { IsStudent = user.StudentNumber != null });
     }
 }
 

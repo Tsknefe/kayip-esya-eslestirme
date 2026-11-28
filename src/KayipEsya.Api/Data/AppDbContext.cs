@@ -35,6 +35,8 @@ public class AppDbContext : DbContext
         {
             e.HasKey(x => x.Id);
             e.HasIndex(x => x.Email).IsUnique();
+            e.HasIndex(x => x.StudentNumber).IsUnique();
+            e.Property(x => x.StudentNumber).HasMaxLength(32);
             e.Property(x => x.Email).HasMaxLength(254).IsRequired();
             e.Property(x => x.DisplayName).HasMaxLength(80).IsRequired();
             e.Property(x => x.PasswordHash).HasMaxLength(500).IsRequired();

@@ -95,7 +95,7 @@ test("legacy bypass delivery is removed; approved participants see distinct acti
   const logoutStart = app.indexOf("function logout()");
   assert.ok(logoutStart >= 0, "The portal must define logout()");
   const logout = app.slice(logoutStart, logoutStart + 950);
-  assert.match(logout, /previewSession\?\.clear\("portal"\)/);
+  assert.match(logout, /previewSession\?\.clear\(sessionScope\)/);
   assert.match(logout, /clear\(\$\("content"\)\)/);
   assert.match(logout, /state\.token\s*=\s*""/);
   assert.match(logout, /state\.user\s*=\s*null/);

@@ -7,6 +7,7 @@ public sealed class AppUser
 {
     public Guid Id { get; set; } = Guid.NewGuid();
     public string Email { get; set; } = "";
+    public string? StudentNumber { get; set; }
     public string DisplayName { get; set; } = "";
     public string PasswordHash { get; set; } = "";
     public UserRole Role { get; set; } = UserRole.User;

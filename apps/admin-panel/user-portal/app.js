@@ -8,6 +8,9 @@
   const core = window.KayipCampusCore;
   const trust = window.KayipCampusTrust;
   const previewSession = window.KayipPreviewSession;
+  const staffMode = window.location.search === "?mode=staff";
+  const studentMode = window.location.search === "?mode=student";
+  const sessionScope = staffMode ? "staff" : studentMode ? "student" : "portal";
   let writeOnce = trust.createWriteGate();
   const claimTriggers = new WeakMap();
   // Ephemeral per-session retry identities; never saved in browser storage.
@@ -120,7 +123,7 @@
     }
   }
   function formValues(form) {return Object.fromEntries(new FormData(form).entries());}
-  function setAuth(register){$("tab-register").classList.toggle("active",register);$("tab-login").classList.toggle("active",!register);$("tab-login").setAttribute("aria-pressed",String(!register));$("tab-register").setAttribute("aria-pressed",String(register));$("register-form").hidden=!register;$("login-form").hidden=register;hideMessage();}
+  function setAuth(register){register = !staffMode && !studentMode && register;$("tab-register").classList.toggle("active",register);$("tab-login").classList.toggle("active",!register);$("tab-login").setAttribute("aria-pressed",String(!register));$("tab-register").setAttribute("aria-pressed",String(register));$("register-form").hidden=!register;$("login-form").hidden=register;hideMessage();}
   function showPortalUser() {
     $("identity").textContent = state.user.displayName;
     $("logout").hidden = false;
@@ -128,13 +131,26 @@
     $("auth-view").hidden = true;
     $("workspace").hidden = false;
   }
-  async function signin(email, password) {
-    const res = await request("/api/v1/auth/token",
-      {method:"POST", body:{email,password}});
+  async function signin(identifier, password) {
+    const path = studentMode
+      ? "/api/v1/auth/student-token"
+      : "/api/v1/auth/token";
+
+    const body = studentMode
+      ? {studentNumber:identifier,password}
+      : {email:identifier,password};
+
+    const res = await request(path,{method:"POST",body});
     state.token = res.accessToken;
     try {
       state.user = await request("/api/v1/auth/me");
-      previewSession?.save("portal", state.token);
+      if (state.user.isStudent !== studentMode) {
+        const error = new Error("Bu hesap için doğru giriş türünü seçin.");
+        error.status = 403;
+        throw error;
+      }
+      if (staffMode) await request("/api/v1/pickup-conversations/assigned", {}, null);
+      previewSession?.save(sessionScope, state.token);
       showPortalUser();
       await goto("home", {focus:true});
     } catch (error) {
@@ -143,18 +159,29 @@
     }
   }
   async function restoreLocalPreviewSession() {
-    const savedToken = previewSession?.read("portal");
+    const savedToken = previewSession?.read(sessionScope);
     if (!savedToken) return;
     state.token = savedToken;
     try {
       // The backend is authoritative. An expired/revoked token never opens the UI.
       state.user = await request("/api/v1/auth/me");
+      if (state.user.isStudent !== studentMode) {
+        const error = new Error("Bu hesap için doğru giriş türünü seçin.");
+        error.status = 403;
+        throw error;
+      }
+      if (staffMode) await request("/api/v1/pickup-conversations/assigned", {}, null);
       if (state.token !== savedToken) return;
       showPortalUser();
       await goto("home");
     } catch (error) {
       // 401 already calls logout(), which clears the preview storage.
       // Keep the stored token on a transient API outage for the next reload.
+      if (error.status === 403 && state.token === savedToken) {
+        logout();
+        message("Bu giriş türü için erişim yetkiniz bulunmuyor.", true);
+        return;
+      }
       if (state.token === savedToken) {
         state.token = "";
         state.user = null;
@@ -163,7 +190,7 @@
       }
     }
   }
-  function logout(){pendingPhotoDeletion=undefined;pendingReportStatus=undefined;previewSession?.clear("portal");clear($("content"));writeOnce=trust.createWriteGate();pendingClaimMessageIds.clear();reportDraft=undefined;reportWrite=undefined;resetView();journey?.closeNavigation();state.page="home";state.token="";state.user=null;state.reports=[];state.sent=[];state.received=[];$("identity").textContent="Giriş yapılmadı";$("logout").hidden=true;$("notification-bell").hidden=true;$("notification-count").hidden=true;$("notification-count").textContent="0";$("workspace").hidden=true;$("auth-view").hidden=false;$("login-form").reset();journey?.welcome();}
+  function logout(){pendingPhotoDeletion=undefined;pendingReportStatus=undefined;previewSession?.clear(sessionScope);clear($("content"));writeOnce=trust.createWriteGate();pendingClaimMessageIds.clear();reportDraft=undefined;reportWrite=undefined;resetView();journey?.closeNavigation();state.page="home";state.token="";state.user=null;state.reports=[];state.sent=[];state.received=[];$("identity").textContent="Giriş yapılmadı";$("logout").hidden=true;$("notification-bell").hidden=true;$("notification-count").hidden=true;$("notification-count").textContent="0";$("workspace").hidden=true;$("auth-view").hidden=false;$("login-form").reset();journey?.welcome();}
   const section = title => attach(node("section","panel"),node("h2","",title));
   const empty = text => node("div","empty",text);
   let quickChatScope;
@@ -199,7 +226,7 @@
     $("quick-chat-status").textContent = "";
     try {
       await window.KayipPickupChat.open(host, {request:scopedRequest,create,attach,node,button,section,
-        empty,message:scopedMessage,dt,writeOnce,signal:scope});
+        empty,message:scopedMessage,dt,writeOnce,signal:scope,staffMode});
     } catch (error) { if (!scope.aborted) scopedMessage(error.message,true); }
   }
   function resetView() {
@@ -221,6 +248,7 @@
   }
 
   async function goto(page, {focus = false, notice, noticeError = false, pickupLocationId = null} = {}) {
+    if (staffMode && page !== "privacy") page = "pickup-chat";
     const content = resetView();
     const scope = view.signal;
     const scopedRequest = (path, options) => request(path, options, scope);
@@ -228,7 +256,7 @@
     const scopedGoto = (...args) => { if (!scope.aborted) return goto(...args); };
     hideMessage();
     state.page = page;
-    if ($("quick-chat-launch")) $("quick-chat-launch").hidden = page === "pickup-chat";
+    if ($("quick-chat-launch")) $("quick-chat-launch").hidden = staffMode || page === "pickup-chat";
     for (const b of document.querySelectorAll("[data-page]")) {
       const current = b.dataset.page === page;
       b.classList.toggle("active", current);
@@ -243,7 +271,7 @@
     journey?.closeNavigation();
     if (focus) title.focus();
     journey?.transitionHeading(heading);
-    const ui = {request:scopedRequest,create,attach,node,button,section,empty,message:scopedMessage,dt,writeOnce,motion:journey?.settle,signal:scope,returnToMap:page === "pickup-chat" && pickupLocationId ? () => scopedGoto("map",{focus:true}) : undefined};
+    const ui = {request:scopedRequest,create,attach,node,button,section,empty,message:scopedMessage,dt,writeOnce,motion:journey?.settle,signal:scope,staffMode,returnToMap:page === "pickup-chat" && pickupLocationId ? () => scopedGoto("map",{focus:true}) : undefined};
     try {
       if (page === "home") await home(content);
       else if (page === "mine") await mine(content);
@@ -1735,8 +1763,8 @@
     el.append(sectionOne);
   }
   $("tab-login").addEventListener("click",()=>setAuth(false));$("tab-register").addEventListener("click",()=>setAuth(true));
-  $("login-form").addEventListener("submit",async e=>{e.preventDefault();const f=e.currentTarget;const b=f.querySelector("button[type=submit]");b.disabled=true;try{const v=formValues(f);await signin(v.email,v.password);}catch(err){message(err.message,true);}finally{b.disabled=false;}});
-  $("register-form").addEventListener("submit",async e=>{e.preventDefault();const f=e.currentTarget;const b=f.querySelector("button[type=submit]");b.disabled=true;try{const v=formValues(f);if(!confirm("Yeni hesap oluşturulsun mu?"))return;await request("/api/v1/auth/register",{method:"POST",body:v});f.reset();setAuth(false);message("Kayıt isteği alındı. Hesabın varsa mevcut şifrenle giriş yapabilirsin.");$("login-form").querySelector("input[name=email]")?.focus();}catch(err){message(err.message,true);}finally{b.disabled=false;}});
+  $("login-form").addEventListener("submit",async e=>{e.preventDefault();const f=e.currentTarget;const b=f.querySelector("button[type=submit]");b.disabled=true;try{const v=formValues(f);await signin(studentMode ? v.studentNumber : v.email,v.password);}catch(err){message(err.message,true);}finally{b.disabled=false;}});
+  $("register-form").addEventListener("submit",async e=>{e.preventDefault();if(staffMode || studentMode)return;const f=e.currentTarget;const b=f.querySelector("button[type=submit]");b.disabled=true;try{const v=formValues(f);if(!confirm("Yeni hesap oluşturulsun mu?"))return;await request("/api/v1/auth/register",{method:"POST",body:v});f.reset();setAuth(false);message("Kayıt isteği alındı. Hesabın varsa mevcut şifrenle giriş yapabilirsin.");$("login-form").querySelector("input[name=email]")?.focus();}catch(err){message(err.message,true);}finally{b.disabled=false;}});
   $("quick-chat-launch")?.addEventListener("click",toggleQuickChat);
   $("quick-chat-close")?.addEventListener("click",()=>closeQuickChat(true));
   $("quick-chat-shell")?.addEventListener("keydown",event=>{
@@ -1747,8 +1775,31 @@
     logout();
     hideMessage();
     setAuth(false);
-    $("login-form").elements.email.focus();
+    $("login-identifier").focus();
   });
   document.querySelectorAll("[data-page]").forEach(b=>b.addEventListener("click",()=>goto(b.dataset.page, {focus:true})));
+  if (staffMode) {
+    $("login-heading").textContent = "Teslim noktası görevlisi girişi";
+    $("tab-register").hidden = true;
+    document.querySelector(".brand").href = "./?mode=staff";
+    document.querySelectorAll("#section-nav [data-page]").forEach(b => {
+      b.hidden = !["pickup-chat","privacy"].includes(b.dataset.page);
+    });
+  }
+  if (studentMode) {
+    $("login-heading").textContent = "Öğrenci girişi";
+    $("login-identifier-label").textContent = "Öğrenci numarası";
+
+    const input = $("login-identifier");
+    input.type = "text";
+    input.name = "studentNumber";
+    input.inputMode = "numeric";
+    input.pattern = "[0-9]{1,32}";
+    input.maxLength = 32;
+
+    $("tab-register").hidden = true;
+    document.querySelector(".brand").href = "./?mode=student";
+  }
+
   restoreLocalPreviewSession().catch(()=>{});
 })();

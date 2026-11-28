@@ -4,6 +4,7 @@ namespace KayipEsya.Api.Contracts;
 
 public sealed record RegisterRequest(string Email, string DisplayName, string Password);
 public sealed record LoginRequest(string Email, string Password);
+public sealed record StudentLoginRequest(string StudentNumber, string Password);
 public sealed record CreateReportRequest(
     ReportType ReportType,
     string Category,

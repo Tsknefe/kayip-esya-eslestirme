@@ -1,4 +1,8 @@
 using System.Security.Claims;
+using System.Net.Mail;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.Data.Sqlite;
+using Npgsql;
 using KayipEsya.Api.Data;
 using KayipEsya.Api.Models;
 using KayipEsya.Api.Services;
@@ -41,6 +45,7 @@ public static class AdminEndpoints
         admin.MapGet("/me", MeAsync);
         admin.MapGet("/summary", SummaryAsync);
         admin.MapGet("/users", UsersAsync);
+        admin.MapPost("/students", CreateStudentAsync);
         admin.MapGet("/reports", ReportsAsync);
         admin.MapGet("/claims", ClaimsAsync);
         admin.MapGet("/audit", AuditAsync);
@@ -121,7 +126,7 @@ public static class AdminEndpoints
         var users = await db.Users.AsNoTracking()
             .OrderByDescending(u => u.CreatedAtUtc).ThenBy(u => u.Id)
             .Skip(offset).Take(limit)
-            .Select(u => new { u.Id, u.DisplayName, u.Role, u.CreatedAtUtc })
+            .Select(u => new { u.Id, u.DisplayName, u.Role, u.CreatedAtUtc, IsStudent = u.StudentNumber != null })
             .ToListAsync(ct);
         return Results.Ok(users);
     }
@@ -191,6 +196,104 @@ public static class AdminEndpoints
         return Results.Ok(claims);
     }
 
+    public sealed record CreateStudentRequest(
+        string StudentNumber,
+        string Email,
+        string DisplayName,
+        string Password);
+
+    private static async Task<IResult> CreateStudentAsync(
+        CreateStudentRequest request,
+        ClaimsPrincipal principal,
+        AppDbContext db,
+        IConfiguration config,
+        IPasswordHasher<AppUser> hasher,
+        CancellationToken ct)
+    {
+        if (!CurrentUser.TryGetId(principal, out Guid actorId) ||
+            !AdminAccess.IsConfiguredAdmin(actorId, config))
+            return Results.Forbid();
+
+        string number = (request.StudentNumber ?? "").Trim();
+        string email = (request.Email ?? "").Trim().ToLowerInvariant();
+        string name = (request.DisplayName ?? "").Trim();
+
+        if (number.Length is < 1 or > 32 ||
+            number.Any(c => c is < '0' or > '9'))
+            return Results.BadRequest(new
+            {
+                message = "Gecersiz ogrenci numarasi."
+            });
+
+        if (!MailAddress.TryCreate(email, out var parsed) ||
+            parsed.Address != email || email.Length > 254)
+            return Results.BadRequest(new
+            {
+                message = "Gecersiz e-posta."
+            });
+
+        if (name.Length is < 2 or > 80 ||
+            request.Password is null ||
+            request.Password.Length is < 8 or > 128)
+            return Results.BadRequest(new
+            {
+                message = "Ad 2-80, sifre 8-128 karakter olmali."
+            });
+
+        if (await db.Users.AnyAsync(
+            u => u.Email == email || u.StudentNumber == number, ct))
+            return Results.Conflict(new
+            {
+                message = "Hesap bilgileri zaten kullaniliyor."
+            });
+
+        var student = new AppUser
+        {
+            Email = email,
+            DisplayName = name,
+            StudentNumber = number,
+            Role = UserRole.User
+        };
+
+        student.PasswordHash =
+            hasher.HashPassword(student, request.Password);
+
+        db.Users.Add(student);
+
+        db.AdminAuditLogs.Add(new AdminAuditLog
+        {
+            ActorId = actorId,
+            TargetUserId = student.Id,
+            Action = "student_account_created",
+            OldRole = UserRole.User,
+            NewRole = UserRole.User
+        });
+
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (
+            ex.InnerException is PostgresException
+            {
+                SqlState: PostgresErrorCodes.UniqueViolation,
+                ConstraintName: "IX_Users_Email" or "IX_Users_StudentNumber"
+            } ||
+            (ex.InnerException is SqliteException
+                { SqliteExtendedErrorCode: 2067 } sqlite &&
+                (sqlite.Message.Contains("Users.Email") ||
+                 sqlite.Message.Contains("Users.StudentNumber"))))
+        {
+            return Results.Conflict(new
+            {
+                message = "Hesap bilgileri zaten kullaniliyor."
+            });
+        }
+
+        return Results.Json(new { student.Id },
+            statusCode: StatusCodes.Status201Created);
+    }
+
     public sealed record UpdateUserRoleRequest(UserRole Role);
 
     private static async Task<bool> CanAccessAsync(
@@ -235,6 +338,12 @@ public static class AdminEndpoints
 
         var target = await db.Users.FirstOrDefaultAsync(u => u.Id == id, ct);
         if (target is null) return Results.NotFound();
+
+        if (target.StudentNumber != null && request.Role != UserRole.User)
+            return Results.Conflict(new
+            {
+                message = "Ogrenci hesaplarina yetkili rol atanamaz."
+            });
 
         if (target.Role == request.Role)
             return Results.Ok(new { target.Id, target.Role, changed = false });
