@@ -8,7 +8,8 @@ const app = fs.readFileSync(path.join(__dirname,"../user-portal/app.js"),"utf8")
 const code = app.slice(app.indexOf("  async function changeReportStatus("),app.indexOf("  async function shareMutation("));
 function harness({approved=true, outcome={id:"r 1",status:"Resolved"}, hold=false}={}) {
   const events=[];
-  let release;
+  let release, markStarted;
+  const writeStarted = new Promise(resolve => { markStarted = resolve; });
   const ctx={
     view:new AbortController(),pendingReportStatus:undefined,pendingPhotoDeletion:undefined,
     window:{KayipPhotoConfirm:{ask:async options=>{events.push("confirm");ctx.options=options;return approved;}}},
@@ -16,6 +17,7 @@ function harness({approved=true, outcome={id:"r 1",status:"Resolved"}, hold=fals
     node:()=>({setAttribute(){}}),
     request:async (...args)=>{
       events.push("write");ctx.args=args;
+      markStarted();
       if(hold)await new Promise(resolve=>{release=resolve;});
       if(outcome instanceof Error)throw outcome;
       return outcome;
@@ -24,7 +26,7 @@ function harness({approved=true, outcome={id:"r 1",status:"Resolved"}, hold=fals
   };
   const change=vm.runInNewContext("("+code.trim()+")",ctx);
   const report={id:"r 1",title:"Test",status:"Active",isHidden:false};
-  return {ctx,events,report,change,release:()=>release()};
+  return {ctx,events,report,change,writeStarted,release:()=>release()};
 }
 test("active owner closure confirms, clears stale view, sends exact PATCH and reloads",async()=>{
   const h=harness();
@@ -55,13 +57,23 @@ test("conflict or unverified response reloads without claiming success",async()=
     assert.equal(h.ctx.notice.noticeError,true);
   }
 });
-test("pending report closure blocks duplicates and navigation prevents stale success",async()=>{
+test("pending report closure blocks duplicates and navigation prevents stale success",{timeout:5000},async()=>{
   const h=harness({hold:true});
   const first=h.change(h.report,"Resolved");
-  await Promise.resolve();
-  assert.ok(h.ctx.pendingReportStatus);
-  await h.change(h.report,"Cancelled");
-  h.ctx.view.abort();h.release();await first;
+  // A promise from a different VM realm may require extra microtask turns.
+  // Synchronize with the actual write rather than assuming a single turn.
+  await Promise.race([h.writeStarted, first.then(() => {
+    throw new Error("Closure finished before issuing the expected write");
+  })]);
+  try {
+    assert.ok(h.ctx.pendingReportStatus);
+    await h.change(h.report,"Cancelled");
+    assert.deepEqual(h.events,["confirm","reset","write"]);
+  } finally {
+    h.ctx.view.abort();
+    h.release();
+    await first;
+  }
   assert.deepEqual(h.events,["confirm","reset","write"]);
   assert.equal(h.ctx.pendingReportStatus,undefined);
 });
