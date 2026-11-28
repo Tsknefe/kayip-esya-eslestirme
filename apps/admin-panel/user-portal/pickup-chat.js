@@ -145,7 +145,7 @@
       }
     }
 
-    async function startForm(preselectedId = null) {
+    async function startForm(preselectedId = null, onCancel = null) {
       const n = reset();
       area.append(node("p", "muted", "Onaylı teslim noktaları yükleniyor..."));
       try {
@@ -164,7 +164,7 @@
         if (typeof preselectedId === "string" && pointNames.has(preselectedId)) select.value = preselectedId;
         label.append(select);
         const submit = create("button", {type:"submit", class:"btn primary"}, "Görüşme aç");
-        const cancel = button("Vazgeç", () => showList("mine"));
+        const cancel = button("Vazgeç", () => { if (!alive(n)) return; return typeof onCancel === "function" ? onCancel() : showList("mine"); });
         attach(form, label, submit, cancel);
         if (!pointNames.size) {
           submit.disabled = true;
@@ -334,7 +334,7 @@
 
     await getPoints().catch(() => {});
     if (!alive(revision)) return;
-    if (typeof initialPickupId === "string" && pointNames.has(initialPickupId)) await startForm(initialPickupId);
+    if (typeof initialPickupId === "string" && pointNames.has(initialPickupId)) await startForm(initialPickupId, ui.returnToMap);
     else await showList("mine");
   }
 
