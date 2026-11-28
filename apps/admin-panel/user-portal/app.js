@@ -1780,7 +1780,7 @@
   document.querySelectorAll("[data-page]").forEach(b=>b.addEventListener("click",()=>goto(b.dataset.page, {focus:true})));
   if (staffMode) {
     $("login-heading").textContent = "Teslim noktası görevlisi girişi";
-    $("tab-register").hidden = true;
+    $("tab-register").closest(".tabs").hidden = true;
     document.querySelector(".brand").href = "./?mode=staff";
     document.querySelectorAll("#section-nav [data-page]").forEach(b => {
       b.hidden = !["pickup-chat","privacy"].includes(b.dataset.page);
@@ -1797,9 +1797,21 @@
     input.pattern = "[0-9]{1,32}";
     input.maxLength = 32;
 
-    $("tab-register").hidden = true;
+    $("tab-register").closest(".tabs").hidden = true;
     document.querySelector(".brand").href = "./?mode=student";
   }
+
+  const activeLoginMode =
+    studentMode ? "student" : staffMode ? "staff" : "normal";
+
+  document.querySelectorAll("#login-modes [data-login-mode]")
+    .forEach(link => {
+      if (link.dataset.loginMode === activeLoginMode) {
+        link.setAttribute("aria-current", "page");
+      } else {
+        link.removeAttribute("aria-current");
+      }
+    });
 
   restoreLocalPreviewSession().catch(()=>{});
 })();

@@ -1,0 +1,119 @@
+/* Account type navigation - Campus Journey */
+
+html[data-campus-journey] #login-modes {
+    margin: 1rem 0 1.4rem;
+}
+
+html[data-campus-journey] #login-modes .login-mode-heading {
+    color: var(--cj-muted);
+    font-size: .82rem;
+    font-weight: 600;
+    margin: 0 0 .65rem;
+    letter-spacing: .025em;
+}
+
+html[data-campus-journey] .login-mode-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .65rem;
+}
+
+html[data-campus-journey] a.login-mode-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: .28rem;
+    min-width: 0;
+    padding: .85rem 1rem;
+    border: 1px solid var(--cj-card-border);
+    border-radius: 10px;
+    background: var(--cj-card-bg);
+    color: var(--cj-green);
+    text-decoration: none;
+    transition:
+        background-color 160ms ease,
+        border-color 160ms ease;
+}
+
+html[data-campus-journey] .login-mode-card svg {
+    width: 23px;
+    height: 23px;
+    flex-shrink: 0;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    margin-bottom: .2rem;
+}
+
+html[data-campus-journey] .login-mode-card strong {
+    font-size: .91rem;
+    line-height: 1.35;
+    font-weight: 650;
+    overflow-wrap: anywhere;
+}
+
+html[data-campus-journey] .login-mode-card small {
+    display: block;
+    color: var(--cj-muted);
+    font-size: .77rem;
+    line-height: 1.4;
+}
+
+html[data-campus-journey] a.login-mode-card:hover {
+    border-color: var(--cj-focus);
+    background: #eef4ed;
+    text-decoration: none;
+}
+
+html[data-campus-journey] a.login-mode-card[aria-current="page"] {
+    border-color: var(--cj-focus);
+    background: var(--cj-mint);
+    box-shadow: inset 0 0 0 1px var(--cj-focus);
+}
+
+html[data-campus-journey] .login-mode-card[aria-current="page"]::after {
+    content: "";
+    position: absolute;
+    top: .85rem;
+    right: .85rem;
+    width: 8px;
+    height: 8px;
+    border: 2px solid var(--cj-card-bg);
+    border-radius: 50%;
+    background: var(--cj-green);
+    box-shadow: 0 0 0 1px var(--cj-green);
+}
+
+html[data-campus-journey] a.login-mode-card:focus-visible {
+    outline: 3px solid var(--cj-focus);
+    outline-offset: 3px;
+}
+
+@media (max-width: 480px) {
+    html[data-campus-journey] a.login-mode-card {
+        padding: .75rem;
+    }
+
+    html[data-campus-journey] .login-mode-grid {
+        gap: .5rem;
+    }
+}
+
+@media (max-width: 340px) {
+    html[data-campus-journey] .login-mode-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    html[data-campus-journey] a.login-mode-card {
+        transition: none;
+    }
+}
+
+@media (forced-colors: active) {
+    html[data-campus-journey] a.login-mode-card[aria-current="page"] {
+        outline: 2px solid Highlight;
+        outline-offset: -3px;
+    }
+}
