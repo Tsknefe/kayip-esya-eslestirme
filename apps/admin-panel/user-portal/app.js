@@ -425,6 +425,18 @@
     content.prepend(panel);
     panel.scrollIntoView({block:"start"});
   }
+  async function shareMutation(scopedRequest, photoControls, path, options) {
+    photoControls.shareChanging?.();
+    let published = false;
+    try {
+      const result = await scopedRequest(path, options);
+      published = path.endsWith("/share/publish") && result?.status === "shared";
+      return result;
+    } finally {
+      // Keep the editor busy until the visible comparison has been refreshed.
+      await photoControls.shareSettled?.(published);
+    }
+  }
   function reportRow(report) {
     const wrap = create("div", {class:"record"});
     const info = create("div");
@@ -468,11 +480,8 @@
       privacy.push(
         button("Fotoğraf gizliliğini denetle", () => checkExistingPhotoPrivacy(report), "secondary cj-photo-action"),
         button("Fotoğraf paylaşımı / maskeleme", () => window.KayipPhotoShare.open({
-          report,host,request:async (path, options) => {
-            photoControls.shareChanging?.();
-            try { return await scopedRequest(path, options); }
-            finally { photoControls.shareSettled?.(); }
-          },loadPhoto:loadPrivateImage,signal:scope,
+          report,host,request:(path, options) => shareMutation(scopedRequest, photoControls, path, options),
+          loadPhoto:loadPrivateImage,signal:scope,
           onSuccess:() => { if (!scope.aborted && photoConflictReportId === report.id) hideMessage(); }
         }), "secondary cj-photo-action"));
     }

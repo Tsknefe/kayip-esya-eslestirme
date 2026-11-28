@@ -188,6 +188,33 @@ test("shared read failure does not change private upload/delete controls or clai
   assert.equal(h.frame.children.length,1);assert.equal(h.deleteButton.disabled,false);
   assert.equal(h.uploadButton.disabled,true);assert.match(h.shareFeedback.textContent,/doğrulanamadı/);
 });
-test("owner editor invalidates and rechecks around every scoped share mutation",()=>{
-  assert.match(appSource,/photoControls\.shareChanging\?\.\(\);\s*try \{ return await scopedRequest\(path, options\); \}\s*finally \{ photoControls\.shareSettled\?\.\(\); \}/);
+test("owner editor awaits refresh after actual share mutation, without reopening the card",async()=>{
+  const code=appSource.slice(appSource.indexOf("  async function shareMutation("),appSource.indexOf("  function reportRow("));
+  const run=vm.runInNewContext("("+code.trim()+")",{});
+  const h=harness({published:true});h.open();h.pending[0].resolve("original");await h.settle();
+  h.sharedPending[0].reject(Object.assign(Error("not shared"),{status:404}));await h.settle();
+  let finished=false;
+  const result=run(async()=>({status:"shared"}),h.controls,"/photo/share/publish",{method:"POST"}).then(value=>{finished=true;return value;});
+  await h.settle();
+  assert.equal(finished,false);
+  assert.match(h.shareFeedback.textContent,/yükleniyor/);
+  h.sharedPending[1].resolve("masked");await result;
+  assert.equal(h.sharedPanel.hidden,false);assert.equal(h.requests.length,1);
+  assert.equal(h.frame.children.length,1);assert.equal(h.shareFeedback.textContent,"");
+  assert.match(appSource,/request:\(path, options\) => shareMutation\(scopedRequest, photoControls, path, options\)/);
+});
+test("publish acknowledgement with unavailable shared bytes exposes a verification message",async()=>{
+  const h=harness({published:true});h.open();h.pending[0].resolve("original");await h.settle();
+  h.sharedPending[0].reject(Object.assign(Error("not shared"),{status:404}));await h.settle();
+  h.controls.shareChanging();const refresh=h.controls.shareSettled(true);
+  h.sharedPending[1].reject(Object.assign(Error("missing"),{status:404}));await refresh;
+  assert.equal(h.sharedPanel.hidden,true);assert.match(h.shareFeedback.textContent,/doğrulanamadı/);
+  assert.equal(h.frame.children.length,1);
+});
+test("intentional hiding is preserved when a share write settles",async()=>{
+  const h=harness({published:true});h.open();h.pending[0].resolve("original");await h.settle();
+  h.controls.shareChanging();h.button.fire("click");await h.controls.shareSettled(true);
+  h.sharedPending[0].resolve("stale");await h.settle();
+  assert.equal(h.sharedPanel.hidden,true);assert.equal(h.frame.children.length,0);
+  assert.equal(h.sharedRequests.length,1);
 });

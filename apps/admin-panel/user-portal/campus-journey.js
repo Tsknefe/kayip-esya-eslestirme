@@ -239,13 +239,14 @@
       photo.dataset.sharedPreview = "hidden";
       shareFeedback.textContent = "";
     }
-    async function refreshShared() {
+    async function refreshShared(expectPublished = false) {
       clearShared();
       if (!row.isConnected || !row.open || !thumbnail || shareMutations ||
           report.status !== "Active" || report.isHidden) return;
       const current = shareRevision;
       const valid = () => current === shareRevision && row.isConnected &&
         row.open && !!thumbnail && !shareMutations;
+      if (expectPublished) shareFeedback.textContent = "Paylaşılan küçük fotoğraf yükleniyor…";
       try {
         // Never substitute the private original or an unpublished draft.
         const blob = await loadPrivateImage(`/api/v1/reports/${encodeURIComponent(report.id)}/photo/shared`);
@@ -264,10 +265,13 @@
           sharedThumbnail = canvas;
           sharedPanel.hidden = false;
           photo.dataset.sharedPreview = "visible";
+          shareFeedback.textContent = "";
         } finally { drawable.close(); }
       } catch (error) {
-        if (valid() && error.status !== 404 && error.name !== "AbortError") {
-          shareFeedback.textContent = "Paylaşım durumu doğrulanamadı. Kartı kapatıp açarak tekrar kontrol edebilirsin.";
+        if (valid()) {
+          shareFeedback.textContent = error.name === "AbortError" ||
+            (error.status === 404 && !expectPublished) ? "" :
+            "Paylaşılan küçük fotoğraf doğrulanamadı. Kartı kapatıp açarak tekrar kontrol edebilirsin.";
         }
       }
     }
@@ -278,9 +282,9 @@
       shareMutations++;
       clearShared();
     };
-    photoControls.shareSettled = () => {
+    photoControls.shareSettled = (expectPublished = false) => {
       shareMutations = Math.max(0, shareMutations - 1);
-      if (!shareMutations) void refreshShared();
+      if (!shareMutations) return refreshShared(expectPublished);
     };
     function setUploadState(state) {
       photoState = state;
