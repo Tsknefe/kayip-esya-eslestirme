@@ -304,12 +304,13 @@ public sealed class OwnershipApprovalIntegrationTests
     public async Task ConcurrentClaimCreationAndClosureCannotBothSucceed(bool closeLost)
     {
         var ct = TestContext.Current.CancellationToken;
-        await using var fixture = await Fixture.StartAsync();
+        await using var fixture = await Fixture.StartAsync(forceReportOverlap: true);
         var (lost, found) = await SeedClosePairAsync(fixture);
         var closing = closeLost ? lost : found;
         var results = await Task.WhenAll(
             fixture.CreateClaimAsync(lost.Id, found.Id, lost.OwnerId),
             fixture.ChangeReportStatusAsync(closing.Id, closing.OwnerId, ReportStatus.Cancelled));
+        if (fixture.IsPostgres) Assert.True(fixture.BarrierArrivals >= 2);
         using var created = results[0];
         using var closed = results[1];
         await using var db = fixture.CreateContext();
@@ -338,13 +339,14 @@ public sealed class OwnershipApprovalIntegrationTests
     public async Task ClaimCreationAndIdentityEditHaveConsistentOrdering(bool editLost)
     {
         var ct = TestContext.Current.CancellationToken;
-        await using var fixture = await Fixture.StartAsync();
+        await using var fixture = await Fixture.StartAsync(forceReportOverlap: true);
         var (lost, found) = await SeedClosePairAsync(fixture);
         var edited = editLost ? lost : found;
         const string newTitle = "Blue writing pen";
         var responses = await Task.WhenAll(
             fixture.CreateClaimAsync(lost.Id, found.Id, lost.OwnerId),
             fixture.EditIdentityAsync(edited, newTitle));
+        if (fixture.IsPostgres) Assert.True(fixture.BarrierArrivals >= 2);
         using var created = responses[0];
         using var edit = responses[1];
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
@@ -380,11 +382,12 @@ public sealed class OwnershipApprovalIntegrationTests
     public async Task ConcurrentDistinctClosureRequestsCommitOnlyOneTerminalState()
     {
         var ct = TestContext.Current.CancellationToken;
-        await using var fixture = await Fixture.StartAsync();
+        await using var fixture = await Fixture.StartAsync(forceReportOverlap: true);
         var (lost, _) = await SeedClosePairAsync(fixture);
         var responses = await Task.WhenAll(
             fixture.ChangeReportStatusAsync(lost.Id, lost.OwnerId, ReportStatus.Resolved),
             fixture.ChangeReportStatusAsync(lost.Id, lost.OwnerId, ReportStatus.Cancelled));
+        if (fixture.IsPostgres) Assert.True(fixture.BarrierArrivals >= 2);
         using var resolved = responses[0];
         using var cancelled = responses[1];
         Assert.Equal(new[] { HttpStatusCode.OK, HttpStatusCode.Conflict },
@@ -395,7 +398,7 @@ public sealed class OwnershipApprovalIntegrationTests
         Assert.Empty(await db.UserNotifications.ToListAsync(ct));
     }
 
-    private sealed class ReviewBarrier(int expectedArrivals) : DbCommandInterceptor
+    private sealed class WriteBarrier(int expectedArrivals, string table = "OwnershipClaims") : DbCommandInterceptor
     {
         private readonly TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private int arrivals;
@@ -404,7 +407,7 @@ public sealed class OwnershipApprovalIntegrationTests
         public override async ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(DbCommand command,
             CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
         {
-            if (command.CommandText.StartsWith("UPDATE \"OwnershipClaims\"", StringComparison.Ordinal))
+            if (command.CommandText.StartsWith($"UPDATE \"{table}\"", StringComparison.Ordinal))
             {
                 if (Interlocked.Increment(ref arrivals) == expectedArrivals) release.TrySetResult();
                 await release.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
@@ -419,12 +422,15 @@ public sealed class OwnershipApprovalIntegrationTests
         private readonly string schema = "claims_" + Guid.NewGuid().ToString("N");
         private readonly Guid owner = Guid.NewGuid();
         private readonly string? pgSocket = Environment.GetEnvironmentVariable("P02_TEST_POSTGRES_SOCKET");
+        private readonly string? pgPort = Environment.GetEnvironmentVariable("P02_TEST_POSTGRES_TCP_PORT");
+        private readonly string? pgPassword = Environment.GetEnvironmentVariable("P02_TEST_POSTGRES_TCP_PASSWORD");
+        private readonly string? pgMarker = Environment.GetEnvironmentVariable("P02_TEST_POSTGRES_TCP_MARKER");
         private bool schemaCreated;
-        private ReviewBarrier? barrier;
+        private WriteBarrier? barrier;
         private WebApplication? app;
         private HttpClient? client;
 
-        public bool IsPostgres => pgSocket is not null;
+        public bool IsPostgres => pgSocket is not null || pgPort is not null || pgPassword is not null || pgMarker is not null;
         public int BarrierArrivals => barrier?.Arrivals ?? 0;
         public Guid First { get; private set; }
         public Guid Second { get; private set; }
@@ -433,6 +439,20 @@ public sealed class OwnershipApprovalIntegrationTests
 
         private string PgConnection(bool schemaScoped)
         {
+            if (pgPort is not null || pgPassword is not null || pgMarker is not null)
+            {
+                if (pgSocket is not null || !int.TryParse(pgPort, out int port) || port < 1024 ||
+                    port > 65535 || port is 5432 or 5433 or 5434 ||
+                    pgPassword is null || pgPassword.Length != 64 || !pgPassword.All(Uri.IsHexDigit) ||
+                    pgMarker is null || pgMarker.Length != 64 || !pgMarker.All(Uri.IsHexDigit))
+                    throw new InvalidOperationException("Invalid disposable PostgreSQL TCP test configuration.");
+                return new NpgsqlConnectionStringBuilder
+                {
+                    Host = "127.0.0.1", Port = port, Database = "p02_synthetic", Username = "postgres",
+                    Password = pgPassword, Pooling = false, SearchPath = schemaScoped ? schema : null,
+                    Timeout = 5, CommandTimeout = 30
+                }.ConnectionString;
+            }
             if (pgSocket is null || Path.GetDirectoryName(pgSocket) != "/tmp" ||
                 !Path.GetFileName(pgSocket).StartsWith("p02-pg.", StringComparison.Ordinal))
                 throw new InvalidOperationException("Use a dedicated temporary P0.2 PostgreSQL Unix socket.");
@@ -466,12 +486,25 @@ public sealed class OwnershipApprovalIntegrationTests
             await command.ExecuteNonQueryAsync(ct);
         }
 
-        public static async Task<Fixture> StartAsync(bool forceOverlap = false, bool previousMigration = false, bool thirdContender = false)
+        private async Task VerifyTcpTargetAsync(CancellationToken ct)
+        {
+            if (pgPort is null && pgPassword is null && pgMarker is null) return;
+            await using var conn = new NpgsqlConnection(PgConnection(false));
+            await conn.OpenAsync(ct);
+            await using var cmd = new NpgsqlCommand("""
+                SELECT shobj_description(oid, 'pg_database') FROM pg_database
+                WHERE datname = current_database() AND datname = 'p02_synthetic'
+                """, conn);
+            if (await cmd.ExecuteScalarAsync(ct) is not string marker || marker != pgMarker)
+                throw new InvalidOperationException("Disposable PostgreSQL database marker mismatch; no schema created.");
+        }
+
+        public static async Task<Fixture> StartAsync(bool forceOverlap = false, bool previousMigration = false, bool thirdContender = false, bool forceReportOverlap = false)
         {
             var fixture = new Fixture();
             try
             {
-                await fixture.InitializeAsync(forceOverlap, previousMigration, thirdContender);
+                await fixture.InitializeAsync(forceOverlap, previousMigration, thirdContender, forceReportOverlap);
                 return fixture;
             }
             catch
@@ -481,11 +514,12 @@ public sealed class OwnershipApprovalIntegrationTests
             }
         }
 
-        private async Task InitializeAsync(bool forceOverlap, bool previousMigration, bool thirdContender)
+        private async Task InitializeAsync(bool forceOverlap, bool previousMigration, bool thirdContender, bool forceReportOverlap)
         {
             var ct = TestContext.Current.CancellationToken;
             if (IsPostgres)
             {
+                await VerifyTcpTargetAsync(ct);
                 await RunSchemaCommandAsync($"CREATE SCHEMA {schema}", ct);
                 schemaCreated = true;
             }
@@ -523,7 +557,8 @@ public sealed class OwnershipApprovalIntegrationTests
             }
 
             if (previousMigration) return;
-            if (IsPostgres && forceOverlap) barrier = new ReviewBarrier(thirdContender ? 3 : 2);
+            if (IsPostgres && forceOverlap) barrier = new WriteBarrier(thirdContender ? 3 : 2);
+            if (IsPostgres && forceReportOverlap) barrier = new WriteBarrier(2, "Reports");
             string socket = Path.Combine(directory, "api.sock");
             var builder = WebApplication.CreateSlimBuilder();
             builder.WebHost.ConfigureKestrel(kestrel => kestrel.ListenUnixSocket(socket));
