@@ -49,3 +49,33 @@ test("picker rounds coordinates and rejects invalid values", () => {
   assert.throws(()=>map.normalizeSelection(NaN,32),/geçersiz/);
   assert.throws(()=>map.normalizeSelection(38,200),/geçersiz/);
 });
+
+test("type and category filters keep only eligible pins and preserve approved pickup points",()=>{
+  const base={title:"Test",latitude:38,longitude:32.5};
+  const locations=[{...base,id:"p",name:"Danışma",buildingName:"Fakülte"},{...base,name:"Gizli",buildingName:"Fakülte",isVerified:false}];
+  const reports=[{...base,id:"l",reportType:"Lost",category:"Kırtasiye"},{...base,id:"f",reportType:"Found",category:"Elektronik"},{...base,id:"x",reportType:"Lost",category:"Kırtasiye",status:"Cancelled"}];
+  const all=map.filterPoints(locations,reports,"all","Kırtasiye");
+  assert.deepEqual(all.pins.map(x=>x.id),["l"]);
+  assert.deepEqual(all.locations.map(x=>x.id),["p"]);
+  assert.deepEqual(map.filterPoints(locations,reports,"Found").pins.map(x=>x.id),["f"]);
+  assert.equal(map.filterPoints(locations,reports,"Found").locations.length,0);
+  assert.equal(map.filterPoints(locations,reports,"pickup").pins.length,0);
+  assert.equal(map.filterPoints(locations,reports,"invalid").pins.length,0);
+});
+test("category is a bounded public string; private fields stay excluded",()=>{
+  const base={title:"Test",reportType:"Lost",latitude:38,longitude:32.5,ownerId:"secret"};
+  const result=map.publicReportPins([{...base,category:"a".repeat(200)},{...base,category:{private:"secret"}}]);
+  assert.equal(result[0].category.length,120);
+  assert.equal(result[1].category,"");
+  assert.equal(Object.hasOwn(result[0],"ownerId"),false);
+});
+test("map chat navigation preselects an approved point but requires explicit submission",()=>{
+  const fs=require("node:fs"), path=require("node:path");
+  const read=name=>fs.readFileSync(path.join(__dirname,"../user-portal",name),"utf8");
+  const app=read("app.js"),chat=read("pickup-chat.js");
+  assert.match(app,/pickupLocationId:id/);
+  assert.match(app,/KayipPickupChat\.open\(content,ui,pickupLocationId\)/);
+  assert.match(chat,/pointNames\.has\(initialPickupId\)\) await startForm\(initialPickupId\)/);
+  assert.match(chat,/pointNames\.has\(preselectedId\)\) select\.value = preselectedId/);
+  assert.match(chat,/form\.addEventListener\("submit"/);
+});

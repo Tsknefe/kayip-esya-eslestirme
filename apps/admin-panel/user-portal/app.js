@@ -183,7 +183,7 @@
     return content;
   }
 
-  async function goto(page, {focus = false, notice, noticeError = false} = {}) {
+  async function goto(page, {focus = false, notice, noticeError = false, pickupLocationId = null} = {}) {
     const content = resetView();
     const scope = view.signal;
     const scopedRequest = (path, options) => request(path, options, scope);
@@ -214,7 +214,7 @@
       else if (page === "claims") await claims(content);
       else if (page === "notifications") await window.KayipNotifications.open(content,{...ui,goto:scopedGoto,refreshBadge:refreshNotificationBadge});
       else if (page === "map") await campusMap(content);
-      else if (page === "pickup-chat") await window.KayipPickupChat.open(content,ui);
+      else if (page === "pickup-chat") await window.KayipPickupChat.open(content,ui,pickupLocationId);
       else if (page === "privacy") await privacy(content);
     } catch (error) {
       if (error.name !== "AbortError") scopedMessage(error.message, true);
@@ -328,8 +328,7 @@
     const locations = points.status === "fulfilled" ? window.KayipCampusMap.publicLocations(points.value) : [];
     const pins = reports.status === "fulfilled" ? window.KayipCampusMap.publicReportPins(reports.value) : [];
     const incomplete = points.status === "rejected" || reports.status === "rejected";
-    const count = node("p", "cj-map-summary",
-      `${locations.length} onaylı teslim noktası · ${pins.filter(x => x.reportType === "Lost").length} kayıp · ${pins.filter(x => x.reportType === "Found").length} bulunan işareti`);
+    const count = create("p", {class:"cj-map-summary",role:"status","aria-live":"polite"});
     status.textContent = incomplete ?
       "Bazı harita verileri alınamadı; yalnızca doğrulanabilen kayıtlar görüntüleniyor." :
       locations.length + pins.length === 0 ?
@@ -338,10 +337,34 @@
     const map = create("div", {id:"campus-location-map",class:"campus-map cj-campus-map",role:"region",
       "aria-label":"Kayıp, bulunan ve teslim noktaları haritası"});
     map.hidden = true;
-    const groups = [
-      {title:"Onaylı teslim noktaları", type:"pickup", items:locations},
-      ...core.partitionReports(pins)
-    ];
+    const filterBar = create("div", {class:"cj-map-filters"});
+    const kind = create("select", {id:"campus-kind"});
+    for (const [value,label] of [["all","Tüm konumlar"],["Lost","Kayıp eşyalar"],["Found","Bulunan eşyalar"],["pickup","Teslim noktaları"]])
+      kind.append(create("option",{value},label));
+    const category = create("select",{id:"campus-category"});
+    category.append(create("option",{value:""},"Tüm kategoriler"));
+    for (const value of [...new Set(pins.map(pin=>pin.category).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"tr")))
+      category.append(create("option",{value},value));
+    const kindLabel = create("label",{for:kind.id},"Konum türü");
+    const categoryLabel = create("label",{for:category.id},"İlan kategorisi (teslim noktaları etkilenmez)");
+    kindLabel.append(kind);categoryLabel.append(category);
+    attach(filterBar,kindLabel,categoryLabel);
+    const legend = create("div",{class:"cj-map-legend"});
+    for (const [type,label] of [["Lost","Kayıp"],["Found","Bulunan"],["pickup","Teslim noktası"]])
+      legend.append(create("span",{"data-kind":type},label));
+    const openPickup = id => {
+      if (!el.isConnected || !locations.some(item=>item.id===id)) return;
+      return goto("pickup-chat",{focus:true,pickupLocationId:id});
+    };
+    let filtered;
+    function updateFilters() {
+      filtered = window.KayipCampusMap.filterPoints(locations,pins,kind.value,category.value);
+      count.textContent = `${filtered.locations.length} onaylı teslim noktası · ${filtered.pins.filter(x => x.reportType === "Lost").length} kayıp · ${filtered.pins.filter(x => x.reportType === "Found").length} bulunan işareti`;
+      list.replaceChildren();
+      const groups = [
+        {title:"Onaylı teslim noktaları", type:"pickup", items:filtered.locations},
+        ...core.partitionReports(filtered.pins)
+      ];
     for (const {title, type, items} of groups) {
       const region = create("section", {class:"cj-map-group", "data-kind":type});
       const rows = create("ul");
@@ -350,11 +373,15 @@
         attach(row, node("strong", "", item.name || item.title),
           node("p", "", [item.buildingName || item.locationText, item.floorDescription,
             item.publicDirections, item.openingHours].filter(Boolean).join(" · ")));
+        if (type === "pickup" && item.id)
+          row.append(button("Teslim noktasıyla mesajlaş", () => openPickup(item.id)));
         rows.append(row);
       }
       attach(region, node("h2", "", title), items.length ? rows :
         node("p", "muted", incomplete ? "Bu grupta gösterilebilen konum yok." : "Bu grupta henüz konum yok."));
       list.append(region);
+    }
+      if (!map.hidden) renderFiltered();
     }
     const controls = create("div", {class:"actions cj-map-controls"});
     const listButton = button("Konum listesi", () => {
@@ -367,28 +394,33 @@
     const mapButton = button("Haritayı aç (OpenStreetMap)", () => {
       if (!map.hidden) return;
       if (!confirm("Harita altlığı OpenStreetMap'e bağlanır. IP adresin ve baktığın harita bölgesi bu hizmetçe görülebilir. Devam edilsin mi?")) return;
-      status.textContent = locations.length + pins.length ?
-        "Gerçek kampüs haritası açılıyor; işaretler yaklaşık konumları gösterir." :
-        "Gerçek kampüs haritası açılıyor; henüz işaretlenmiş konum yok.";
+      status.textContent = incomplete ? "Bazı harita verileri alınamadı." :
+        "İşaretler yaklaşık konumları gösterir." ;
       map.hidden = false;
       list.hidden = true;
       listButton.setAttribute("aria-pressed", "false");
       mapButton.setAttribute("aria-pressed", "true");
+      renderFiltered();
+    });
+    function renderFiltered() {
       const fallback = () => {
         if (!map.isConnected || map.hidden) return;
         listButton.click();
         status.textContent = "Harita altlığı yüklenemedi. Konumları listeden inceleyebilirsin.";
       };
-      try { window.KayipCampusMap.render(map, locations, pins, fallback); }
+      try { window.KayipCampusMap.render(map, filtered.locations, filtered.pins, fallback, openPickup); }
       catch { fallback(); }
-    });
+    }
+    kind.addEventListener("change",updateFilters);
+    category.addEventListener("change",updateFilters);
+    updateFilters();
     listButton.setAttribute("aria-controls", list.id);
     mapButton.setAttribute("aria-controls", map.id);
     listButton.setAttribute("aria-pressed", "true");
     mapButton.setAttribute("aria-pressed", "false");
     // The real base map can display the campus even without any approved pins.
     attach(controls, listButton, mapButton);
-    attach(panel, count, controls, list, map, node("p", "campus-map-caption",
+    attach(panel, filterBar, legend, count, controls, list, map, node("p", "campus-map-caption",
       "Altlık © OpenStreetMap katkıda bulunanlar. İşaretler yaklaşık konumu gösterir; ana sayfadaki rota illüstratif olup gerçek bir yol tarifi değildir."));
   }
 

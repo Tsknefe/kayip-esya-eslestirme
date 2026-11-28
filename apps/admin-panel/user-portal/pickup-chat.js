@@ -39,7 +39,7 @@
   }
 
   // Every field from the API enters the DOM via textContent, never innerHTML.
-  async function open(host, ui) {
+  async function open(host, ui, initialPickupId = null) {
     const { request, create, attach, node, button, section, empty, message, dt, writeOnce, motion } = ui;
     const panel = section("Teslim noktasıyla güvenli mesajlaşma");
     panel.classList.add("pickup-chat");
@@ -118,7 +118,7 @@
       }
     }
 
-    async function startForm() {
+    async function startForm(preselectedId = null) {
       const n = reset();
       area.append(node("p", "muted", "Onaylı teslim noktaları yükleniyor..."));
       try {
@@ -134,6 +134,7 @@
           const opt = create("option", {value:id}, name);
           select.append(opt);
         }
+        if (typeof preselectedId === "string" && pointNames.has(preselectedId)) select.value = preselectedId;
         label.append(select);
         const submit = create("button", {type:"submit", class:"btn primary"}, "Görüşme aç");
         const cancel = button("Vazgeç", () => showList("mine"));
@@ -247,7 +248,9 @@
     }
 
     await getPoints().catch(() => {});
-    await showList("mine");
+    if (!host.isConnected) return;
+    if (typeof initialPickupId === "string" && pointNames.has(initialPickupId)) await startForm(initialPickupId);
+    else await showList("mine");
   }
 
   const api = Object.freeze({ statusOf, conversationsOf, messagesOf, validText, open });

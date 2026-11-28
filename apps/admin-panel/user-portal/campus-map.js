@@ -56,6 +56,7 @@
       .map(x => ({
         id: String(x.id || ""), reportType: x.reportType,
         title: x.title.slice(0, 120),
+        category: typeof x.category === "string" ? x.category.slice(0, 120) : "",
         locationText: String(x.locationText || "").slice(0, 140),
         latitude: x.latitude, longitude: x.longitude
       }));
@@ -66,13 +67,30 @@
     return {latitude: Number(lat.toFixed(3)), longitude: Number(lng.toFixed(3))};
   }
 
-  function makePopup(titleText, descriptionText) {
+  function filterPoints(locations, reports, kind = "all", category = "") {
+    return {
+      locations: ["all","pickup"].includes(kind) ? publicLocations(locations) : [],
+      pins: ["all","Lost","Found"].includes(kind) ? publicReportPins(reports).filter(
+        pin => (kind === "all" || pin.reportType === kind) &&
+          (!category || pin.category === category)) : []
+    };
+  }
+
+  function makePopup(titleText, descriptionText, action) {
     const popup = document.createElement("div");
     const title = document.createElement("strong");
     title.textContent = titleText;
     const description = document.createElement("p");
     description.textContent = descriptionText;
     popup.append(title, description);
+    if (action) {
+      const link = document.createElement("button");
+      link.type = "button";
+      link.className = "btn";
+      link.textContent = "Teslim noktasıyla mesajlaş";
+      link.addEventListener("click", action);
+      popup.append(link);
+    }
     return popup;
   }
 
@@ -82,7 +100,7 @@
     if (map) { map.remove(); map = null; }
   }
 
-  function render(host, locations, reports = [], onTilesUnavailable) {
+  function render(host, locations, reports = [], onTilesUnavailable, onPickup) {
     dispose();
     if (!host || !host.isConnected || !root || !root.L) {
       throw new Error("Harita bileşeni yüklenemedi.");
@@ -116,7 +134,8 @@
       L.circleMarker(point, {radius:9,color:"#174c87",fillColor:"#237ad0",fillOpacity:0.85})
         .bindPopup(makePopup(item.name,
           [item.buildingName, item.floorDescription, item.publicDirections,
-           item.openingHours].filter(Boolean).join(" · "))).addTo(map);
+           item.openingHours].filter(Boolean).join(" · "),
+          typeof onPickup === "function" && item.id ? () => onPickup(item.id) : null)).addTo(map);
     }
     for (const pin of pins) {
       const point = [pin.latitude, pin.longitude];
@@ -127,7 +146,7 @@
         fillColor:lost?"#db4455":"#2bae79", fillOpacity:0.8
       }).bindPopup(makePopup(
         (lost?"Kayıp: ":"Bulunan: ")+pin.title,
-        pin.locationText+" · Yaklaşık konum, sahiplik kanıtı değildir."
+        [pin.category, pin.locationText, "Yaklaşık konum, sahiplik kanıtı değildir."].filter(Boolean).join(" · ")
       )).addTo(map);
     }
     if (bounds.length) map.fitBounds(bounds, {padding:[35,35],maxZoom:16});
@@ -162,5 +181,5 @@
     synchronizeSize(host, map);
   }
 
-  return Object.freeze({publicLocations, publicReportPins, normalizeSelection, render, pick, dispose});
+  return Object.freeze({publicLocations, publicReportPins, normalizeSelection, filterPoints, render, pick, dispose});
 });

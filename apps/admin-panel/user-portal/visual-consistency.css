@@ -138,3 +138,17 @@ html[data-campus-journey] .topbar #logout:focus-visible {
   outline: 3px solid var(--cj-focus, #277154);
   outline-offset: 2px;
 }
+
+/* Phase 5.24: map filters and readable marker legend. */
+html[data-campus-journey] .cj-map-filters {
+  display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.8rem; margin:1rem 0;
+}
+html[data-campus-journey] .cj-map-filters label {display:grid;gap:.35rem;min-width:0;}
+html[data-campus-journey] .cj-map-filters select {width:100%;min-width:0;min-height:44px;}
+html[data-campus-journey] .cj-map-legend {display:flex;flex-wrap:wrap;gap:.5rem 1rem;margin:.8rem 0;}
+html[data-campus-journey] .cj-map-legend span {display:inline-flex;align-items:center;gap:.4rem;}
+html[data-campus-journey] .cj-map-legend span::before {content:"";width:.8rem;height:.8rem;border-radius:50%;background:#237ad0;border:1px solid #174c87;}
+html[data-campus-journey] .cj-map-legend span[data-kind="Lost"]::before {background:#db4455;border-color:#a32434;}
+html[data-campus-journey] .cj-map-legend span[data-kind="Found"]::before {background:#2bae79;border-color:#145f43;}
+html[data-campus-journey] .cj-map-group li .btn {margin:.4rem 0;white-space:normal;}
+@media(max-width:540px){html[data-campus-journey] .cj-map-filters{grid-template-columns:minmax(0,1fr);}}
