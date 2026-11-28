@@ -2,8 +2,8 @@
 const test=require("node:test"),assert=require("node:assert/strict");
 const fs=require("node:fs"),path=require("node:path"),vm=require("node:vm");
 const source=fs.readFileSync(path.join(__dirname,"../user-portal/campus-journey.js"),"utf8");
-function harness() {
-  const nodes=[],requests=[],pending=[],closed=[];
+function harness({published=false, status="Active", isHidden=false}={}) {
+  const nodes=[],requests=[],pending=[],closed=[],sharedRequests=[],sharedPending=[];
   class El {
     constructor(tag){this.tag=tag;this.children=[];this.handlers={};this.attributes={};this.dataset={};this.classList={add(){}};this.isConnected=true;this.open=false;nodes.push(this);}
     append(...items){for(const item of items){this.children.push(item);item.parentElement=this;}}
@@ -22,18 +22,28 @@ function harness() {
   const document={documentElement:{hasAttribute:()=>true},getElementById:id=>id==="section-nav"?nav:toggle,createElement:t=>new El(t),createElementNS:(_,t)=>new El(t),querySelectorAll:()=>[],querySelector:()=>null,addEventListener(){}};
   const window={addEventListener(){}};
   vm.runInNewContext(source,{document,window,matchMedia:()=>({matches:true,addEventListener(){}}),createImageBitmap:async blob=>({width:80,height:60,close(){closed.push(blob);}})});
-  const load=uri=>{requests.push(uri);return new Promise((resolve,reject)=>pending.push({resolve,reject}));};
+  const load=uri=>{
+    if(uri.endsWith("/shared")){
+      sharedRequests.push(uri);
+      if(!published)return Promise.reject(Object.assign(Error("not shared"),{status:404}));
+      return new Promise((resolve,reject)=>sharedPending.push({resolve,reject}));
+    }
+    requests.push(uri);return new Promise((resolve,reject)=>pending.push({resolve,reject}));
+  };
   const uploadButton=new El("button");
   const deleteButton=new El("button");
   const controls={uploadButton,deleteButton};
-  const row=window.KayipCampusJourney.reportRow(new El("div"),new El("div"),[],{id:"r 1",title:"Çanta",reportType:"Lost",status:"Active"},load,controls);
+  const row=window.KayipCampusJourney.reportRow(new El("div"),new El("div"),[],{id:"r 1",title:"Çanta",reportType:"Lost",status,isHidden},load,controls);
   const button=nodes.find(n=>n.textContent==="Küçük fotoğrafı göster");
   const frame=nodes.find(n=>n.className==="cj-owner-thumbnail-frame");
   const feedback=nodes.find(n=>n.attributes.role==="status");
   const open=()=>{row.open=true;row.fire("toggle");};
   const close=()=>{row.open=false;row.fire("toggle");};
   const settle=async()=>{for(let i=0;i<12;i++)await Promise.resolve();};
-  return {row,button,frame,feedback,open,close,requests,pending,closed,settle,uploadButton,deleteButton,controls};
+  const sharedPanel=nodes.find(n=>n.className==="cj-shared-thumbnail-panel");
+  const sharedFrame=nodes.find(n=>n.className==="cj-shared-thumbnail-frame");
+  const shareFeedback=nodes.find(n=>n.className==="cj-shared-thumbnail-feedback");
+  return {row,button,frame,feedback,open,close,requests,pending,closed,settle,uploadButton,deleteButton,controls,sharedPanel,sharedFrame,sharedRequests,sharedPending,shareFeedback};
 }
 test("owner thumbnail only loads on card expansion, uses private route and can be hidden",async()=>{
   const h=harness();assert.equal(h.requests.length,0);
@@ -124,4 +134,60 @@ test("confirmed deletion invalidates old view before one DELETE and refreshes on
 test("failed deletion refreshes actual state without claiming success",async()=>{
   const h=deletionHarness(true,true);await h.run();assert.deepEqual(h.events,["confirm","reset","delete","refresh"]);
   assert.equal(h.ctx.notice.noticeError,true);assert.match(h.ctx.notice.notice,/doğrulanamadı/);
+});
+
+test("published masked comparison uses only the shared route and preserves the private thumbnail",async()=>{
+  const h=harness({published:true});
+  assert.equal(h.sharedRequests.length,0);
+  h.open();h.pending[0].resolve("original");await h.settle();
+  assert.deepEqual(h.sharedRequests,["/api/v1/reports/r%201/photo/shared"]);
+  assert.equal(h.sharedPanel.hidden,true);
+  h.sharedPending[0].resolve("masked");await h.settle();
+  assert.equal(h.sharedPanel.hidden,false);
+  assert.equal(h.sharedFrame.children[0].attributes["aria-label"],"Çanta — paylaşılan maskeli fotoğraf");
+  assert.equal(h.frame.children.length,1);
+  assert.deepEqual(h.closed,["original","masked"]);
+  h.button.fire("click");
+  assert.equal(h.sharedPanel.hidden,true);
+  assert.equal(h.sharedFrame.children.length,0);
+});
+test("unpublished or hidden reports do not present a public preview",async()=>{
+  const h=harness();h.open();h.pending[0].resolve("original");await h.settle();
+  assert.equal(h.sharedPanel.hidden,true);assert.equal(h.sharedFrame.children.length,0);
+  assert.equal(h.shareFeedback.textContent,"");
+  for(const opts of [{status:"Resolved"},{isHidden:true}]){
+    const p=harness({published:true,...opts});p.open();p.pending[0].resolve("original");await p.settle();
+    assert.equal(p.sharedRequests.length,0);assert.equal(p.sharedPanel.hidden,true);
+  }
+});
+test("share writes clear the old copy and recheck the server after the last write settles",async()=>{
+  const h=harness({published:true});h.open();h.pending[0].resolve("original");await h.settle();
+  h.sharedPending[0].resolve("first");await h.settle();
+  h.controls.shareChanging();h.controls.shareChanging();
+  assert.equal(h.sharedPanel.hidden,true);assert.equal(h.frame.children.length,1);
+  h.controls.shareSettled();assert.equal(h.sharedRequests.length,1);
+  h.controls.shareSettled();assert.equal(h.sharedRequests.length,2);
+  h.sharedPending[1].resolve("new masked");await h.settle();assert.equal(h.sharedPanel.hidden,false);
+  h.controls.shareChanging();h.controls.shareSettled();
+  h.sharedPending[2].reject(Object.assign(Error("revoked"),{status:404}));await h.settle();
+  assert.equal(h.sharedPanel.hidden,true);assert.equal(h.sharedFrame.children.length,0);
+});
+test("late shared reads cannot restore stale copies after mutation, collapse or detach",async()=>{
+  const h=harness({published:true});h.open();h.pending[0].resolve("original");await h.settle();
+  h.controls.shareChanging();h.controls.shareSettled();
+  h.sharedPending[0].resolve("stale");await h.settle();assert.equal(h.sharedPanel.hidden,true);
+  h.close();h.sharedPending[1].resolve("closed");await h.settle();assert.equal(h.sharedFrame.children.length,0);
+  h.open();h.pending[1].resolve("current");await h.settle();
+  h.row.isConnected=false;h.sharedPending[2].resolve("detached");await h.settle();
+  assert.equal(h.sharedPanel.hidden,true);
+});
+test("shared read failure does not change private upload/delete controls or claim publication",async()=>{
+  const h=harness({published:true});h.open();h.pending[0].resolve("original");await h.settle();
+  h.sharedPending[0].reject(Error("offline"));await h.settle();
+  assert.equal(h.sharedPanel.hidden,true);
+  assert.equal(h.frame.children.length,1);assert.equal(h.deleteButton.disabled,false);
+  assert.equal(h.uploadButton.disabled,true);assert.match(h.shareFeedback.textContent,/doğrulanamadı/);
+});
+test("owner editor invalidates and rechecks around every scoped share mutation",()=>{
+  assert.match(appSource,/photoControls\.shareChanging\?\.\(\);\s*try \{ return await scopedRequest\(path, options\); \}\s*finally \{ photoControls\.shareSettled\?\.\(\); \}/);
 });

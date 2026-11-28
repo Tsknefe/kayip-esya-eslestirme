@@ -199,8 +199,15 @@
     const feedback = make("p", "");
     feedback.setAttribute("role", "status");
     const preview = make("div", "cj-owner-thumbnail-frame");
+    const sharedPanel = make("div", "cj-shared-thumbnail-panel");
+    const sharedFrame = make("div", "cj-shared-thumbnail-frame");
+    sharedPanel.hidden = true;
+    sharedPanel.append(make("p", "cj-shared-thumbnail-label", "Paylaşılan maskeli fotoğraf"),
+      sharedFrame, make("p", "cj-shared-thumbnail-note", "Diğer giriş yapmış kullanıcıların gördüğü kopya."));
+    const shareFeedback = make("p", "cj-shared-thumbnail-feedback");
+    shareFeedback.setAttribute("role", "status");
     photo.append(make("p", "cj-owner-thumbnail-label", "Özel ilan fotoğrafı"),
-      preview, showPhoto, feedback);
+      preview, sharedPanel, showPhoto, feedback, shareFeedback);
     detail.append(photo);
     const tools = make("div", "journey-detail-tools");
     for (const [title, buttons] of groups) {
@@ -222,7 +229,59 @@
     // Owner-only thumbnail. Read only when the report card is open.
     // A closed card or a newer attempt invalidates every pending result.
     let thumbnail, loading = false, revision = 0;
+    let sharedThumbnail, shareRevision = 0, shareMutations = 0;
     let photoState = "unknown";
+    function clearShared() {
+      shareRevision++;
+      sharedThumbnail?.remove();
+      sharedThumbnail = null;
+      sharedPanel.hidden = true;
+      photo.dataset.sharedPreview = "hidden";
+      shareFeedback.textContent = "";
+    }
+    async function refreshShared() {
+      clearShared();
+      if (!row.isConnected || !row.open || !thumbnail || shareMutations ||
+          report.status !== "Active" || report.isHidden) return;
+      const current = shareRevision;
+      const valid = () => current === shareRevision && row.isConnected &&
+        row.open && !!thumbnail && !shareMutations;
+      try {
+        // Never substitute the private original or an unpublished draft.
+        const blob = await loadPrivateImage(`/api/v1/reports/${encodeURIComponent(report.id)}/photo/shared`);
+        if (!valid()) return;
+        const drawable = await createImageBitmap(blob);
+        try {
+          if (!valid()) return;
+          const canvas = make("canvas", "journey-thumbnail");
+          const scale = Math.min(1, 320 / Math.max(drawable.width, drawable.height));
+          canvas.width = Math.max(1, Math.round(drawable.width * scale));
+          canvas.height = Math.max(1, Math.round(drawable.height * scale));
+          canvas.setAttribute("role", "img");
+          canvas.setAttribute("aria-label", report.title + " — paylaşılan maskeli fotoğraf");
+          canvas.getContext("2d").drawImage(drawable, 0, 0, canvas.width, canvas.height);
+          sharedFrame.append(canvas);
+          sharedThumbnail = canvas;
+          sharedPanel.hidden = false;
+          photo.dataset.sharedPreview = "visible";
+        } finally { drawable.close(); }
+      } catch (error) {
+        if (valid() && error.status !== 404 && error.name !== "AbortError") {
+          shareFeedback.textContent = "Paylaşım durumu doğrulanamadı. Kartı kapatıp açarak tekrar kontrol edebilirsin.";
+        }
+      }
+    }
+    // Prepare, publish and revoke can change what other users can see.
+    // Invalidate the previous snapshot before the write, then read the actual
+    // published copy after settlement, including failed or lost responses.
+    photoControls.shareChanging = () => {
+      shareMutations++;
+      clearShared();
+    };
+    photoControls.shareSettled = () => {
+      shareMutations = Math.max(0, shareMutations - 1);
+      if (!shareMutations) void refreshShared();
+    };
     function setUploadState(state) {
       photoState = state;
       const upload = photoControls.uploadButton;
@@ -241,6 +300,7 @@
       if (row.open) void revealThumbnail();
     };
     function resetThumbnail() {
+      clearShared();
       revision++;
       loading = false;
       if (photoState === "checking") setUploadState("unknown");
@@ -276,6 +336,7 @@
           thumbnail = canvas;
           showPhoto.textContent = "Küçük fotoğrafı gizle";
           feedback.textContent = "";
+          void refreshShared();
         } finally { drawable.close(); }
       } catch (error) {
         if (valid()) {

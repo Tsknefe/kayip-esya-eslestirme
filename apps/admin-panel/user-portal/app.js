@@ -468,7 +468,11 @@
       privacy.push(
         button("Fotoğraf gizliliğini denetle", () => checkExistingPhotoPrivacy(report), "secondary cj-photo-action"),
         button("Fotoğraf paylaşımı / maskeleme", () => window.KayipPhotoShare.open({
-          report,host,request:scopedRequest,loadPhoto:loadPrivateImage,signal:scope,
+          report,host,request:async (path, options) => {
+            photoControls.shareChanging?.();
+            try { return await scopedRequest(path, options); }
+            finally { photoControls.shareSettled?.(); }
+          },loadPhoto:loadPrivateImage,signal:scope,
           onSuccess:() => { if (!scope.aborted && photoConflictReportId === report.id) hideMessage(); }
         }), "secondary cj-photo-action"));
     }
