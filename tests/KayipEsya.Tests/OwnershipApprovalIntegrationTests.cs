@@ -170,12 +170,17 @@ public sealed class OwnershipApprovalIntegrationTests
         claims.Single(c => c.Id == fixture.Second).Status = OwnershipClaimStatus.Delivered;
         await db.SaveChangesAsync(ct);
 
-        var migrations = db.Database.GetMigrations().ToArray();
+        var range = OwnershipMigrationRange(db);
+        var expectedPending = db.Database.GetMigrations()
+            .SkipWhile(m => m != range.Target).ToArray();
+
+        Assert.NotEmpty(expectedPending);
+
         string? script = manualScript ? db.GetService<IMigrator>().GenerateScript(
-            migrations[^2], migrations[^1], fixture.IsPostgres ?
+            range.Previous, range.Target, fixture.IsPostgres ?
                 MigrationsSqlGenerationOptions.Idempotent : MigrationsSqlGenerationOptions.Default) : null;
         Task ApplyAsync(AppDbContext context) => script is null
-            ? context.Database.MigrateAsync(ct)
+            ? context.GetService<IMigrator>().MigrateAsync(range.Target, ct)
             : context.Database.ExecuteSqlRawAsync(script, ct);
 
         var failure = await Record.ExceptionAsync(() => ApplyAsync(db));
@@ -184,7 +189,7 @@ public sealed class OwnershipApprovalIntegrationTests
             "ResolveDuplicateWinningOwnershipClaimsBeforeMigration", failure.Message);
 
         await using var check = fixture.CreateContext();
-        Assert.Single(await check.Database.GetPendingMigrationsAsync(ct));
+        Assert.Equal(expectedPending, (await check.Database.GetPendingMigrationsAsync(ct)).ToArray());
         Assert.Equal(1, await check.OwnershipClaims.CountAsync(c => c.Status == OwnershipClaimStatus.Approved, ct));
         Assert.Equal(1, await check.OwnershipClaims.CountAsync(c => c.Status == OwnershipClaimStatus.Delivered, ct));
         Assert.Equal(3, await check.OwnershipClaims.CountAsync(ct));
@@ -193,8 +198,13 @@ public sealed class OwnershipApprovalIntegrationTests
         await check.OwnershipClaims.Where(c => c.Id == fixture.Second)
             .ExecuteUpdateAsync(setters => setters.SetProperty(c => c.Status, OwnershipClaimStatus.Pending), ct);
         await ApplyAsync(check);
-        Assert.Empty(await check.Database.GetPendingMigrationsAsync(ct));
+        Assert.Equal(expectedPending.Skip(1).ToArray(),
+            (await check.Database.GetPendingMigrationsAsync(ct)).ToArray());
+
         if (manualScript && fixture.IsPostgres) await ApplyAsync(check);
+
+        await check.Database.MigrateAsync(ct);
+        Assert.Empty(await check.Database.GetPendingMigrationsAsync(ct));
 
         await Assert.ThrowsAnyAsync<DbException>(async () =>
             await check.OwnershipClaims.Where(c => c.Id == fixture.Second)
@@ -211,14 +221,54 @@ public sealed class OwnershipApprovalIntegrationTests
         foreach (var db in new AppDbContext[] { sqlite, pg })
         {
             Assert.False(db.Database.HasPendingModelChanges());
-            var migrations = db.Database.GetMigrations().ToArray();
+            var range = OwnershipMigrationRange(db);
             var options = db.Database.IsNpgsql() ? MigrationsSqlGenerationOptions.Idempotent :
                 MigrationsSqlGenerationOptions.Default;
-            string sql = db.GetService<IMigrator>().GenerateScript(migrations[^2], migrations[^1], options);
+            string sql = db.GetService<IMigrator>().GenerateScript(range.Previous, range.Target, options);
             Assert.Contains("CREATE UNIQUE INDEX \"" + AppDbContext.UniqueWinningClaimIndex + "\"", sql);
             Assert.Contains("WHERE \"Status\" IN (1, 4)", sql);
-            Assert.Contains("DROP INDEX", db.GetService<IMigrator>().GenerateScript(migrations[^1], migrations[^2]));
+            Assert.Contains("DROP INDEX", db.GetService<IMigrator>().GenerateScript(range.Target, range.Previous));
         }
+    }
+
+    private static (string Previous, string Target) OwnershipMigrationRange(AppDbContext db)
+    {
+        var migrations = db.Database.GetMigrations().ToArray();
+
+        string target = db.Database.IsNpgsql()
+            ? "20261121160000_PostgresUniqueWinningOwnershipClaim"
+            : "20261121160000_AddUniqueWinningOwnershipClaim";
+
+        int index = Array.IndexOf(migrations, target);
+
+        Assert.True(index > 0);
+
+        return (migrations[index - 1], target);
+    }
+
+    private sealed class HistoricalSeedContext(
+        DbContextOptions<HistoricalSeedContext> options)
+        : AppDbContext(options)
+    {
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            base.OnModelCreating(modelBuilder);
+
+            modelBuilder.Entity<AppUser>()
+                .Ignore(x => x.StudentNumber);
+        }
+    }
+
+    private static AppDbContext CreateHistoricalSeedContext(AppDbContext db)
+    {
+        var options = new DbContextOptionsBuilder<HistoricalSeedContext>();
+
+        if (db.Database.IsNpgsql())
+            options.UseNpgsql(db.Database.GetConnectionString()!);
+        else
+            options.UseSqlite(db.Database.GetConnectionString()!);
+
+        return new HistoricalSeedContext(options.Options);
     }
 
     private static async Task<(ItemReport Lost, ItemReport Found)> SeedClosePairAsync(Fixture fixture, bool hidden = false)
@@ -525,8 +575,13 @@ public sealed class OwnershipApprovalIntegrationTests
             }
             await using (var db = CreateContext())
             {
-                var migrations = db.Database.GetMigrations().ToArray();
-                await db.Database.GetService<IMigrator>().MigrateAsync(previousMigration ? migrations[^2] : null, ct);
+                await db.Database.GetService<IMigrator>().MigrateAsync(
+                    previousMigration ? OwnershipMigrationRange(db).Previous : null, ct);
+
+                await using var historical = previousMigration
+                    ? CreateHistoricalSeedContext(db) : null;
+
+                var seedDb = historical ?? db;
                 var reviewer = new AppUser { Id = owner, Email = "finder@example.test" };
                 var found = new ItemReport { Owner = reviewer, ReportType = ReportType.Found };
                 var otherFound = new ItemReport { Owner = reviewer, ReportType = ReportType.Found };
@@ -545,14 +600,14 @@ public sealed class OwnershipApprovalIntegrationTests
                 var first = Claim(1, found);
                 var second = Claim(2, found);
                 var independent = Claim(3, otherFound);
-                db.AddRange(first, second, independent);
+                seedDb.AddRange(first, second, independent);
                 if (thirdContender)
                 {
                     var third = Claim(4, found);
-                    db.Add(third);
+                    seedDb.Add(third);
                     Third = third.Id;
                 }
-                await db.SaveChangesAsync(ct);
+                await seedDb.SaveChangesAsync(ct);
                 (First, Second, Independent) = (first.Id, second.Id, independent.Id);
             }
 

@@ -15,8 +15,8 @@ test("explicit privacy guard loads before portal app",()=>{
 });
 test("portal never writes JWT to localStorage or cookies",()=>{
   assert.doesNotMatch(app,/\blocalStorage\s*\.|\bsessionStorage\s*\.|\bdocument\.cookie\s*=/);
-  assert.match(app,/previewSession\?\.save\("portal", state\.token\)/);
-  assert.match(app,/previewSession\?\.clear\("portal"\)/);
+  assert.match(app,/previewSession\?\.save\(sessionScope, state\.token\)/);
+  assert.match(app,/previewSession\?\.clear\(sessionScope\)/);
   assert.match(app,/await request\("\/api\/v1\/auth\/me"\)/);
 });
 test("server privacy preflight precedes report creation",()=>{

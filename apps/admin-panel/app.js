@@ -621,6 +621,8 @@
       { label: "KULLANICI", important: true, render: (r) => safeText(r.displayName) },
       { label: "KİMLİK", render: (r) => shortId(r.id) },
       { label: "KAYITLI ROL", render: (r) => badge(r.role) },
+      { label: "HESAP TÜRÜ", render: (r) =>
+        r.isStudent === true ? "Öğrenci" : "Normal kullanıcı" },
       { label: "İZİN KAPSAMI", render: (r) => r.id === state.session.id && state.session.bootstrapAdministrator ?
         "Başlangıç yöneticisi (etkin yetki)" : ({
         User: "Kullanıcı portalı",
@@ -629,12 +631,14 @@
         Administrator: "Moderasyon, denetim ve ilan görünürlüğü"
       })[r.role] ?? "—" },
       { label: "KAYIT TARİHİ", render: (r) => date(r.createdAtUtc) },
-      { label: "İŞLEM", render: (r) => ability("canManageRoles") ?
+      { label: "İŞLEM", render: (r) => ability("canManageRoles") && r.isStudent !== true ?
         actionButton("Rol değiştir", () => changeRole(r)) : "—" }
     ];
     clear($("view-content")).append(makeTable("Kullanıcı hesapları",
       "Kayıtlı roller gösterilir. Başlangıç yöneticisi yetkisi yapılandırmadan gelir; rol ataması yalnızca bu yetkiye aittir.", cols, rows,
-      { paged: true }));
+      { paged: true, controls: state.session.bootstrapAdministrator === true
+        ? [actionButton("Öğrenci hesabı oluştur", createStudent)]
+        : [] }));
   }
   async function showAudit() {
     if (!ability("canViewAudit")) throw new Error("Denetim yetkisi bulunmuyor.");
@@ -642,10 +646,10 @@
       http("GET", "/api/v1/admin/audit" + query({})),
       http("GET", "/api/v1/admin/visibility-audit" + query({}))
     ]);
-    const roleTable = makeTable("Rol değişiklikleri", "Kim, hangi rolü ne zaman değiştirdi?",
+    const roleTable = makeTable("Hesap ve rol işlemleri", "Yetkili hesap işlemlerinin denetim geçmişi",
       [
         { label: "HEDEF", render: (r) => safeText(r.targetUserId) },
-        { label: "İŞLEM", render: (r) => r.action === "user_role_changed" ? "Rol değişikliği" : safeText(r.action) },
+        { label: "İŞLEM", render: (r) => r.action === "student_account_created" ? "Öğrenci hesabı oluşturuldu" : r.action === "user_role_changed" ? "Rol değişikliği" : safeText(r.action) },
         { label: "ESKİ ROL", render: (r) => badge(r.oldRole) },
         { label: "YENİ ROL", render: (r) => badge(r.newRole) },
         { label: "İŞLEM YAPAN", render: (r) => safeText(r.actorId) },
@@ -674,6 +678,26 @@
         option.value = value;
         field.append(option);
       });
+    } else if (id.startsWith("student-")) {
+      field = make("input");
+      field.type = type;
+      field.required = true;
+      field.autocomplete = type === "password"
+        ? "new-password" : "off";
+
+      if (id === "student-name") {
+        field.minLength = 2;
+        field.maxLength = 80;
+      } else if (id === "student-number") {
+        field.inputMode = "numeric";
+        field.pattern = "[0-9]{1,32}";
+        field.maxLength = 32;
+      } else if (id === "student-email") {
+        field.maxLength = 254;
+      } else if (id === "student-password") {
+        field.minLength = 8;
+        field.maxLength = 128;
+      }
     } else if (type === "textarea") {
       field = make("textarea");
       field.maxLength = 500;
@@ -736,7 +760,12 @@
     const progress = $("dialog-progress");
     const errorBox = $("dialog-error");
     const inputs = [...$("dialog-fields").querySelectorAll("input,select,textarea")];
-    const values = Object.fromEntries(inputs.map(input => [input.id, input.value.trim()]));
+    const values = Object.fromEntries(inputs.map(input =>
+      [input.id, input.type === "password"
+        ? input.value : input.value.trim()]));
+
+    inputs.filter(input => input.type === "password")
+      .forEach(input => { input.value = ""; });
     const note = values["decision-note"] ?? values["visibility-reason"];
     if (note !== undefined && note.length < 10) {
       errorBox.textContent = "Gerekçe en az 10 karakter olmalı.";
@@ -791,6 +820,33 @@
     put(clear($("dialog-fields")), grid, ...notes.filter(Boolean).map(note => make("p", "detail-note", note)));
     displayDialog();
   }
+  function createStudent() {
+    if (state.session?.bootstrapAdministrator !== true) return;
+
+    openDialog(
+      "Öğrenci hesabı oluştur",
+      "Öğrencilik bilgilerini doğrulayın. Üniversitenin OBS şifresini istemeyin. Bu işlem denetim kayıtlarına yazılır.",
+      [
+        ["student-name", "Ad soyad", "text"],
+        ["student-number", "Öğrenci numarası", "text"],
+        ["student-email", "E-posta", "email"],
+        ["student-password", "Uygulama şifresi", "password"]
+      ],
+      "Hesap oluştur",
+      async values => {
+        if (state.session?.bootstrapAdministrator !== true)
+          throw new Error("Öğrenci oluşturma yetkiniz yok.");
+
+        await http("POST", "/api/v1/admin/students", {
+          displayName: values["student-name"],
+          studentNumber: values["student-number"],
+          email: values["student-email"],
+          password: values["student-password"]
+        });
+      }
+    );
+  }
+
   function changeRole(user) {
     openDialog("Kullanıcı rolünü değiştir", safeText(user.displayName) +
       " için yeni yetki seçin. Bu işlem denetim kayıtlarına yazılır.",

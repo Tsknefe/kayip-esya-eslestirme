@@ -10,7 +10,9 @@
     location.hostname === "127.0.0.1" && location.port === "5173";
   const MAX_AGE_MS = 45 * 60 * 1000;
   const validScope = (scope) =>
-    scope === "portal" ? /^\/user-portal\/(?:index\.html)?$/.test(location.pathname) :
+    scope === "portal" ? /^\/user-portal\/(?:index\.html)?$/.test(location.pathname) && !["?mode=staff","?mode=student"].includes(location.search) :
+    scope === "student" ? /^\/user-portal\/(?:index\.html)?$/.test(location.pathname) && location.search === "?mode=student" :
+    scope === "staff" ? /^\/user-portal\/(?:index\.html)?$/.test(location.pathname) && location.search === "?mode=staff" :
     scope === "admin" ? /^\/(?:index\.html)?$/.test(location.pathname) : false;
   const keyFor = scope => "kayipesya.local-preview.session." + scope + ".v1";
   function clear(scope) {

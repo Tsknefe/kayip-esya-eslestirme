@@ -81,6 +81,8 @@
     const tabs = create("div", {class:"pickup-chat-tabs"});
     const mineTab = button("Görüşmelerim", () => showList("mine"));
     const staffTab = button("Görevli gelen kutusu", () => showList("assigned"));
+    mineTab.hidden = ui.staffMode === true;
+    staffTab.hidden = ui.staffMode !== true;
     attach(tabs, mineTab, staffTab);
     const area = create("div", {class:"pickup-chat-area"});
     attach(panel, tabs, area);
@@ -105,7 +107,7 @@
     }
 
     async function showList(nextMode = "mine") {
-      mode = nextMode;
+      mode = ui.staffMode === true ? "assigned" : "mine";
       const n = reset();
       mineTab.classList.toggle("primary", mode === "mine");
       staffTab.classList.toggle("primary", mode === "assigned");
@@ -335,7 +337,7 @@
     await getPoints().catch(() => {});
     if (!alive(revision)) return;
     if (typeof initialPickupId === "string" && pointNames.has(initialPickupId)) await startForm(initialPickupId, ui.returnToMap);
-    else await showList("mine");
+    else await showList(ui.staffMode ? "assigned" : "mine");
   }
 
   const api = Object.freeze({ statusOf, conversationsOf, messagesOf, validText, startPolling, open });
