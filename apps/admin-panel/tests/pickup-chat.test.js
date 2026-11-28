@@ -37,3 +37,38 @@ test("no HTML injection, token persistence, or geolocation introduced", () => {
   assert.doesNotMatch(source,/\.innerHTML\s*=|\.outerHTML\s*=|localStorage\s*\.|sessionStorage\s*\.|navigator\.geolocation/);
   assert.match(source,/node\("p", "", msg\.body\)/);
 });
+
+test("polling waits for the current read and cancels pending timers on abort", async () => {
+  const pending = new Map(); let seq = 0, calls = 0, finish;
+  const controller = new AbortController();
+  const stop = chat.startPolling(() => {calls++; return new Promise(r=>{finish=r;});}, {
+    alive:()=>true, signal:controller.signal, visible:()=>true,
+    setTimer:(fn,ms)=>{pending.set(++seq,{fn,ms});return seq;},
+    clearTimer:id=>pending.delete(id)
+  });
+  assert.equal(pending.size,1);
+  const [id, job] = [...pending][0]; pending.delete(id);
+  assert.equal(job.ms,3000);
+  const run = job.fn();
+  assert.equal(calls,1); assert.equal(pending.size,0);
+  finish(15000); await run;
+  assert.equal([...pending.values()][0].ms,15000);
+  controller.abort(); assert.equal(pending.size,0); stop();
+});
+test("polling skips hidden views and stops after detachment", async () => {
+  let current, calls=0, active=true, cleared=false;
+  const stop=chat.startPolling(()=>{calls++;}, {
+    alive:()=>active,visible:()=>false,setTimer:fn=>{current=fn;return 1;},
+    clearTimer:()=>{cleared=true;}
+  });
+  await current(); assert.equal(calls,0);
+  active=false; await current(); assert.equal(cleared,true); stop();
+});
+test("quick chat reuses authorized API and clears its scope when closed",()=>{
+  const portal=fs.readFileSync(path.join(__dirname,"../user-portal/app.js"),"utf8");
+  const html=fs.readFileSync(path.join(__dirname,"../user-portal/index.html"),"utf8");
+  assert.match(portal,/quickChatScope\?\.abort\(\)/);
+  assert.match(portal,/request\(path, options, scope\)/);
+  assert.match(portal,/if \(!state\.token \|\| state\.page === "pickup-chat"\) return/);
+  assert.match(html,/id="quick-chat-shell"[^>]*hidden/);
+});

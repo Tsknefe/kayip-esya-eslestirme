@@ -125,6 +125,14 @@
       </div>
       <div class="heading" data-portal-page="home"><div><span class="eyebrow">KULLANICI İŞLEMLERİ</span><h1 tabindex="-1">İlan ve eşleştirme merkezi</h1></div></div>
       <div id="content" aria-live="polite"></div>
+      <button id="quick-chat-launch" class="btn primary cj-quick-chat-launch" type="button"
+        aria-controls="quick-chat-shell" aria-expanded="false">Teslim noktası sohbeti</button>
+      <aside id="quick-chat-shell" class="cj-quick-chat-shell" aria-label="Teslim noktası sohbeti" hidden>
+        <div class="cj-quick-chat-bar"><strong>Teslim noktası sohbeti</strong>
+          <button id="quick-chat-close" class="btn secondary" type="button">Kapat</button></div>
+        <p id="quick-chat-status" role="status"></p>
+        <div id="quick-chat-content"></div>
+      </aside>
     </section>
   </main>
   <footer>Kaybolan eşyaların eşleştirme puanı sahiplik kanıtı değildir. Hassas kişisel bilgileri ilanlarda paylaşmayın.</footer>

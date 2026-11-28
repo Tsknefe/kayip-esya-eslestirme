@@ -166,7 +166,44 @@
   function logout(){pendingPhotoDeletion=undefined;pendingReportStatus=undefined;previewSession?.clear("portal");clear($("content"));writeOnce=trust.createWriteGate();pendingClaimMessageIds.clear();reportDraft=undefined;reportWrite=undefined;resetView();journey?.closeNavigation();state.page="home";state.token="";state.user=null;state.reports=[];state.sent=[];state.received=[];$("identity").textContent="Giriş yapılmadı";$("logout").hidden=true;$("notification-bell").hidden=true;$("notification-count").hidden=true;$("notification-count").textContent="0";$("workspace").hidden=true;$("auth-view").hidden=false;$("login-form").reset();journey?.welcome();}
   const section = title => attach(node("section","panel"),node("h2","",title));
   const empty = text => node("div","empty",text);
+  let quickChatScope;
+  function closeQuickChat(restoreFocus = false) {
+    quickChatScope?.abort();
+    quickChatScope = undefined;
+    const shell = $("quick-chat-shell"), launch = $("quick-chat-launch");
+    if (!shell || !launch) return;
+    shell.hidden = true;
+    $("quick-chat-content").replaceChildren();
+    launch.setAttribute("aria-expanded","false");
+    if (restoreFocus && !launch.hidden) launch.focus();
+  }
+  async function toggleQuickChat() {
+    if (!state.token || state.page === "pickup-chat") return;
+    const shell = $("quick-chat-shell"), launch = $("quick-chat-launch");
+    if (!shell.hidden) return closeQuickChat(true);
+    const controller = new AbortController();
+    quickChatScope = controller;
+    const scope = controller.signal;
+    shell.hidden = false;
+    launch.setAttribute("aria-expanded","true");
+    $("quick-chat-close").focus();
+    const host = $("quick-chat-content");
+    const scopedRequest = (path, options) => request(path, options, scope);
+    const scopedMessage = (text, error) => {
+      if (!scope.aborted) {
+        const status = $("quick-chat-status");
+        status.textContent = text;
+        status.classList.toggle("error", !!error);
+      }
+    };
+    $("quick-chat-status").textContent = "";
+    try {
+      await window.KayipPickupChat.open(host, {request:scopedRequest,create,attach,node,button,section,
+        empty,message:scopedMessage,dt,writeOnce,signal:scope});
+    } catch (error) { if (!scope.aborted) scopedMessage(error.message,true); }
+  }
   function resetView() {
+    closeQuickChat();
     view.abort();
     view = new AbortController();
     const previous = $("content");
@@ -191,6 +228,7 @@
     const scopedGoto = (...args) => { if (!scope.aborted) return goto(...args); };
     hideMessage();
     state.page = page;
+    if ($("quick-chat-launch")) $("quick-chat-launch").hidden = page === "pickup-chat";
     for (const b of document.querySelectorAll("[data-page]")) {
       const current = b.dataset.page === page;
       b.classList.toggle("active", current);
@@ -205,7 +243,7 @@
     journey?.closeNavigation();
     if (focus) title.focus();
     journey?.transitionHeading(heading);
-    const ui = {request:scopedRequest,create,attach,node,button,section,empty,message:scopedMessage,dt,writeOnce,motion:journey?.settle};
+    const ui = {request:scopedRequest,create,attach,node,button,section,empty,message:scopedMessage,dt,writeOnce,motion:journey?.settle,signal:scope};
     try {
       if (page === "home") await home(content);
       else if (page === "mine") await mine(content);
@@ -1699,6 +1737,11 @@
   $("tab-login").addEventListener("click",()=>setAuth(false));$("tab-register").addEventListener("click",()=>setAuth(true));
   $("login-form").addEventListener("submit",async e=>{e.preventDefault();const f=e.currentTarget;const b=f.querySelector("button[type=submit]");b.disabled=true;try{const v=formValues(f);await signin(v.email,v.password);}catch(err){message(err.message,true);}finally{b.disabled=false;}});
   $("register-form").addEventListener("submit",async e=>{e.preventDefault();const f=e.currentTarget;const b=f.querySelector("button[type=submit]");b.disabled=true;try{const v=formValues(f);if(!confirm("Yeni hesap oluşturulsun mu?"))return;await request("/api/v1/auth/register",{method:"POST",body:v});f.reset();setAuth(false);message("Kayıt isteği alındı. Hesabın varsa mevcut şifrenle giriş yapabilirsin.");$("login-form").querySelector("input[name=email]")?.focus();}catch(err){message(err.message,true);}finally{b.disabled=false;}});
+  $("quick-chat-launch")?.addEventListener("click",toggleQuickChat);
+  $("quick-chat-close")?.addEventListener("click",()=>closeQuickChat(true));
+  $("quick-chat-shell")?.addEventListener("keydown",event=>{
+    if (event.key === "Escape" && !event.defaultPrevented) {event.preventDefault();closeQuickChat(true);}
+  });
   $("notification-bell").addEventListener("click",()=>goto("notifications", {focus:true}));
   $("logout").addEventListener("click", () => {
     logout();
