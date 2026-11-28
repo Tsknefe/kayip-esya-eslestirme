@@ -34,7 +34,7 @@
   const pct = n => typeof n === "number" && Number.isFinite(n) ? "%"+(n*100).toFixed(1) : "—";
   const scrollMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth";
   let photoConflictReportId = null;
-  let pendingPhotoDeletion;
+  let pendingPhotoDeletion, pendingReportStatus;
   const clearNotice = () => { photoConflictReportId = null; $("notice").className=""; $("notice").textContent=""; };
   const noticeTimer = core.createNoticeTimer(clearNotice);
   const message = (s, error=false, autoDismiss=false) => {
@@ -94,6 +94,7 @@
         /^\/api\/v1\/reports\/[^/]+\/photo\/\?autoRecognize=(true|false)$/.test(path) &&
         data.message === "Bu bildirim icin bir fotograf zaten var. Once silmelisin.";
       const error = new Error(existingPhoto ? "Bu ilanda zaten bir fotoğraf var. Mevcut fotoğrafı korumak için yeniden yükleme yapılmadı." : reason);
+      error.status = response.status;
       if (existingPhoto) error.code = "PHOTO_ALREADY_EXISTS";
       throw error;
     }
@@ -162,7 +163,7 @@
       }
     }
   }
-  function logout(){pendingPhotoDeletion=undefined;previewSession?.clear("portal");clear($("content"));writeOnce=trust.createWriteGate();pendingClaimMessageIds.clear();reportDraft=undefined;reportWrite=undefined;resetView();journey?.closeNavigation();state.page="home";state.token="";state.user=null;state.reports=[];state.sent=[];state.received=[];$("identity").textContent="Giriş yapılmadı";$("logout").hidden=true;$("notification-bell").hidden=true;$("notification-count").hidden=true;$("notification-count").textContent="0";$("workspace").hidden=true;$("auth-view").hidden=false;$("login-form").reset();journey?.welcome();}
+  function logout(){pendingPhotoDeletion=undefined;pendingReportStatus=undefined;previewSession?.clear("portal");clear($("content"));writeOnce=trust.createWriteGate();pendingClaimMessageIds.clear();reportDraft=undefined;reportWrite=undefined;resetView();journey?.closeNavigation();state.page="home";state.token="";state.user=null;state.reports=[];state.sent=[];state.received=[];$("identity").textContent="Giriş yapılmadı";$("logout").hidden=true;$("notification-bell").hidden=true;$("notification-count").hidden=true;$("notification-count").textContent="0";$("workspace").hidden=true;$("auth-view").hidden=false;$("login-form").reset();journey?.welcome();}
   const section = title => attach(node("section","panel"),node("h2","",title));
   const empty = text => node("div","empty",text);
   function resetView() {
@@ -425,6 +426,43 @@
     content.prepend(panel);
     panel.scrollIntoView({block:"start"});
   }
+  async function changeReportStatus(report, target) {
+    const scope = view.signal;
+    if (scope.aborted || pendingReportStatus || pendingPhotoDeletion ||
+        report.status !== "Active" || report.isHidden ||
+        !["Resolved","Cancelled"].includes(target)) return;
+    const resolved = target === "Resolved";
+    const approved = await window.KayipPhotoConfirm.ask({
+      eyebrow:"İLAN YÖNETİMİ",
+      title:resolved ? "İlanı çözüldü olarak kapat" : "İlanı iptal et",
+      message:`${report.title} ilanı aktif arama ve eşleştirmeden çıkarılacak. Paylaşılan fotoğraf artık sunucudan görüntülenemeyecek; ilan kaydı ve özel fotoğraf silinmez. Bu işlem geri alınamaz. Devam eden bir sahiplik talebi varsa işlem reddedilir.`,
+      accept:resolved ? "İlanı kapat" : "İlanı iptal et", signal:scope
+    });
+    if (approved !== true || scope.aborted || pendingReportStatus || pendingPhotoDeletion) return;
+    // Remove stale controls and private/share panels before submitting the write.
+    const content = resetView();
+    const mutationScope = view.signal;
+    const progress = node("p", "hint", "İlan durumu güncelleniyor…");
+    progress.setAttribute("role", "status");
+    content.append(progress);
+    const task = request(`/api/v1/reports/${encodeURIComponent(report.id)}/status`,
+      {method:"PATCH",body:{status:target}}, null);
+    pendingReportStatus = task;
+    let confirmed = false, conflict = false;
+    try {
+      const result = await task;
+      confirmed = result?.id === report.id && result?.status === target;
+    } catch (error) {
+      conflict = error.status === 409;
+    } finally {
+      if (pendingReportStatus === task) pendingReportStatus = undefined;
+    }
+    if (mutationScope.aborted) return;
+    await goto("mine", {focus:true, noticeError:!confirmed,
+      notice:confirmed ? (resolved ? "İlan çözüldü olarak kapatıldı." : "İlan iptal edildi.") :
+        conflict ? "İlan kapatılamadı. Devam eden sahiplik talebi veya değişen ilan durumu olabilir. Güncel ilanı ve sahiplik taleplerini kontrol et." :
+        "İlan durum değişikliği doğrulanamadı. Yeniden denemeden önce güncel durumu kontrol et."});
+  }
   async function shareMutation(scopedRequest, photoControls, path, options) {
     photoControls.shareChanging?.();
     let published = false;
@@ -448,12 +486,17 @@
     const analysis = [];
     const identity = [];
     const privacy = [];
+    const lifecycle = [];
     const photoControls = {};
     const host = $("content");
     const scope = view.signal;
     const scopedRequest = (path, options) => request(path, options, scope);
     if (report.locationText) map.push(button("Haritada ara", () => openMap(report.locationText)));
     if(report.status==="Active"&&!report.isHidden) {
+      lifecycle.push(
+        node("p", "hint", "İlanı kapatma ve iptal işlemleri geri alınamaz. Devam eden sahiplik talepleri varsa önce ilgili süreci tamamlamalısın."),
+        button("Çözüldü olarak kapat", () => changeReportStatus(report, "Resolved")),
+        button("İlanı iptal et", () => changeReportStatus(report, "Cancelled"), "danger"));
       const editIdentity = (confirmation) => window.KayipReportIdentity.open({
         report,host,request:scopedRequest,refresh:async () => {
           if (!host.isConnected) return;
@@ -487,7 +530,8 @@
     }
     const groups = [
       ["Harita ve konum", map], ["Fotoğraf analizi", analysis],
-      ["Marka ve ilan bilgileri", identity], ["Gizlilik ve maskeleme", privacy]
+      ["Marka ve ilan bilgileri", identity], ["Gizlilik ve maskeleme", privacy],
+      ["İlan durumunu yönet", lifecycle]
     ];
     if (journey) return journey.reportRow(info, actions, groups, report, loadPrivateImage, photoControls);
     for (const [, items] of groups) actions.append(...items);
@@ -497,6 +541,7 @@
     const scope = view.signal;
     // Returning to this page while a submitted delete is pending must not show stale photos.
     if (pendingPhotoDeletion) await pendingPhotoDeletion.catch(() => {});
+    if (pendingReportStatus) await pendingReportStatus.catch(() => {});
     if (scope.aborted || !el.isConnected) return;
     const reports = await request("/api/v1/reports/mine", {}, scope);
     if (!el.isConnected) return;

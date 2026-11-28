@@ -61,11 +61,17 @@ test("photo confirmation assets load before app and publication remains explicit
   const html=read("index.html"), app=read("app.js"), share=read("share-editor.js"), css=read("photo-confirm.css");
   assert.ok(html.indexOf('src="./photo-confirm.js"') < html.indexOf('src="./share-editor.js"'));
   assert.ok(html.includes('href="./photo-confirm.css"'));
-  assert.equal((app.match(/KayipPhotoConfirm\.ask\(/g)||[]).length,6);
+  assert.equal((app.match(/KayipPhotoConfirm\.ask\(/g)||[]).length,7);
   assert.ok(app.includes('wantsAi === null || scope.aborted'));
   assert.ok(share.includes('approved !== true || signal?.aborted || !panel.isConnected || busy || !ready || !review.checked'));
   assert.ok(share.includes('confirmManualReview:true'));
   assert.ok(css.includes('::backdrop'));
   assert.ok(css.includes('forced-colors: active'));
   assert.ok(!read("photo-confirm.js").includes("innerHTML"));
+});
+
+test("report confirmation can use the report management heading",async()=>{
+  const h=harness(), result=h.ask({...h.options,eyebrow:"İLAN YÖNETİMİ"});
+  assert.equal(h.dialog().children[0].textContent,"İLAN YÖNETİMİ");
+  h.click(0);assert.equal(await result,null);
 });
