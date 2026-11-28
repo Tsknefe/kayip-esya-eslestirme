@@ -79,3 +79,35 @@ test("map chat navigation preselects an approved point but requires explicit sub
   assert.match(chat,/pointNames\.has\(preselectedId\)\) select\.value = preselectedId/);
   assert.match(chat,/form\.addEventListener\("submit"/);
 });
+
+test("picker keeps exact marker local and sends only rounded coordinates",()=>{
+  const vm=require("node:vm"), fs=require("node:fs"), path=require("node:path");
+  const source=fs.readFileSync(path.join(__dirname,"../user-portal/campus-map.js"),"utf8");
+  const layers=[], events={};
+  const fakeMap={setView(){},on(name,fn){events[name]=fn;},remove(){},invalidateSize(){}};
+  function layer(kind,point,options) {
+    const item={kind,point:Array.from(point),options,addTo(){layers.push(this);return this;},
+      setLatLng(p){this.point=Array.from(p);},bringToFront(){}};
+    return item;
+  }
+  const window={L:{map:()=>fakeMap,tileLayer:()=>({addTo(){}}),
+    circle:(p,o)=>layer("area",p,o),circleMarker:(p,o)=>layer("marker",p,o)}};
+  vm.runInNewContext(source,{window,setTimeout,clearTimeout});
+  const picker=window.KayipCampusMap, selections=[];
+  picker.pick({isConnected:true},p=>selections.push(JSON.parse(JSON.stringify(p))),
+    {latitude:38.029,longitude:32.509});
+  try {
+    assert.equal(layers.length,1);
+    assert.equal(layers[0].kind,"area");
+    assert.deepEqual(layers[0].point,[38.029,32.509]);
+    assert.equal(layers[0].options.radius,80);
+    events.click({latlng:{lat:38.028719,lng:32.509317}});
+    assert.deepEqual(layers[1].point,[38.028719,32.509317]);
+    assert.deepEqual(selections[0],{latitude:38.029,longitude:32.509});
+    events.click({latlng:{lat:38.02812,lng:32.51041}});
+    assert.equal(layers.length,2);
+    assert.deepEqual(layers[1].point,[38.02812,32.51041]);
+    assert.deepEqual(layers[0].point,[38.028,32.51]);
+    assert.deepEqual(selections[1],{latitude:38.028,longitude:32.51});
+  } finally { picker.dispose(); }
+});

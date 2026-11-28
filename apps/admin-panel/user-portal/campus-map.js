@@ -167,15 +167,26 @@
     const start = initial && validCoordinate(initial.latitude, initial.longitude)
       ? [initial.latitude, initial.longitude] : [38.0287, 32.5093];
     map.setView(start, 16);
-    let marker = null;
+    let marker = null, sharedArea = null;
+    // The exact click is only a transient visual marker, never returned or persisted.
+    // The 80 m radius covers the maximum displacement from three-decimal rounding.
+    function showSharedArea(point) {
+      if (sharedArea) sharedArea.setLatLng(point);
+      else sharedArea = L.circle(point, {radius:80, color:"#39775e", fillColor:"#539e7c",
+        fillOpacity:0.14, weight:2, dashArray:"5 5", interactive:false}).addTo(map);
+    }
     if (initial && validCoordinate(initial.latitude, initial.longitude)) {
-      marker = L.circleMarker(start, {radius:10, color:"#324f83",fillColor:"#5395dc",fillOpacity:0.7}).addTo(map);
+      const saved = normalizeSelection(initial.latitude, initial.longitude);
+      showSharedArea([saved.latitude, saved.longitude]);
     }
     map.on("click", event => {
       const selection = normalizeSelection(event.latlng.lat, event.latlng.lng);
-      const point = [selection.latitude, selection.longitude];
+      showSharedArea([selection.latitude, selection.longitude]);
+      const point = [event.latlng.lat, event.latlng.lng];
       if (marker) marker.setLatLng(point);
-      else marker = L.circleMarker(point, {radius:10, color:"#324f83",fillColor:"#5395dc",fillOpacity:0.7}).addTo(map);
+      else marker = L.circleMarker(point, {radius:8, color:"#324f83",fillColor:"#5395dc",
+        fillOpacity:0.9, interactive:false}).addTo(map);
+      if (typeof marker.bringToFront === "function") marker.bringToFront();
       onChoose(selection);
     });
     synchronizeSize(host, map);

@@ -432,7 +432,7 @@
     const panel=section("İlan konumunu haritada düzenle");
     panel.classList.add("report-map-edit");
     const explanation=node("p","warning","Bu konum diğer giriş yapmış kullanıcılara yaklaşık olarak gösterilecek. Ev, yurt odası veya kişisel adres işaretleme. Haritayı açmak dış OpenStreetMap sunucusuna bağlantı kurar.");
-    const info=node("p","muted","Önce haritayı aç; nokta seçmek için haritaya dokun. Seçim ayrıca kaydedilmelidir.");
+    const info=node("p","muted","Haritaya dokun: mavi nokta tam seçimini, yeşil kesikli daire paylaşılacak yaklaşık bölgeyi gösterir. Önceden kaydedilen konum yalnızca yaklaşık bölge olarak görünür. Seçim ayrıca kaydedilmelidir.");
     const host=create("div",{class:"campus-map"});host.hidden=true;
     let selection = null;
     const save=button("Seçilen yaklaşık konumu kaydet",async()=>{
@@ -444,7 +444,7 @@
     const start=button("Konumu haritada seç",()=>{
       if(!confirm("Tarayıcın OpenStreetMap harita sunucusuna bağlanacak. Bu harita cihaz konumunu okumaz. Devam edilsin mi?"))return;
       host.hidden=false;
-      window.KayipCampusMap.pick(host,p=>{selection=p;info.textContent=`Seçildi (yaklaşık): ${p.latitude}, ${p.longitude}`;save.disabled=false;},
+      window.KayipCampusMap.pick(host,p=>{selection=p;info.textContent=`Paylaşılacak yaklaşık konum: ${p.latitude}, ${p.longitude}. Mavi nokta seçimini gösterir; kesin koordinat gönderilmez.`;save.disabled=false;},
         typeof report.latitude==="number" && typeof report.longitude==="number" ? report : null);
       start.disabled=true;
     });
@@ -1026,7 +1026,7 @@
     f.elements.category.closest("label").after(categoryHint);
     let pickedPoint = draftState.point ?? null;
     const pointBox=create("div",{class:"full report-location-choice"});
-    const pointInfo=node("p","muted","İsteğe bağlı: olayın yaklaşık konumunu haritadan seç. Ev adresi, yurt odası veya kişisel bir konum seçme. Koordinatlar yaklaşık 100 metreye yuvarlanır ve giriş yapmış kullanıcıların haritasında görünür.");
+    const pointInfo=node("p","muted","İsteğe bağlı: olayın yaklaşık konumunu haritadan seç. Ev adresi, yurt odası veya kişisel bir konum seçme. Mavi nokta tam seçimini, yeşil kesikli daire yaklaşık paylaşım bölgesini gösterir. Yalnızca yaklaşık 100 metre hassasiyetindeki koordinatlar giriş yapmış kullanıcıların haritasında görünür.");
     const pointView=create("div",{class:"campus-map"});pointView.hidden=true;
     const selectPoint=button("Haritadan yaklaşık konum seç",()=>{
       if(!confirm("Konumu seçmek için tarayıcın OpenStreetMap sunucusuna bağlanır. Harita cihaz konumunu okumaz. Devam edilsin mi?"))return;
@@ -1034,8 +1034,8 @@
       window.KayipCampusMap.pick(pointView,p=>{
         pickedPoint=p;
         draftState.point = p;
-        pointInfo.textContent=`Seçilen yaklaşık konum: ${p.latitude}, ${p.longitude}. İlan kaydedilene kadar paylaşılmaz.`;
-      });
+        pointInfo.textContent=`Paylaşılacak yaklaşık konum: ${p.latitude}, ${p.longitude}. Mavi nokta yalnızca seçim önizlemesidir. İlan kaydedilene kadar paylaşılmaz.`;
+      }, pickedPoint);
       selectPoint.disabled=true;
     });
     const clearPoint=button("Konum seçimini temizle",()=>{
