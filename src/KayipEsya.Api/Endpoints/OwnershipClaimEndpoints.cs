@@ -54,6 +54,23 @@ public static class OwnershipClaimEndpoints
             request.LostReportId == request.FoundReportId)
             return Results.BadRequest(new { message = "Gecersiz bildirim kimlikleri." });
 
+        // Authenticate ownership before taking any locks on another report.
+        if (!await db.Reports.AsNoTracking().AnyAsync(
+                r => r.Id == request.LostReportId && r.OwnerId == userId, ct))
+            return Results.NotFound();
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        // Same ordered write-lock protocol as report closure and delivery.
+        // On PostgreSQL the lock is held until commit; on SQLite the transaction
+        // serializes writers. The no-op updates are rolled back on rejection.
+        foreach (var reportId in new[] { request.LostReportId, request.FoundReportId }.Order())
+        {
+            int locked = await db.Reports.Where(r => r.Id == reportId &&
+                (reportId != request.LostReportId || r.OwnerId == userId))
+                .ExecuteUpdateAsync(setters => setters.SetProperty(r => r.Status, r => r.Status), ct);
+            if (locked != 1) return Results.NotFound();
+        }
+
         var lost = await db.Reports.AsNoTracking().FirstOrDefaultAsync(
             r => r.Id == request.LostReportId && r.OwnerId == userId, ct);
         var found = await db.Reports.AsNoTracking().FirstOrDefaultAsync(
@@ -86,6 +103,7 @@ public static class OwnershipClaimEndpoints
         {
             return Results.Conflict(new { message = "Ayni talep zaten mevcut." });
         }
+        await tx.CommitAsync(ct);
         return Results.Created($"/api/v1/claims/{claim.Id}", OwnershipClaimResponse.From(claim));
     }
 
@@ -309,13 +327,18 @@ public static class OwnershipClaimEndpoints
         // Conditional updates prevent a stale report snapshot from overwriting
         // cancellation, moderation or delivery by another claim. If either
         // report is no longer eligible, the transaction rolls back both.
-        int reportsChanged = await db.Reports
-            .Where(r => r.Status == ReportStatus.Active && !r.IsHidden &&
-                ((r.Id == claim.LostReportId && r.OwnerId == claim.RequesterId) ||
-                 (r.Id == claim.FoundReportId && r.OwnerId == reviewerId)))
-            .ExecuteUpdateAsync(setters => setters.SetProperty(r => r.Status, ReportStatus.Resolved), ct);
-        if (reportsChanged != 2)
-            return Results.Conflict(new { message = "Teslim icin iki aktif ilan gerekir." });
+        // Acquire report write locks in the same deterministic order as creation.
+        // If the second report is ineligible, disposal rolls back the first update.
+        foreach (var reportId in new[] { claim.LostReportId, claim.FoundReportId }.Order())
+        {
+            var expectedOwner = reportId == claim.LostReportId ? claim.RequesterId : reviewerId;
+            int changed = await db.Reports
+                .Where(r => r.Id == reportId && r.OwnerId == expectedOwner &&
+                    r.Status == ReportStatus.Active && !r.IsHidden)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(r => r.Status, ReportStatus.Resolved), ct);
+            if (changed != 1)
+                return Results.Conflict(new { message = "Teslim icin iki aktif ilan gerekir." });
+        }
 
         now = DateTime.UtcNow;
         if (now < challenge.IssuedAtUtc || now >= challenge.ExpiresAtUtc)

@@ -227,10 +227,38 @@ public static class ReportEndpoints
     {
         if (!CurrentUser.TryGetId(principal, out Guid userId)) return Results.Unauthorized();
         if (!Enum.IsDefined(request.Status)) return Results.BadRequest();
-        var report = await db.Reports.FirstOrDefaultAsync(r => r.Id == id && r.OwnerId == userId, ct);
-        if (report is null) return Results.NotFound();
+        // Claim creation takes the same report write lock before checking eligibility.
+        // Read the status and claims only after acquiring it, not from a stale snapshot.
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        int locked = await db.Reports.Where(r => r.Id == id && r.OwnerId == userId)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(r => r.Status, r => r.Status), ct);
+        if (locked != 1) return Results.NotFound();
+
+        var report = await db.Reports.AsNoTracking()
+            .FirstAsync(r => r.Id == id && r.OwnerId == userId, ct);
+        if (report.IsHidden)
+            return Results.Conflict(new { message = "Gizlenen ilanlarin durumu degistirilemez." });
+        // Idempotent retry; no event or durable update.
+        if (report.Status == request.Status)
+            return Results.Ok(ReportResponse.From(report));
+        if (report.Status != ReportStatus.Active)
+            return Results.Conflict(new { message = "Kapatilan ilan yeniden acilamaz veya durumu degistirilemez." });
+
+        if (await db.OwnershipClaims.AnyAsync(c =>
+            (c.LostReportId == id || c.FoundReportId == id) &&
+            (c.Status == OwnershipClaimStatus.Pending || c.Status == OwnershipClaimStatus.Approved ||
+             c.Status == OwnershipClaimStatus.Delivered), ct))
+            return Results.Conflict(new { message = "Sahiplik sureci devam eden veya teslim kaydi bulunan ilan kapatilamaz." });
+
+        int changed = await db.Reports
+            .Where(r => r.Id == id && r.OwnerId == userId &&
+                r.Status == ReportStatus.Active && !r.IsHidden)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(r => r.Status, request.Status), ct);
+        if (changed != 1)
+            return Results.Conflict(new { message = "Ilan durumu degismis." });
+
         report.Status = request.Status;
-        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
         await events.PublishChangedAsync(report.Id, ct);
         return Results.Ok(ReportResponse.From(report));
     }

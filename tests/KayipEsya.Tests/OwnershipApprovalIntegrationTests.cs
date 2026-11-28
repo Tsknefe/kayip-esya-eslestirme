@@ -220,6 +220,117 @@ public sealed class OwnershipApprovalIntegrationTests
         }
     }
 
+    private static async Task<(ItemReport Lost, ItemReport Found)> SeedClosePairAsync(Fixture fixture, bool hidden = false)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var db = fixture.CreateContext();
+        var lost = new ItemReport { Owner = new AppUser { Email = "lifecycle-lost@example.test" },
+            ReportType = ReportType.Lost, Title = "Blue pen", Category = "Kirtasiye",
+            LocationText = "Campus", IsHidden = hidden, OccurredAtUtc = DateTime.UtcNow };
+        var found = new ItemReport { Owner = new AppUser { Email = "lifecycle-found@example.test" },
+            ReportType = ReportType.Found, Title = lost.Title, Category = lost.Category,
+            LocationText = lost.LocationText, OccurredAtUtc = lost.OccurredAtUtc };
+        db.AddRange(lost, found);
+        await db.SaveChangesAsync(ct);
+        return (lost, found);
+    }
+
+    [Theory]
+    [InlineData(ReportStatus.Resolved)]
+    [InlineData(ReportStatus.Cancelled)]
+    public async Task OwnerCanCloseOnceButCannotReopenOrChangeTerminalState(ReportStatus target)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var fixture = await Fixture.StartAsync();
+        var (lost, found) = await SeedClosePairAsync(fixture);
+        using var outsider = await fixture.ChangeReportStatusAsync(lost.Id, found.OwnerId, target);
+        using var invalid = await fixture.ChangeReportStatusAsync(lost.Id, lost.OwnerId, (ReportStatus)999);
+        using var closed = await fixture.ChangeReportStatusAsync(lost.Id, lost.OwnerId, target);
+        using var repeated = await fixture.ChangeReportStatusAsync(lost.Id, lost.OwnerId, target);
+        using var reopened = await fixture.ChangeReportStatusAsync(lost.Id, lost.OwnerId, ReportStatus.Active);
+        using var other = await fixture.ChangeReportStatusAsync(lost.Id, lost.OwnerId,
+            target == ReportStatus.Resolved ? ReportStatus.Cancelled : ReportStatus.Resolved);
+        Assert.Equal(HttpStatusCode.NotFound, outsider.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, closed.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, repeated.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, reopened.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, other.StatusCode);
+        await using var db = fixture.CreateContext();
+        Assert.Equal(target, (await db.Reports.FindAsync([lost.Id], ct))!.Status);
+        Assert.Equal(ReportStatus.Active, (await db.Reports.FindAsync([found.Id], ct))!.Status);
+        Assert.Empty(await db.UserNotifications.ToListAsync(ct));
+    }
+
+    [Fact]
+    public async Task HiddenReportCannotBeClosedByOwner()
+    {
+        await using var fixture = await Fixture.StartAsync();
+        var (lost, _) = await SeedClosePairAsync(fixture, hidden: true);
+        using var response = await fixture.ChangeReportStatusAsync(lost.Id, lost.OwnerId, ReportStatus.Cancelled);
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task PendingAndApprovedClaimsPreventBothOwnersFromClosing()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var fixture = await Fixture.StartAsync();
+        var (lost, found) = await SeedClosePairAsync(fixture);
+        Assert.True(OwnershipClaimRules.CanCreate(lost, found, lost.OwnerId));
+        using var created = await fixture.CreateClaimAsync(lost.Id, found.Id, lost.OwnerId);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        await using var db = fixture.CreateContext();
+        var claim = await db.OwnershipClaims.SingleAsync(c => c.LostReportId == lost.Id, ct);
+        using var pendingLost = await fixture.ChangeReportStatusAsync(lost.Id, lost.OwnerId, ReportStatus.Cancelled);
+        using var pendingFound = await fixture.ChangeReportStatusAsync(found.Id, found.OwnerId, ReportStatus.Resolved);
+        Assert.Equal(HttpStatusCode.Conflict, pendingLost.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, pendingFound.StatusCode);
+        // Seed the approved state without changing the production reviewer identity.
+        claim.Status = OwnershipClaimStatus.Approved;
+        claim.ReviewerId = found.OwnerId;
+        await db.SaveChangesAsync(ct);
+        using var approvedLost = await fixture.ChangeReportStatusAsync(lost.Id, lost.OwnerId, ReportStatus.Resolved);
+        using var approvedFound = await fixture.ChangeReportStatusAsync(found.Id, found.OwnerId, ReportStatus.Cancelled);
+        Assert.Equal(HttpStatusCode.Conflict, approvedLost.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, approvedFound.StatusCode);
+        Assert.Equal(1, await db.UserNotifications.CountAsync(ct));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ConcurrentClaimCreationAndClosureCannotBothSucceed(bool closeLost)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var fixture = await Fixture.StartAsync();
+        var (lost, found) = await SeedClosePairAsync(fixture);
+        var closing = closeLost ? lost : found;
+        var results = await Task.WhenAll(
+            fixture.CreateClaimAsync(lost.Id, found.Id, lost.OwnerId),
+            fixture.ChangeReportStatusAsync(closing.Id, closing.OwnerId, ReportStatus.Cancelled));
+        using var created = results[0];
+        using var closed = results[1];
+        await using var db = fixture.CreateContext();
+        var report = (await db.Reports.FindAsync([closing.Id], ct))!;
+        var claims = await db.OwnershipClaims.Where(c => c.LostReportId == lost.Id).ToListAsync(ct);
+        if (created.StatusCode == HttpStatusCode.Created)
+        {
+            Assert.Equal(HttpStatusCode.Conflict, closed.StatusCode);
+            Assert.Equal(ReportStatus.Active, report.Status);
+            Assert.Single(claims);
+            Assert.Equal(1, await db.UserNotifications.CountAsync(ct));
+        }
+        else
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, created.StatusCode);
+            Assert.Equal(HttpStatusCode.OK, closed.StatusCode);
+            Assert.Equal(ReportStatus.Cancelled, report.Status);
+            Assert.Empty(claims);
+            Assert.Empty(await db.UserNotifications.ToListAsync(ct));
+        }
+    }
+
     private sealed class ReviewBarrier(int expectedArrivals) : DbCommandInterceptor
     {
         private readonly TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -361,6 +472,10 @@ public sealed class OwnershipApprovalIntegrationTests
             builder.Services.AddScoped(_ => CreateContext());
             builder.Services.AddAuthorization();
             builder.Services.AddSingleton<RabbitMqReportPublisher>();
+            builder.Services.AddDistributedMemoryCache();
+            builder.Services.AddSingleton<MatchCache>();
+            builder.Services.AddSingleton<PhotoStorage>();
+            builder.Configuration["PhotoStorage:Root"] = Path.Combine(directory, "photos");
             app = builder.Build();
             app.Use((context, next) =>
             {
@@ -372,6 +487,7 @@ public sealed class OwnershipApprovalIntegrationTests
             app.UseRateLimiter();
             app.UseAuthorization();
             app.MapOwnershipClaimEndpoints();
+            app.MapReportEndpoints();
             await app.StartAsync(ct);
             client = new HttpClient(new SocketsHttpHandler
             {
@@ -390,6 +506,22 @@ public sealed class OwnershipApprovalIntegrationTests
                     }
                 }
             }) { BaseAddress = new Uri("http://localhost") };
+        }
+
+        public async Task<HttpResponseMessage> ChangeReportStatusAsync(Guid id, Guid actor, ReportStatus status)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Patch, $"/api/v1/reports/{id}/status");
+            request.Headers.Add("Synthetic-Actor", actor.ToString());
+            request.Content = JsonContent.Create(new { status = (int)status });
+            return await client!.SendAsync(request, TestContext.Current.CancellationToken);
+        }
+
+        public async Task<HttpResponseMessage> CreateClaimAsync(Guid lost, Guid found, Guid actor)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/claims/");
+            request.Headers.Add("Synthetic-Actor", actor.ToString());
+            request.Content = JsonContent.Create(new CreateOwnershipClaimRequest(lost, found));
+            return await client!.SendAsync(request, TestContext.Current.CancellationToken);
         }
 
         public Task<HttpResponseMessage> ReviewAsync(Guid id) => client!.PostAsJsonAsync(
