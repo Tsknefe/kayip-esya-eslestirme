@@ -331,6 +331,69 @@ public sealed class OwnershipApprovalIntegrationTests
         }
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ClaimCreationAndIdentityEditHaveConsistentOrdering(bool editLost)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var fixture = await Fixture.StartAsync();
+        var (lost, found) = await SeedClosePairAsync(fixture);
+        var edited = editLost ? lost : found;
+        const string newTitle = "Blue writing pen";
+        var responses = await Task.WhenAll(
+            fixture.CreateClaimAsync(lost.Id, found.Id, lost.OwnerId),
+            fixture.EditIdentityAsync(edited, newTitle));
+        using var created = responses[0];
+        using var edit = responses[1];
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        Assert.Contains(edit.StatusCode, new[] { HttpStatusCode.OK, HttpStatusCode.Conflict });
+        await using var db = fixture.CreateContext();
+        var stored = (await db.Reports.FindAsync([edited.Id], ct))!;
+        Assert.Equal(edit.StatusCode == HttpStatusCode.OK ? newTitle : edited.Title, stored.Title);
+        Assert.Single(await db.OwnershipClaims.Where(c => c.LostReportId == lost.Id).ToListAsync(ct));
+        Assert.Equal(1, await db.UserNotifications.CountAsync(ct));
+        using var forbidden = await fixture.EditIdentityAsync(stored, "Another blue pen");
+        Assert.Equal(HttpStatusCode.Conflict, forbidden.StatusCode);
+        await db.Entry(stored).ReloadAsync(ct);
+        Assert.Equal(edit.StatusCode == HttpStatusCode.OK ? newTitle : edited.Title, stored.Title);
+    }
+
+    [Fact]
+    public async Task IdentityEditAfterClosureIsRejectedAndDoesNotChangeReport()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var fixture = await Fixture.StartAsync();
+        var (lost, _) = await SeedClosePairAsync(fixture);
+        using var closed = await fixture.ChangeReportStatusAsync(lost.Id, lost.OwnerId, ReportStatus.Cancelled);
+        Assert.Equal(HttpStatusCode.OK, closed.StatusCode);
+        using var edited = await fixture.EditIdentityAsync(lost, "Blue writing pen");
+        Assert.Equal(HttpStatusCode.Conflict, edited.StatusCode);
+        await using var db = fixture.CreateContext();
+        var stored = (await db.Reports.FindAsync([lost.Id], ct))!;
+        Assert.Equal(lost.Title, stored.Title);
+        Assert.Equal(ReportStatus.Cancelled, stored.Status);
+    }
+
+    [Fact]
+    public async Task ConcurrentDistinctClosureRequestsCommitOnlyOneTerminalState()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var fixture = await Fixture.StartAsync();
+        var (lost, _) = await SeedClosePairAsync(fixture);
+        var responses = await Task.WhenAll(
+            fixture.ChangeReportStatusAsync(lost.Id, lost.OwnerId, ReportStatus.Resolved),
+            fixture.ChangeReportStatusAsync(lost.Id, lost.OwnerId, ReportStatus.Cancelled));
+        using var resolved = responses[0];
+        using var cancelled = responses[1];
+        Assert.Equal(new[] { HttpStatusCode.OK, HttpStatusCode.Conflict },
+            responses.Select(response => response.StatusCode).Order().ToArray());
+        await using var db = fixture.CreateContext();
+        Assert.Equal(resolved.StatusCode == HttpStatusCode.OK ? ReportStatus.Resolved : ReportStatus.Cancelled,
+            (await db.Reports.FindAsync([lost.Id], ct))!.Status);
+        Assert.Empty(await db.UserNotifications.ToListAsync(ct));
+    }
+
     private sealed class ReviewBarrier(int expectedArrivals) : DbCommandInterceptor
     {
         private readonly TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -506,6 +569,14 @@ public sealed class OwnershipApprovalIntegrationTests
                     }
                 }
             }) { BaseAddress = new Uri("http://localhost") };
+        }
+
+        public async Task<HttpResponseMessage> EditIdentityAsync(ItemReport report, string title)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Patch, $"/api/v1/reports/{report.Id}/identity");
+            request.Headers.Add("Synthetic-Actor", report.OwnerId.ToString());
+            request.Content = JsonContent.Create(new UpdateReportIdentityRequest(title, report.Brand, report.Title, report.Brand));
+            return await client!.SendAsync(request, TestContext.Current.CancellationToken);
         }
 
         public async Task<HttpResponseMessage> ChangeReportStatusAsync(Guid id, Guid actor, ReportStatus status)

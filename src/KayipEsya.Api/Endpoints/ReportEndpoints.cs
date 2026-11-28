@@ -189,6 +189,16 @@ public static class ReportEndpoints
             { message = "Baslik ve marka alani tutarsiz. Ikisini birlikte duzeltin.",
               brandConsistency = titleBrand });
 
+        // Serialize with claim creation and report closure before reading claims.
+        // Keep validation above the transaction to minimize lock duration.
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        int locked = await db.Reports.Where(r => r.Id == id && r.OwnerId == ownerId &&
+                r.Status == ReportStatus.Active && !r.IsHidden)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(r => r.Status, r => r.Status), ct);
+        if (locked != 1)
+            return Results.Conflict(new
+            { message = "Ilan baska bir oturumda degisti. Sayfayi yenileyip tekrar dene." });
+
         bool claimInProgress = await db.OwnershipClaims.AsNoTracking().AnyAsync(
             claim => (claim.LostReportId == id || claim.FoundReportId == id) &&
                 (claim.Status == OwnershipClaimStatus.Pending ||
@@ -212,6 +222,7 @@ public static class ReportEndpoints
         // Refresh response without exposing other users' report internals.
         var updated = await db.Reports.AsNoTracking()
             .FirstAsync(r => r.Id == id && r.OwnerId == ownerId, ct);
+        await tx.CommitAsync(ct);
         await events.PublishChangedAsync(id, ct);
         return Results.Ok(new
         {
