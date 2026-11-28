@@ -243,7 +243,7 @@
     journey?.closeNavigation();
     if (focus) title.focus();
     journey?.transitionHeading(heading);
-    const ui = {request:scopedRequest,create,attach,node,button,section,empty,message:scopedMessage,dt,writeOnce,motion:journey?.settle,signal:scope};
+    const ui = {request:scopedRequest,create,attach,node,button,section,empty,message:scopedMessage,dt,writeOnce,motion:journey?.settle,signal:scope,returnToMap:page === "pickup-chat" && pickupLocationId ? () => scopedGoto("map",{focus:true}) : undefined};
     try {
       if (page === "home") await home(content);
       else if (page === "mine") await mine(content);

@@ -127,6 +127,11 @@
       tiles.on("load", fallback);
     }
     tiles.addTo(map);
+    const popupOptions = host.clientWidth <= 480 ? {
+      maxWidth: Math.max(100, Math.min(250, host.clientWidth - 72)),
+      autoPanPaddingTopLeft: [12, 80],
+      autoPanPaddingBottomRight: [12, 12]
+    } : {};
     const bounds = [];
     for (const item of items) {
       const point = [item.latitude, item.longitude];
@@ -135,7 +140,7 @@
         .bindPopup(makePopup(item.name,
           [item.buildingName, item.floorDescription, item.publicDirections,
            item.openingHours].filter(Boolean).join(" · "),
-          typeof onPickup === "function" && item.id ? () => onPickup(item.id) : null)).addTo(map);
+          typeof onPickup === "function" && item.id ? () => onPickup(item.id) : null), popupOptions).addTo(map);
     }
     for (const pin of pins) {
       const point = [pin.latitude, pin.longitude];

@@ -73,9 +73,9 @@ test("map chat navigation preselects an approved point but requires explicit sub
   const fs=require("node:fs"), path=require("node:path");
   const read=name=>fs.readFileSync(path.join(__dirname,"../user-portal",name),"utf8");
   const app=read("app.js"),chat=read("pickup-chat.js");
-  assert.match(app,/pickupLocationId:id/);
+  assert.match(app,/pickupLocationId:id/); assert.match(app,/scopedGoto\("map",\{focus:true\}\)/); assert.match(chat,/typeof onCancel === "function" \? onCancel\(\) : showList\("mine"\)/);
   assert.match(app,/KayipPickupChat\.open\(content,ui,pickupLocationId\)/);
-  assert.match(chat,/pointNames\.has\(initialPickupId\)\) await startForm\(initialPickupId\)/);
+  assert.match(chat,/pointNames\.has\(initialPickupId\)\) await startForm\(initialPickupId, ui\.returnToMap\)/);
   assert.match(chat,/pointNames\.has\(preselectedId\)\) select\.value = preselectedId/);
   assert.match(chat,/form\.addEventListener\("submit"/);
 });
