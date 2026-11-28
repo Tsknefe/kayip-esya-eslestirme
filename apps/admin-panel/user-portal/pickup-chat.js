@@ -38,8 +38,33 @@
       raw === raw.trim() && !/[\u0000-\u001F\u007F-\u009F]/.test(raw);
   }
 
+  // Schedule the next read only after the current one settles; abort removes timers.
+  function startPolling(tick, {alive, signal, visible = () => !root.document.hidden,
+    setTimer = setTimeout, clearTimer = clearTimeout, delay = 3000} = {}) {
+    let stopped = false, timer;
+    const stop = () => {
+      stopped = true;
+      clearTimer(timer);
+      signal?.removeEventListener("abort", stop);
+    };
+    const schedule = ms => {
+      if (stopped || signal?.aborted || !alive()) return stop();
+      timer = setTimer(async () => {
+        if (stopped || signal?.aborted || !alive()) return stop();
+        let next = delay;
+        try {
+          if (visible()) next = (await tick()) || delay;
+        } catch { next = 15000; }
+        schedule(next);
+      }, ms);
+    };
+    signal?.addEventListener("abort", stop, {once:true});
+    schedule(delay);
+    return stop;
+  }
+
   // Every field from the API enters the DOM via textContent, never innerHTML.
-  async function open(host, ui) {
+  async function open(host, ui, initialPickupId = null) {
     const { request, create, attach, node, button, section, empty, message, dt, writeOnce, motion } = ui;
     const panel = section("Teslim noktasıyla güvenli mesajlaşma");
     panel.classList.add("pickup-chat");
@@ -51,7 +76,7 @@
       node("p", "cj-pickup-explainer",
         "Görüşmeler yalnızca sana ve o noktada aktif olarak görevlendirilen personele açıktır."),
       node("p", "cj-pickup-notice",
-        "Telefon, e-posta, açık adres veya kimlik bilgisi paylaşma. Mesajlar sunucuda saklanır; uçtan uca şifreli değildir. Bildirim ve canlı yenileme yoktur."));
+        "Telefon, e-posta, açık adres veya kimlik bilgisi paylaşma. Mesajlar sunucuda saklanır; uçtan uca şifreli değildir. Açık görüşmeler otomatik yenilenir; arka planda bildirim gönderilmez."));
     panel.append(intro);
     const tabs = create("div", {class:"pickup-chat-tabs"});
     const mineTab = button("Görüşmelerim", () => showList("mine"));
@@ -62,8 +87,9 @@
     host.append(panel);
     let mode = "mine";
     let revision = 0;
-    const alive = (n) => host.isConnected && n === revision;
-    const reset = () => { area.replaceChildren(); return ++revision; };
+    const alive = (n) => host.isConnected && panel.isConnected && !ui.signal?.aborted && n === revision;
+    let stopPolling = () => {};
+    const reset = () => { stopPolling(); area.replaceChildren(); return ++revision; };
     const alert = (err) => message(err.message || String(err), true);
     const pointNames = new Map();
     let pointsLoaded = false;
@@ -96,6 +122,7 @@
         attach(titleRow, heading, node("span", "cj-pickup-count", records.length + " görüşme"));
         area.append(titleRow);
         if (mode === "mine") area.append(button("Yeni görüşme başlat", startForm, "primary"));
+        area.append(button("Listeyi yenile", () => showList(mode)));
         if (mode === "assigned") area.append(node("p", "muted", "Yalnızca güncel görevli rolü ve aktif nokta ataması olan kişiler bu listeyi görüntüleyebilir."));
         if (!records.length) area.append(empty(mode === "mine" ? "Henüz bir görüşmen bulunmuyor." : "Yetkili olduğun teslim noktasına gelen görüşme bulunmuyor."));
         const list = create("div", {class:"pickup-chat-list"});
@@ -118,7 +145,7 @@
       }
     }
 
-    async function startForm() {
+    async function startForm(preselectedId = null) {
       const n = reset();
       area.append(node("p", "muted", "Onaylı teslim noktaları yükleniyor..."));
       try {
@@ -134,6 +161,7 @@
           const opt = create("option", {value:id}, name);
           select.append(opt);
         }
+        if (typeof preselectedId === "string" && pointNames.has(preselectedId)) select.value = preselectedId;
         label.append(select);
         const submit = create("button", {type:"submit", class:"btn primary"}, "Görüşme aç");
         const cancel = button("Vazgeç", () => showList("mine"));
@@ -181,26 +209,79 @@
         const title = create("h3", {tabindex:"-1"}, pointNames.get(current.pickupLocationId) || "Teslim noktası");
         const tools = create("div", {class:"cj-pickup-heading-actions"});
         attach(tools, button("Geri", () => showList(mode)),
-          button("Yenile", () => showConversation(id)));
+          button("Yenile", () => refresh()));
         attach(top, title, tools);
         area.append(top);
         title.focus();
         if (notice) area.append(create("p", {role:"status"}, notice));
-        area.append(node("p", "muted", current.status === "Closed" ?
+        const stateLine = node("p", "muted", current.status === "Closed" ?
           "Görüşme kapalıdır. Eski mesajlar okunabilir; yeni mesaj gönderilemez." :
-          "Görüşme açık. Yanıtları görmek için Yenile düğmesini kullan."));
+          "Görüşme açık. Mesajlar yaklaşık 3 saniyede bir güncellenir.");
+        const live = create("p", {class:"cj-chat-live",role:"status","aria-live":"polite"});
+        attach(area,stateLine,live);
         area.append(node("p", "cj-pickup-status", mode === "mine" ? "Başvuran görünümü" : "Görevli görünümü"));
         const thread = create("div", {class:"pickup-chat-thread", role:"log", "aria-live":"polite"});
-        if (!msgs.length) thread.append(empty("Henüz mesaj yok. İlk mesajı gönderebilirsin."));
-        for (const msg of msgs) {
-          const line = create("div", {class:msg.isMine ? "pickup-chat-message mine" : "pickup-chat-message other"});
-          attach(line, node("strong", "", msg.isMine ? "Ben" : (mode === "mine" ? "Teslim noktası görevlisi" : "Başvuran")),
-            node("p", "", msg.body), create("time", {datetime:msg.createdAtUtc || ""}, msg.createdAtUtc ? dt(msg.createdAtUtc) : "Tarih belirtilmedi"));
-          thread.append(line);
+        let known = msgs, busy = false, reading = false, writeRevision = 0;
+        let composer, closeControl;
+        function renderMessages(items) {
+          const atBottom = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 40;
+          const previousTop = thread.scrollTop;
+          thread.replaceChildren();
+          if (!items.length) thread.append(empty("Henüz mesaj yok. İlk mesajı gönderebilirsin."));
+          for (const msg of items) {
+            const line = create("div", {class:msg.isMine ? "pickup-chat-message mine" : "pickup-chat-message other"});
+            attach(line, node("strong", "", msg.isMine ? "Ben" : (mode === "mine" ? "Teslim noktası görevlisi" : "Başvuran")),
+              node("p", "", msg.body), create("time", {datetime:msg.createdAtUtc || ""}, msg.createdAtUtc ? dt(msg.createdAtUtc) : "Tarih belirtilmedi"));
+            thread.append(line);
+          }
+          thread.scrollTop = atBottom ? thread.scrollHeight : previousTop;
         }
+        async function refresh() {
+          if (!alive(n) || reading || busy) return;
+          reading = true;
+          const epoch = writeRevision;
+          try {
+            const [record, rawMessages] = await Promise.all([
+              request(`${BASE}/${id}`), request(`${BASE}/${id}/messages`)
+            ]);
+            if (!alive(n) || busy || epoch !== writeRevision) return;
+            const next = conversationsOf([record])[0];
+            if (!next || next.id !== id || !Array.isArray(rawMessages)) throw new Error("Görüşme yanıtı geçersiz.");
+            const items = root.KayipCampusTrust.chronological(messagesOf(rawMessages), item => item.createdAtUtc);
+            const oldIds = new Set(known.map(item => item.id));
+            const incoming = items.filter(item => !item.isMine && !oldIds.has(item.id)).length;
+            if (JSON.stringify(known) !== JSON.stringify(items)) {
+              renderMessages(items);
+              known = items;
+            }
+            if (incoming) live.textContent = incoming + " yeni mesaj geldi.";
+            else if (live.dataset.error) live.textContent = "Bağlantı yeniden kuruldu.";
+            delete live.dataset.error;
+            if (next.status === "Closed") {
+              stateLine.textContent = "Görüşme kapalıdır. Eski mesajlar okunabilir; yeni mesaj gönderilemez.";
+              composer?.remove(); closeControl?.remove(); stopPolling();
+            } else if (items.length >= 100) {
+              composer?.remove();
+              stateLine.textContent = "Bu görüşme için 100 mesaj sınırına ulaşıldı.";
+            }
+          } catch (err) {
+            if (!alive(n) || err.name === "AbortError") return;
+            if (err.status === 403 || err.status === 404) {
+              stopPolling(); reset();
+              area.append(empty("Görüşmeye artık erişilemiyor."), button("Görüşme listesine dön", () => showList(mode)));
+              return;
+            }
+            live.dataset.error = "true";
+            live.textContent = "Güncelleme başarısız; yeniden denenecek.";
+            return 15000;
+          } finally { reading = false; }
+        }
+        renderMessages(msgs);
         area.append(thread);
+        thread.scrollTop = thread.scrollHeight;
         if (current.status === "Open" && msgs.length < 100) {
           const form = create("form", {class:"pickup-chat-compose"});
+          composer = form;
           const label = create("label", {}, "Mesaj (2–500 karakter)");
           const textarea = create("textarea", {name:"body", maxlength:"500", required:"required", rows:"3"});
           const submit = create("button", {type:"submit", class:"btn primary"}, "Mesaj gönder");
@@ -209,9 +290,10 @@
           attach(form, label, submit, feedback);
           form.addEventListener("submit", async event => {
             event.preventDefault();
-            if (submit.disabled) return;
+            if (submit.disabled || busy || !alive(n)) return;
             const body = textarea.value.trim();
             if (!validText(body)) return alert(new Error("Mesaj 2–500 karakter olmalı ve tek satırlık olmalıdır."));
+            busy = true; ++writeRevision;
             submit.disabled = textarea.disabled = true;
             feedback.textContent = "Mesaj gönderiliyor…";
             try {
@@ -219,7 +301,7 @@
               if (alive(n)) await showConversation(id, "Mesaj gönderildi.");
             } catch (err) {
               if (alive(n) && err.name !== "AbortError") feedback.textContent = err.message;
-            } finally { submit.disabled = textarea.disabled = false; }
+            } finally { busy = false; submit.disabled = textarea.disabled = false; }
           });
           area.append(form);
         }
@@ -228,15 +310,19 @@
         if (mode === "mine" && current.status === "Open") {
           const close = button("Görüşmeyi kapat", async () => {
             if (!confirm("Bu görüşme kapatıldığında yeni mesaj gönderilemez ve tekrar açılamaz. Kapatılsın mı?")) return;
-            if (close.disabled) return;
+            if (close.disabled || busy || !alive(n)) return;
+            busy = true; ++writeRevision;
             close.disabled = true;
             try {
               await writeOnce(`pickup-close:${id}`, () => request(`${BASE}/${id}/close`,{method:"PATCH"}));
               if (alive(n)) await showConversation(id, "Görüşme kapatıldı.");
-            } finally { close.disabled = false; }
+            } finally { busy = false; close.disabled = false; }
           }, "danger");
+          closeControl = close;
           area.append(close);
         }
+        if (current.status === "Open")
+          stopPolling = startPolling(refresh, {alive:()=>alive(n),signal:ui.signal});
         motion?.(thread);
       } catch (err) {
         if (!alive(n)) return;
@@ -247,10 +333,12 @@
     }
 
     await getPoints().catch(() => {});
-    await showList("mine");
+    if (!alive(revision)) return;
+    if (typeof initialPickupId === "string" && pointNames.has(initialPickupId)) await startForm(initialPickupId);
+    else await showList("mine");
   }
 
-  const api = Object.freeze({ statusOf, conversationsOf, messagesOf, validText, open });
+  const api = Object.freeze({ statusOf, conversationsOf, messagesOf, validText, startPolling, open });
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (root) root.KayipPickupChat = api;
 })(typeof window !== "undefined" ? window : null);

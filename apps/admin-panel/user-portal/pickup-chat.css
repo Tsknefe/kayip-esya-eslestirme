@@ -329,3 +329,55 @@ html[data-campus-journey] .pickup-chat .pickup-chat-compose .cj-chat-feedback:no
     transition: none;
   }
 }
+
+/* Phase 5.25: non-modal quick chat, visible only in the authenticated workspace. */
+html[data-campus-journey] .cj-quick-chat-launch {
+  position:fixed;right:1rem;bottom:1rem;z-index:1100;min-height:44px;
+  border-radius:24px;padding:.7rem 1.15rem;box-shadow:0 4px 20px #183b2930;background:var(--cj-green,#174b3e);border-color:var(--cj-green,#174b3e);color:#fff;
+}
+html[data-campus-journey] .cj-quick-chat-shell {
+  position:fixed;right:1rem;bottom:4.5rem;z-index:1101;
+  width:min(440px,calc(100vw - 2rem));max-height:min(520px,calc(100vh - 6rem));
+  max-height:min(520px,calc(100dvh - 6rem));overflow:auto;overscroll-behavior:contain;
+  border:1px solid var(--cj-card-border);border-radius:14px;
+  background:var(--cj-card-bg);color:var(--cj-ink);box-shadow:0 8px 32px #183b2930;
+}
+html[data-campus-journey] :is(.cj-quick-chat-shell,.cj-quick-chat-launch)[hidden] {display:none!important;}
+html[data-campus-journey] .cj-quick-chat-bar {
+  position:sticky;top:0;z-index:1;background:#e8f1e8;display:flex;
+  align-items:center;justify-content:space-between;gap:.5rem;padding:.65rem .8rem;
+}
+html[data-campus-journey] .cj-quick-chat-bar .btn {min-height:44px;}
+html[data-campus-journey] .cj-quick-chat-shell .pickup-chat {padding:.8rem;border:0;box-shadow:none;}
+html[data-campus-journey] .cj-quick-chat-shell .pickup-chat > h2 {font-size:1.3rem;}
+html[data-campus-journey] .cj-quick-chat-shell .pickup-chat .pickup-chat-thread {max-height:min(26vh,220px);padding:.65rem;}
+html[data-campus-journey] .cj-quick-chat-shell .pickup-chat .pickup-chat-compose textarea {min-height:64px;}
+html[data-campus-journey] #quick-chat-status:not(:empty) {padding:.5rem .8rem;}
+html[data-campus-journey] .pickup-chat .cj-chat-live {color:var(--cj-green);font-size:.85rem;margin:0;}
+@media(max-width:520px){
+  html[data-campus-journey] .cj-quick-chat-shell {right:.5rem;width:calc(100vw - 1rem);bottom:4.3rem;}
+  html[data-campus-journey] .cj-quick-chat-launch {right:.5rem;bottom:.5rem;}
+}
+
+
+/* Phase 5.25 - Compact quick chat composer */
+html[data-campus-journey] .cj-quick-chat-shell .pickup-chat-compose {
+    padding: .65rem;
+    gap: .45rem;
+}
+
+html[data-campus-journey] .cj-quick-chat-shell .pickup-chat-compose > label {
+    margin: 0;
+}
+
+html[data-campus-journey] .cj-quick-chat-shell .pickup-chat-compose textarea {
+    height: 64px;
+    min-height: 64px;
+    padding: .45rem .65rem;
+    margin-top: .3rem;
+}
+
+html[data-campus-journey] .cj-quick-chat-bar .btn {
+    color: var(--cj-green);
+    border-color: #bfcfc3;
+}

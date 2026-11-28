@@ -5,6 +5,7 @@ using System.Net.Sockets;
 using System.Security.Claims;
 using System.Text.Json;
 using System.Threading.RateLimiting;
+using KayipEsya.Api.Contracts;
 using KayipEsya.Api.Data;
 using KayipEsya.Api.Endpoints;
 using KayipEsya.Api.Models;
@@ -220,7 +221,184 @@ public sealed class OwnershipApprovalIntegrationTests
         }
     }
 
-    private sealed class ReviewBarrier(int expectedArrivals) : DbCommandInterceptor
+    private static async Task<(ItemReport Lost, ItemReport Found)> SeedClosePairAsync(Fixture fixture, bool hidden = false)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var db = fixture.CreateContext();
+        var lost = new ItemReport { Owner = new AppUser { Email = "lifecycle-lost@example.test" },
+            ReportType = ReportType.Lost, Title = "Blue pen", Category = "Kirtasiye",
+            LocationText = "Campus", IsHidden = hidden, OccurredAtUtc = DateTime.UtcNow };
+        var found = new ItemReport { Owner = new AppUser { Email = "lifecycle-found@example.test" },
+            ReportType = ReportType.Found, Title = lost.Title, Category = lost.Category,
+            LocationText = lost.LocationText, OccurredAtUtc = lost.OccurredAtUtc };
+        db.AddRange(lost, found);
+        await db.SaveChangesAsync(ct);
+        return (lost, found);
+    }
+
+    [Theory]
+    [InlineData(ReportStatus.Resolved)]
+    [InlineData(ReportStatus.Cancelled)]
+    public async Task OwnerCanCloseOnceButCannotReopenOrChangeTerminalState(ReportStatus target)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var fixture = await Fixture.StartAsync();
+        var (lost, found) = await SeedClosePairAsync(fixture);
+        using var outsider = await fixture.ChangeReportStatusAsync(lost.Id, found.OwnerId, target);
+        using var invalid = await fixture.ChangeReportStatusAsync(lost.Id, lost.OwnerId, (ReportStatus)999);
+        using var closed = await fixture.ChangeReportStatusAsync(lost.Id, lost.OwnerId, target);
+        using var repeated = await fixture.ChangeReportStatusAsync(lost.Id, lost.OwnerId, target);
+        using var reopened = await fixture.ChangeReportStatusAsync(lost.Id, lost.OwnerId, ReportStatus.Active);
+        using var other = await fixture.ChangeReportStatusAsync(lost.Id, lost.OwnerId,
+            target == ReportStatus.Resolved ? ReportStatus.Cancelled : ReportStatus.Resolved);
+        Assert.Equal(HttpStatusCode.NotFound, outsider.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, closed.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, repeated.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, reopened.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, other.StatusCode);
+        await using var db = fixture.CreateContext();
+        Assert.Equal(target, (await db.Reports.FindAsync([lost.Id], ct))!.Status);
+        Assert.Equal(ReportStatus.Active, (await db.Reports.FindAsync([found.Id], ct))!.Status);
+        Assert.Empty(await db.UserNotifications.ToListAsync(ct));
+    }
+
+    [Fact]
+    public async Task HiddenReportCannotBeClosedByOwner()
+    {
+        await using var fixture = await Fixture.StartAsync();
+        var (lost, _) = await SeedClosePairAsync(fixture, hidden: true);
+        using var response = await fixture.ChangeReportStatusAsync(lost.Id, lost.OwnerId, ReportStatus.Cancelled);
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task PendingAndApprovedClaimsPreventBothOwnersFromClosing()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var fixture = await Fixture.StartAsync();
+        var (lost, found) = await SeedClosePairAsync(fixture);
+        Assert.True(OwnershipClaimRules.CanCreate(lost, found, lost.OwnerId));
+        using var created = await fixture.CreateClaimAsync(lost.Id, found.Id, lost.OwnerId);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        await using var db = fixture.CreateContext();
+        var claim = await db.OwnershipClaims.SingleAsync(c => c.LostReportId == lost.Id, ct);
+        using var pendingLost = await fixture.ChangeReportStatusAsync(lost.Id, lost.OwnerId, ReportStatus.Cancelled);
+        using var pendingFound = await fixture.ChangeReportStatusAsync(found.Id, found.OwnerId, ReportStatus.Resolved);
+        Assert.Equal(HttpStatusCode.Conflict, pendingLost.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, pendingFound.StatusCode);
+        // Seed the approved state without changing the production reviewer identity.
+        claim.Status = OwnershipClaimStatus.Approved;
+        claim.ReviewerId = found.OwnerId;
+        await db.SaveChangesAsync(ct);
+        using var approvedLost = await fixture.ChangeReportStatusAsync(lost.Id, lost.OwnerId, ReportStatus.Resolved);
+        using var approvedFound = await fixture.ChangeReportStatusAsync(found.Id, found.OwnerId, ReportStatus.Cancelled);
+        Assert.Equal(HttpStatusCode.Conflict, approvedLost.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, approvedFound.StatusCode);
+        Assert.Equal(1, await db.UserNotifications.CountAsync(ct));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ConcurrentClaimCreationAndClosureCannotBothSucceed(bool closeLost)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var fixture = await Fixture.StartAsync(forceReportOverlap: true);
+        var (lost, found) = await SeedClosePairAsync(fixture);
+        var closing = closeLost ? lost : found;
+        var results = await Task.WhenAll(
+            fixture.CreateClaimAsync(lost.Id, found.Id, lost.OwnerId),
+            fixture.ChangeReportStatusAsync(closing.Id, closing.OwnerId, ReportStatus.Cancelled));
+        if (fixture.IsPostgres) Assert.True(fixture.BarrierArrivals >= 2);
+        using var created = results[0];
+        using var closed = results[1];
+        await using var db = fixture.CreateContext();
+        var report = (await db.Reports.FindAsync([closing.Id], ct))!;
+        var claims = await db.OwnershipClaims.Where(c => c.LostReportId == lost.Id).ToListAsync(ct);
+        if (created.StatusCode == HttpStatusCode.Created)
+        {
+            Assert.Equal(HttpStatusCode.Conflict, closed.StatusCode);
+            Assert.Equal(ReportStatus.Active, report.Status);
+            Assert.Single(claims);
+            Assert.Equal(1, await db.UserNotifications.CountAsync(ct));
+        }
+        else
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, created.StatusCode);
+            Assert.Equal(HttpStatusCode.OK, closed.StatusCode);
+            Assert.Equal(ReportStatus.Cancelled, report.Status);
+            Assert.Empty(claims);
+            Assert.Empty(await db.UserNotifications.ToListAsync(ct));
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ClaimCreationAndIdentityEditHaveConsistentOrdering(bool editLost)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var fixture = await Fixture.StartAsync(forceReportOverlap: true);
+        var (lost, found) = await SeedClosePairAsync(fixture);
+        var edited = editLost ? lost : found;
+        const string newTitle = "Blue writing pen";
+        var responses = await Task.WhenAll(
+            fixture.CreateClaimAsync(lost.Id, found.Id, lost.OwnerId),
+            fixture.EditIdentityAsync(edited, newTitle));
+        if (fixture.IsPostgres) Assert.True(fixture.BarrierArrivals >= 2);
+        using var created = responses[0];
+        using var edit = responses[1];
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        Assert.Contains(edit.StatusCode, new[] { HttpStatusCode.OK, HttpStatusCode.Conflict });
+        await using var db = fixture.CreateContext();
+        var stored = (await db.Reports.FindAsync([edited.Id], ct))!;
+        Assert.Equal(edit.StatusCode == HttpStatusCode.OK ? newTitle : edited.Title, stored.Title);
+        Assert.Single(await db.OwnershipClaims.Where(c => c.LostReportId == lost.Id).ToListAsync(ct));
+        Assert.Equal(1, await db.UserNotifications.CountAsync(ct));
+        using var forbidden = await fixture.EditIdentityAsync(stored, "Another blue pen");
+        Assert.Equal(HttpStatusCode.Conflict, forbidden.StatusCode);
+        await db.Entry(stored).ReloadAsync(ct);
+        Assert.Equal(edit.StatusCode == HttpStatusCode.OK ? newTitle : edited.Title, stored.Title);
+    }
+
+    [Fact]
+    public async Task IdentityEditAfterClosureIsRejectedAndDoesNotChangeReport()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var fixture = await Fixture.StartAsync();
+        var (lost, _) = await SeedClosePairAsync(fixture);
+        using var closed = await fixture.ChangeReportStatusAsync(lost.Id, lost.OwnerId, ReportStatus.Cancelled);
+        Assert.Equal(HttpStatusCode.OK, closed.StatusCode);
+        using var edited = await fixture.EditIdentityAsync(lost, "Blue writing pen");
+        Assert.Equal(HttpStatusCode.Conflict, edited.StatusCode);
+        await using var db = fixture.CreateContext();
+        var stored = (await db.Reports.FindAsync([lost.Id], ct))!;
+        Assert.Equal(lost.Title, stored.Title);
+        Assert.Equal(ReportStatus.Cancelled, stored.Status);
+    }
+
+    [Fact]
+    public async Task ConcurrentDistinctClosureRequestsCommitOnlyOneTerminalState()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var fixture = await Fixture.StartAsync(forceReportOverlap: true);
+        var (lost, _) = await SeedClosePairAsync(fixture);
+        var responses = await Task.WhenAll(
+            fixture.ChangeReportStatusAsync(lost.Id, lost.OwnerId, ReportStatus.Resolved),
+            fixture.ChangeReportStatusAsync(lost.Id, lost.OwnerId, ReportStatus.Cancelled));
+        if (fixture.IsPostgres) Assert.True(fixture.BarrierArrivals >= 2);
+        using var resolved = responses[0];
+        using var cancelled = responses[1];
+        Assert.Equal(new[] { HttpStatusCode.OK, HttpStatusCode.Conflict },
+            responses.Select(response => response.StatusCode).Order().ToArray());
+        await using var db = fixture.CreateContext();
+        Assert.Equal(resolved.StatusCode == HttpStatusCode.OK ? ReportStatus.Resolved : ReportStatus.Cancelled,
+            (await db.Reports.FindAsync([lost.Id], ct))!.Status);
+        Assert.Empty(await db.UserNotifications.ToListAsync(ct));
+    }
+
+    private sealed class WriteBarrier(int expectedArrivals, string table = "OwnershipClaims") : DbCommandInterceptor
     {
         private readonly TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private int arrivals;
@@ -229,7 +407,7 @@ public sealed class OwnershipApprovalIntegrationTests
         public override async ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(DbCommand command,
             CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
         {
-            if (command.CommandText.StartsWith("UPDATE \"OwnershipClaims\"", StringComparison.Ordinal))
+            if (command.CommandText.StartsWith($"UPDATE \"{table}\"", StringComparison.Ordinal))
             {
                 if (Interlocked.Increment(ref arrivals) == expectedArrivals) release.TrySetResult();
                 await release.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
@@ -244,12 +422,15 @@ public sealed class OwnershipApprovalIntegrationTests
         private readonly string schema = "claims_" + Guid.NewGuid().ToString("N");
         private readonly Guid owner = Guid.NewGuid();
         private readonly string? pgSocket = Environment.GetEnvironmentVariable("P02_TEST_POSTGRES_SOCKET");
+        private readonly string? pgPort = Environment.GetEnvironmentVariable("P02_TEST_POSTGRES_TCP_PORT");
+        private readonly string? pgPassword = Environment.GetEnvironmentVariable("P02_TEST_POSTGRES_TCP_PASSWORD");
+        private readonly string? pgMarker = Environment.GetEnvironmentVariable("P02_TEST_POSTGRES_TCP_MARKER");
         private bool schemaCreated;
-        private ReviewBarrier? barrier;
+        private WriteBarrier? barrier;
         private WebApplication? app;
         private HttpClient? client;
 
-        public bool IsPostgres => pgSocket is not null;
+        public bool IsPostgres => pgSocket is not null || pgPort is not null || pgPassword is not null || pgMarker is not null;
         public int BarrierArrivals => barrier?.Arrivals ?? 0;
         public Guid First { get; private set; }
         public Guid Second { get; private set; }
@@ -258,6 +439,20 @@ public sealed class OwnershipApprovalIntegrationTests
 
         private string PgConnection(bool schemaScoped)
         {
+            if (pgPort is not null || pgPassword is not null || pgMarker is not null)
+            {
+                if (pgSocket is not null || !int.TryParse(pgPort, out int port) || port < 1024 ||
+                    port > 65535 || port is 5432 or 5433 or 5434 ||
+                    pgPassword is null || pgPassword.Length != 64 || !pgPassword.All(Uri.IsHexDigit) ||
+                    pgMarker is null || pgMarker.Length != 64 || !pgMarker.All(Uri.IsHexDigit))
+                    throw new InvalidOperationException("Invalid disposable PostgreSQL TCP test configuration.");
+                return new NpgsqlConnectionStringBuilder
+                {
+                    Host = "127.0.0.1", Port = port, Database = "p02_synthetic", Username = "postgres",
+                    Password = pgPassword, Pooling = false, SearchPath = schemaScoped ? schema : null,
+                    Timeout = 5, CommandTimeout = 30
+                }.ConnectionString;
+            }
             if (pgSocket is null || Path.GetDirectoryName(pgSocket) != "/tmp" ||
                 !Path.GetFileName(pgSocket).StartsWith("p02-pg.", StringComparison.Ordinal))
                 throw new InvalidOperationException("Use a dedicated temporary P0.2 PostgreSQL Unix socket.");
@@ -291,12 +486,25 @@ public sealed class OwnershipApprovalIntegrationTests
             await command.ExecuteNonQueryAsync(ct);
         }
 
-        public static async Task<Fixture> StartAsync(bool forceOverlap = false, bool previousMigration = false, bool thirdContender = false)
+        private async Task VerifyTcpTargetAsync(CancellationToken ct)
+        {
+            if (pgPort is null && pgPassword is null && pgMarker is null) return;
+            await using var conn = new NpgsqlConnection(PgConnection(false));
+            await conn.OpenAsync(ct);
+            await using var cmd = new NpgsqlCommand("""
+                SELECT shobj_description(oid, 'pg_database') FROM pg_database
+                WHERE datname = current_database() AND datname = 'p02_synthetic'
+                """, conn);
+            if (await cmd.ExecuteScalarAsync(ct) is not string marker || marker != pgMarker)
+                throw new InvalidOperationException("Disposable PostgreSQL database marker mismatch; no schema created.");
+        }
+
+        public static async Task<Fixture> StartAsync(bool forceOverlap = false, bool previousMigration = false, bool thirdContender = false, bool forceReportOverlap = false)
         {
             var fixture = new Fixture();
             try
             {
-                await fixture.InitializeAsync(forceOverlap, previousMigration, thirdContender);
+                await fixture.InitializeAsync(forceOverlap, previousMigration, thirdContender, forceReportOverlap);
                 return fixture;
             }
             catch
@@ -306,11 +514,12 @@ public sealed class OwnershipApprovalIntegrationTests
             }
         }
 
-        private async Task InitializeAsync(bool forceOverlap, bool previousMigration, bool thirdContender)
+        private async Task InitializeAsync(bool forceOverlap, bool previousMigration, bool thirdContender, bool forceReportOverlap)
         {
             var ct = TestContext.Current.CancellationToken;
             if (IsPostgres)
             {
+                await VerifyTcpTargetAsync(ct);
                 await RunSchemaCommandAsync($"CREATE SCHEMA {schema}", ct);
                 schemaCreated = true;
             }
@@ -348,7 +557,8 @@ public sealed class OwnershipApprovalIntegrationTests
             }
 
             if (previousMigration) return;
-            if (IsPostgres && forceOverlap) barrier = new ReviewBarrier(thirdContender ? 3 : 2);
+            if (IsPostgres && forceOverlap) barrier = new WriteBarrier(thirdContender ? 3 : 2);
+            if (IsPostgres && forceReportOverlap) barrier = new WriteBarrier(2, "Reports");
             string socket = Path.Combine(directory, "api.sock");
             var builder = WebApplication.CreateSlimBuilder();
             builder.WebHost.ConfigureKestrel(kestrel => kestrel.ListenUnixSocket(socket));
@@ -361,6 +571,10 @@ public sealed class OwnershipApprovalIntegrationTests
             builder.Services.AddScoped(_ => CreateContext());
             builder.Services.AddAuthorization();
             builder.Services.AddSingleton<RabbitMqReportPublisher>();
+            builder.Services.AddDistributedMemoryCache();
+            builder.Services.AddSingleton<MatchCache>();
+            builder.Services.AddSingleton<PhotoStorage>();
+            builder.Configuration["PhotoStorage:Root"] = Path.Combine(directory, "photos");
             app = builder.Build();
             app.Use((context, next) =>
             {
@@ -372,6 +586,7 @@ public sealed class OwnershipApprovalIntegrationTests
             app.UseRateLimiter();
             app.UseAuthorization();
             app.MapOwnershipClaimEndpoints();
+            app.MapReportEndpoints();
             await app.StartAsync(ct);
             client = new HttpClient(new SocketsHttpHandler
             {
@@ -390,6 +605,30 @@ public sealed class OwnershipApprovalIntegrationTests
                     }
                 }
             }) { BaseAddress = new Uri("http://localhost") };
+        }
+
+        public async Task<HttpResponseMessage> EditIdentityAsync(ItemReport report, string title)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Patch, $"/api/v1/reports/{report.Id}/identity");
+            request.Headers.Add("Synthetic-Actor", report.OwnerId.ToString());
+            request.Content = JsonContent.Create(new UpdateReportIdentityRequest(title, report.Brand, report.Title, report.Brand));
+            return await client!.SendAsync(request, TestContext.Current.CancellationToken);
+        }
+
+        public async Task<HttpResponseMessage> ChangeReportStatusAsync(Guid id, Guid actor, ReportStatus status)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Patch, $"/api/v1/reports/{id}/status");
+            request.Headers.Add("Synthetic-Actor", actor.ToString());
+            request.Content = JsonContent.Create(new { status = (int)status });
+            return await client!.SendAsync(request, TestContext.Current.CancellationToken);
+        }
+
+        public async Task<HttpResponseMessage> CreateClaimAsync(Guid lost, Guid found, Guid actor)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/claims/");
+            request.Headers.Add("Synthetic-Actor", actor.ToString());
+            request.Content = JsonContent.Create(new CreateOwnershipClaimRequest(lost, found));
+            return await client!.SendAsync(request, TestContext.Current.CancellationToken);
         }
 
         public Task<HttpResponseMessage> ReviewAsync(Guid id) => client!.PostAsJsonAsync(

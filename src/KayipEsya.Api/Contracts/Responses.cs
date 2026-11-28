@@ -44,5 +44,7 @@ public sealed record ReportMapPin(
 {
     public static ReportMapPin From(ItemReport r) => new(
         r.Id, r.ReportType, r.Title, r.LocationText,
-        r.Latitude!.Value, r.Longitude!.Value);
+        r.Latitude!.Value, r.Longitude!.Value) { Category = r.Category };
+
+    public string Category { get; init; } = "";
 }

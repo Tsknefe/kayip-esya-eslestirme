@@ -34,7 +34,7 @@
   const pct = n => typeof n === "number" && Number.isFinite(n) ? "%"+(n*100).toFixed(1) : "—";
   const scrollMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth";
   let photoConflictReportId = null;
-  let pendingPhotoDeletion;
+  let pendingPhotoDeletion, pendingReportStatus;
   const clearNotice = () => { photoConflictReportId = null; $("notice").className=""; $("notice").textContent=""; };
   const noticeTimer = core.createNoticeTimer(clearNotice);
   const message = (s, error=false, autoDismiss=false) => {
@@ -94,6 +94,7 @@
         /^\/api\/v1\/reports\/[^/]+\/photo\/\?autoRecognize=(true|false)$/.test(path) &&
         data.message === "Bu bildirim icin bir fotograf zaten var. Once silmelisin.";
       const error = new Error(existingPhoto ? "Bu ilanda zaten bir fotoğraf var. Mevcut fotoğrafı korumak için yeniden yükleme yapılmadı." : reason);
+      error.status = response.status;
       if (existingPhoto) error.code = "PHOTO_ALREADY_EXISTS";
       throw error;
     }
@@ -162,10 +163,47 @@
       }
     }
   }
-  function logout(){pendingPhotoDeletion=undefined;previewSession?.clear("portal");clear($("content"));writeOnce=trust.createWriteGate();pendingClaimMessageIds.clear();reportDraft=undefined;reportWrite=undefined;resetView();journey?.closeNavigation();state.page="home";state.token="";state.user=null;state.reports=[];state.sent=[];state.received=[];$("identity").textContent="Giriş yapılmadı";$("logout").hidden=true;$("notification-bell").hidden=true;$("notification-count").hidden=true;$("notification-count").textContent="0";$("workspace").hidden=true;$("auth-view").hidden=false;$("login-form").reset();journey?.welcome();}
+  function logout(){pendingPhotoDeletion=undefined;pendingReportStatus=undefined;previewSession?.clear("portal");clear($("content"));writeOnce=trust.createWriteGate();pendingClaimMessageIds.clear();reportDraft=undefined;reportWrite=undefined;resetView();journey?.closeNavigation();state.page="home";state.token="";state.user=null;state.reports=[];state.sent=[];state.received=[];$("identity").textContent="Giriş yapılmadı";$("logout").hidden=true;$("notification-bell").hidden=true;$("notification-count").hidden=true;$("notification-count").textContent="0";$("workspace").hidden=true;$("auth-view").hidden=false;$("login-form").reset();journey?.welcome();}
   const section = title => attach(node("section","panel"),node("h2","",title));
   const empty = text => node("div","empty",text);
+  let quickChatScope;
+  function closeQuickChat(restoreFocus = false) {
+    quickChatScope?.abort();
+    quickChatScope = undefined;
+    const shell = $("quick-chat-shell"), launch = $("quick-chat-launch");
+    if (!shell || !launch) return;
+    shell.hidden = true;
+    $("quick-chat-content").replaceChildren();
+    launch.setAttribute("aria-expanded","false");
+    if (restoreFocus && !launch.hidden) launch.focus();
+  }
+  async function toggleQuickChat() {
+    if (!state.token || state.page === "pickup-chat") return;
+    const shell = $("quick-chat-shell"), launch = $("quick-chat-launch");
+    if (!shell.hidden) return closeQuickChat(true);
+    const controller = new AbortController();
+    quickChatScope = controller;
+    const scope = controller.signal;
+    shell.hidden = false;
+    launch.setAttribute("aria-expanded","true");
+    $("quick-chat-close").focus();
+    const host = $("quick-chat-content");
+    const scopedRequest = (path, options) => request(path, options, scope);
+    const scopedMessage = (text, error) => {
+      if (!scope.aborted) {
+        const status = $("quick-chat-status");
+        status.textContent = text;
+        status.classList.toggle("error", !!error);
+      }
+    };
+    $("quick-chat-status").textContent = "";
+    try {
+      await window.KayipPickupChat.open(host, {request:scopedRequest,create,attach,node,button,section,
+        empty,message:scopedMessage,dt,writeOnce,signal:scope});
+    } catch (error) { if (!scope.aborted) scopedMessage(error.message,true); }
+  }
   function resetView() {
+    closeQuickChat();
     view.abort();
     view = new AbortController();
     const previous = $("content");
@@ -182,7 +220,7 @@
     return content;
   }
 
-  async function goto(page, {focus = false, notice, noticeError = false} = {}) {
+  async function goto(page, {focus = false, notice, noticeError = false, pickupLocationId = null} = {}) {
     const content = resetView();
     const scope = view.signal;
     const scopedRequest = (path, options) => request(path, options, scope);
@@ -190,6 +228,7 @@
     const scopedGoto = (...args) => { if (!scope.aborted) return goto(...args); };
     hideMessage();
     state.page = page;
+    if ($("quick-chat-launch")) $("quick-chat-launch").hidden = page === "pickup-chat";
     for (const b of document.querySelectorAll("[data-page]")) {
       const current = b.dataset.page === page;
       b.classList.toggle("active", current);
@@ -204,7 +243,7 @@
     journey?.closeNavigation();
     if (focus) title.focus();
     journey?.transitionHeading(heading);
-    const ui = {request:scopedRequest,create,attach,node,button,section,empty,message:scopedMessage,dt,writeOnce,motion:journey?.settle};
+    const ui = {request:scopedRequest,create,attach,node,button,section,empty,message:scopedMessage,dt,writeOnce,motion:journey?.settle,signal:scope};
     try {
       if (page === "home") await home(content);
       else if (page === "mine") await mine(content);
@@ -213,7 +252,7 @@
       else if (page === "claims") await claims(content);
       else if (page === "notifications") await window.KayipNotifications.open(content,{...ui,goto:scopedGoto,refreshBadge:refreshNotificationBadge});
       else if (page === "map") await campusMap(content);
-      else if (page === "pickup-chat") await window.KayipPickupChat.open(content,ui);
+      else if (page === "pickup-chat") await window.KayipPickupChat.open(content,ui,pickupLocationId);
       else if (page === "privacy") await privacy(content);
     } catch (error) {
       if (error.name !== "AbortError") scopedMessage(error.message, true);
@@ -327,8 +366,7 @@
     const locations = points.status === "fulfilled" ? window.KayipCampusMap.publicLocations(points.value) : [];
     const pins = reports.status === "fulfilled" ? window.KayipCampusMap.publicReportPins(reports.value) : [];
     const incomplete = points.status === "rejected" || reports.status === "rejected";
-    const count = node("p", "cj-map-summary",
-      `${locations.length} onaylı teslim noktası · ${pins.filter(x => x.reportType === "Lost").length} kayıp · ${pins.filter(x => x.reportType === "Found").length} bulunan işareti`);
+    const count = create("p", {class:"cj-map-summary",role:"status","aria-live":"polite"});
     status.textContent = incomplete ?
       "Bazı harita verileri alınamadı; yalnızca doğrulanabilen kayıtlar görüntüleniyor." :
       locations.length + pins.length === 0 ?
@@ -337,10 +375,34 @@
     const map = create("div", {id:"campus-location-map",class:"campus-map cj-campus-map",role:"region",
       "aria-label":"Kayıp, bulunan ve teslim noktaları haritası"});
     map.hidden = true;
-    const groups = [
-      {title:"Onaylı teslim noktaları", type:"pickup", items:locations},
-      ...core.partitionReports(pins)
-    ];
+    const filterBar = create("div", {class:"cj-map-filters"});
+    const kind = create("select", {id:"campus-kind"});
+    for (const [value,label] of [["all","Tüm konumlar"],["Lost","Kayıp eşyalar"],["Found","Bulunan eşyalar"],["pickup","Teslim noktaları"]])
+      kind.append(create("option",{value},label));
+    const category = create("select",{id:"campus-category"});
+    category.append(create("option",{value:""},"Tüm kategoriler"));
+    for (const value of [...new Set(pins.map(pin=>pin.category).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"tr")))
+      category.append(create("option",{value},value));
+    const kindLabel = create("label",{for:kind.id},"Konum türü");
+    const categoryLabel = create("label",{for:category.id},"İlan kategorisi (teslim noktaları etkilenmez)");
+    kindLabel.append(kind);categoryLabel.append(category);
+    attach(filterBar,kindLabel,categoryLabel);
+    const legend = create("div",{class:"cj-map-legend"});
+    for (const [type,label] of [["Lost","Kayıp"],["Found","Bulunan"],["pickup","Teslim noktası"]])
+      legend.append(create("span",{"data-kind":type},label));
+    const openPickup = id => {
+      if (!el.isConnected || !locations.some(item=>item.id===id)) return;
+      return goto("pickup-chat",{focus:true,pickupLocationId:id});
+    };
+    let filtered;
+    function updateFilters() {
+      filtered = window.KayipCampusMap.filterPoints(locations,pins,kind.value,category.value);
+      count.textContent = `${filtered.locations.length} onaylı teslim noktası · ${filtered.pins.filter(x => x.reportType === "Lost").length} kayıp · ${filtered.pins.filter(x => x.reportType === "Found").length} bulunan işareti`;
+      list.replaceChildren();
+      const groups = [
+        {title:"Onaylı teslim noktaları", type:"pickup", items:filtered.locations},
+        ...core.partitionReports(filtered.pins)
+      ];
     for (const {title, type, items} of groups) {
       const region = create("section", {class:"cj-map-group", "data-kind":type});
       const rows = create("ul");
@@ -349,11 +411,15 @@
         attach(row, node("strong", "", item.name || item.title),
           node("p", "", [item.buildingName || item.locationText, item.floorDescription,
             item.publicDirections, item.openingHours].filter(Boolean).join(" · ")));
+        if (type === "pickup" && item.id)
+          row.append(button("Teslim noktasıyla mesajlaş", () => openPickup(item.id)));
         rows.append(row);
       }
       attach(region, node("h2", "", title), items.length ? rows :
         node("p", "muted", incomplete ? "Bu grupta gösterilebilen konum yok." : "Bu grupta henüz konum yok."));
       list.append(region);
+    }
+      if (!map.hidden) renderFiltered();
     }
     const controls = create("div", {class:"actions cj-map-controls"});
     const listButton = button("Konum listesi", () => {
@@ -366,28 +432,33 @@
     const mapButton = button("Haritayı aç (OpenStreetMap)", () => {
       if (!map.hidden) return;
       if (!confirm("Harita altlığı OpenStreetMap'e bağlanır. IP adresin ve baktığın harita bölgesi bu hizmetçe görülebilir. Devam edilsin mi?")) return;
-      status.textContent = locations.length + pins.length ?
-        "Gerçek kampüs haritası açılıyor; işaretler yaklaşık konumları gösterir." :
-        "Gerçek kampüs haritası açılıyor; henüz işaretlenmiş konum yok.";
+      status.textContent = incomplete ? "Bazı harita verileri alınamadı." :
+        "İşaretler yaklaşık konumları gösterir." ;
       map.hidden = false;
       list.hidden = true;
       listButton.setAttribute("aria-pressed", "false");
       mapButton.setAttribute("aria-pressed", "true");
+      renderFiltered();
+    });
+    function renderFiltered() {
       const fallback = () => {
         if (!map.isConnected || map.hidden) return;
         listButton.click();
         status.textContent = "Harita altlığı yüklenemedi. Konumları listeden inceleyebilirsin.";
       };
-      try { window.KayipCampusMap.render(map, locations, pins, fallback); }
+      try { window.KayipCampusMap.render(map, filtered.locations, filtered.pins, fallback, openPickup); }
       catch { fallback(); }
-    });
+    }
+    kind.addEventListener("change",updateFilters);
+    category.addEventListener("change",updateFilters);
+    updateFilters();
     listButton.setAttribute("aria-controls", list.id);
     mapButton.setAttribute("aria-controls", map.id);
     listButton.setAttribute("aria-pressed", "true");
     mapButton.setAttribute("aria-pressed", "false");
     // The real base map can display the campus even without any approved pins.
     attach(controls, listButton, mapButton);
-    attach(panel, count, controls, list, map, node("p", "campus-map-caption",
+    attach(panel, filterBar, legend, count, controls, list, map, node("p", "campus-map-caption",
       "Altlık © OpenStreetMap katkıda bulunanlar. İşaretler yaklaşık konumu gösterir; ana sayfadaki rota illüstratif olup gerçek bir yol tarifi değildir."));
   }
 
@@ -399,7 +470,7 @@
     const panel=section("İlan konumunu haritada düzenle");
     panel.classList.add("report-map-edit");
     const explanation=node("p","warning","Bu konum diğer giriş yapmış kullanıcılara yaklaşık olarak gösterilecek. Ev, yurt odası veya kişisel adres işaretleme. Haritayı açmak dış OpenStreetMap sunucusuna bağlantı kurar.");
-    const info=node("p","muted","Önce haritayı aç; nokta seçmek için haritaya dokun. Seçim ayrıca kaydedilmelidir.");
+    const info=node("p","muted","Haritaya dokun: mavi nokta tam seçimini, yeşil kesikli daire paylaşılacak yaklaşık bölgeyi gösterir. Önceden kaydedilen konum yalnızca yaklaşık bölge olarak görünür. Seçim ayrıca kaydedilmelidir.");
     const host=create("div",{class:"campus-map"});host.hidden=true;
     let selection = null;
     const save=button("Seçilen yaklaşık konumu kaydet",async()=>{
@@ -411,7 +482,7 @@
     const start=button("Konumu haritada seç",()=>{
       if(!confirm("Tarayıcın OpenStreetMap harita sunucusuna bağlanacak. Bu harita cihaz konumunu okumaz. Devam edilsin mi?"))return;
       host.hidden=false;
-      window.KayipCampusMap.pick(host,p=>{selection=p;info.textContent=`Seçildi (yaklaşık): ${p.latitude}, ${p.longitude}`;save.disabled=false;},
+      window.KayipCampusMap.pick(host,p=>{selection=p;info.textContent=`Paylaşılacak yaklaşık konum: ${p.latitude}, ${p.longitude}. Mavi nokta seçimini gösterir; kesin koordinat gönderilmez.`;save.disabled=false;},
         typeof report.latitude==="number" && typeof report.longitude==="number" ? report : null);
       start.disabled=true;
     });
@@ -424,6 +495,43 @@
     attach(panel,node("p","muted",report.title),explanation,info,start,host,save,remove,cancel);
     content.prepend(panel);
     panel.scrollIntoView({block:"start"});
+  }
+  async function changeReportStatus(report, target) {
+    const scope = view.signal;
+    if (scope.aborted || pendingReportStatus || pendingPhotoDeletion ||
+        report.status !== "Active" || report.isHidden ||
+        !["Resolved","Cancelled"].includes(target)) return;
+    const resolved = target === "Resolved";
+    const approved = await window.KayipPhotoConfirm.ask({
+      eyebrow:"İLAN YÖNETİMİ",
+      title:resolved ? "İlanı çözüldü olarak kapat" : "İlanı iptal et",
+      message:`${report.title} ilanı aktif arama ve eşleştirmeden çıkarılacak. Paylaşılan fotoğraf artık sunucudan görüntülenemeyecek; ilan kaydı ve özel fotoğraf silinmez. Bu işlem geri alınamaz. Devam eden bir sahiplik talebi varsa işlem reddedilir.`,
+      accept:resolved ? "İlanı kapat" : "İlanı iptal et", signal:scope
+    });
+    if (approved !== true || scope.aborted || pendingReportStatus || pendingPhotoDeletion) return;
+    // Remove stale controls and private/share panels before submitting the write.
+    const content = resetView();
+    const mutationScope = view.signal;
+    const progress = node("p", "hint", "İlan durumu güncelleniyor…");
+    progress.setAttribute("role", "status");
+    content.append(progress);
+    const task = request(`/api/v1/reports/${encodeURIComponent(report.id)}/status`,
+      {method:"PATCH",body:{status:target}}, null);
+    pendingReportStatus = task;
+    let confirmed = false, conflict = false;
+    try {
+      const result = await task;
+      confirmed = result?.id === report.id && result?.status === target;
+    } catch (error) {
+      conflict = error.status === 409;
+    } finally {
+      if (pendingReportStatus === task) pendingReportStatus = undefined;
+    }
+    if (mutationScope.aborted) return;
+    await goto("mine", {focus:true, noticeError:!confirmed,
+      notice:confirmed ? (resolved ? "İlan çözüldü olarak kapatıldı." : "İlan iptal edildi.") :
+        conflict ? "İlan kapatılamadı. Devam eden sahiplik talebi veya değişen ilan durumu olabilir. Güncel ilanı ve sahiplik taleplerini kontrol et." :
+        "İlan durum değişikliği doğrulanamadı. Yeniden denemeden önce güncel durumu kontrol et."});
   }
   async function shareMutation(scopedRequest, photoControls, path, options) {
     photoControls.shareChanging?.();
@@ -448,12 +556,17 @@
     const analysis = [];
     const identity = [];
     const privacy = [];
+    const lifecycle = [];
     const photoControls = {};
     const host = $("content");
     const scope = view.signal;
     const scopedRequest = (path, options) => request(path, options, scope);
     if (report.locationText) map.push(button("Haritada ara", () => openMap(report.locationText)));
     if(report.status==="Active"&&!report.isHidden) {
+      lifecycle.push(
+        node("p", "hint", "İlanı kapatma ve iptal işlemleri geri alınamaz. Devam eden sahiplik talepleri varsa önce ilgili süreci tamamlamalısın."),
+        button("Çözüldü olarak kapat", () => changeReportStatus(report, "Resolved")),
+        button("İlanı iptal et", () => changeReportStatus(report, "Cancelled"), "danger"));
       const editIdentity = (confirmation) => window.KayipReportIdentity.open({
         report,host,request:scopedRequest,refresh:async () => {
           if (!host.isConnected) return;
@@ -487,7 +600,8 @@
     }
     const groups = [
       ["Harita ve konum", map], ["Fotoğraf analizi", analysis],
-      ["Marka ve ilan bilgileri", identity], ["Gizlilik ve maskeleme", privacy]
+      ["Marka ve ilan bilgileri", identity], ["Gizlilik ve maskeleme", privacy],
+      ["İlan durumunu yönet", lifecycle]
     ];
     if (journey) return journey.reportRow(info, actions, groups, report, loadPrivateImage, photoControls);
     for (const [, items] of groups) actions.append(...items);
@@ -497,6 +611,7 @@
     const scope = view.signal;
     // Returning to this page while a submitted delete is pending must not show stale photos.
     if (pendingPhotoDeletion) await pendingPhotoDeletion.catch(() => {});
+    if (pendingReportStatus) await pendingReportStatus.catch(() => {});
     if (scope.aborted || !el.isConnected) return;
     const reports = await request("/api/v1/reports/mine", {}, scope);
     if (!el.isConnected) return;
@@ -949,7 +1064,7 @@
     f.elements.category.closest("label").after(categoryHint);
     let pickedPoint = draftState.point ?? null;
     const pointBox=create("div",{class:"full report-location-choice"});
-    const pointInfo=node("p","muted","İsteğe bağlı: olayın yaklaşık konumunu haritadan seç. Ev adresi, yurt odası veya kişisel bir konum seçme. Koordinatlar yaklaşık 100 metreye yuvarlanır ve giriş yapmış kullanıcıların haritasında görünür.");
+    const pointInfo=node("p","muted","İsteğe bağlı: olayın yaklaşık konumunu haritadan seç. Ev adresi, yurt odası veya kişisel bir konum seçme. Mavi nokta tam seçimini, yeşil kesikli daire yaklaşık paylaşım bölgesini gösterir. Yalnızca yaklaşık 100 metre hassasiyetindeki koordinatlar giriş yapmış kullanıcıların haritasında görünür.");
     const pointView=create("div",{class:"campus-map"});pointView.hidden=true;
     const selectPoint=button("Haritadan yaklaşık konum seç",()=>{
       if(!confirm("Konumu seçmek için tarayıcın OpenStreetMap sunucusuna bağlanır. Harita cihaz konumunu okumaz. Devam edilsin mi?"))return;
@@ -957,8 +1072,8 @@
       window.KayipCampusMap.pick(pointView,p=>{
         pickedPoint=p;
         draftState.point = p;
-        pointInfo.textContent=`Seçilen yaklaşık konum: ${p.latitude}, ${p.longitude}. İlan kaydedilene kadar paylaşılmaz.`;
-      });
+        pointInfo.textContent=`Paylaşılacak yaklaşık konum: ${p.latitude}, ${p.longitude}. Mavi nokta yalnızca seçim önizlemesidir. İlan kaydedilene kadar paylaşılmaz.`;
+      }, pickedPoint);
       selectPoint.disabled=true;
     });
     const clearPoint=button("Konum seçimini temizle",()=>{
@@ -1622,6 +1737,11 @@
   $("tab-login").addEventListener("click",()=>setAuth(false));$("tab-register").addEventListener("click",()=>setAuth(true));
   $("login-form").addEventListener("submit",async e=>{e.preventDefault();const f=e.currentTarget;const b=f.querySelector("button[type=submit]");b.disabled=true;try{const v=formValues(f);await signin(v.email,v.password);}catch(err){message(err.message,true);}finally{b.disabled=false;}});
   $("register-form").addEventListener("submit",async e=>{e.preventDefault();const f=e.currentTarget;const b=f.querySelector("button[type=submit]");b.disabled=true;try{const v=formValues(f);if(!confirm("Yeni hesap oluşturulsun mu?"))return;await request("/api/v1/auth/register",{method:"POST",body:v});f.reset();setAuth(false);message("Kayıt isteği alındı. Hesabın varsa mevcut şifrenle giriş yapabilirsin.");$("login-form").querySelector("input[name=email]")?.focus();}catch(err){message(err.message,true);}finally{b.disabled=false;}});
+  $("quick-chat-launch")?.addEventListener("click",toggleQuickChat);
+  $("quick-chat-close")?.addEventListener("click",()=>closeQuickChat(true));
+  $("quick-chat-shell")?.addEventListener("keydown",event=>{
+    if (event.key === "Escape" && !event.defaultPrevented) {event.preventDefault();closeQuickChat(true);}
+  });
   $("notification-bell").addEventListener("click",()=>goto("notifications", {focus:true}));
   $("logout").addEventListener("click", () => {
     logout();

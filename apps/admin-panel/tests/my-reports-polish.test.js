@@ -67,7 +67,7 @@ function pendingMineHarness() {
   const calls = [];
   const stop = new Error("stop after request");
   const el = {isConnected:true};
-  const ctx = {view, pendingPhotoDeletion, request:async (...args) => {
+  const ctx = {view, pendingPhotoDeletion, pendingReportStatus:undefined, request:async (...args) => {
     calls.push(args);
     throw stop;
   }};

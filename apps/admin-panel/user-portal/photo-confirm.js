@@ -4,7 +4,7 @@
 (function(root) {
   function createAsk(doc) {
     let active = false;
-    return function ask({title, message, accept, decline, signal} = {}) {
+    return function ask({title, message, accept, decline, signal, eyebrow: sectionLabel = "FOTOĞRAF VE GİZLİLİK"} = {}) {
       if (active || signal?.aborted) return Promise.resolve(null);
       return new Promise(resolve => {
         const dialog = doc.createElement("dialog");
@@ -20,7 +20,7 @@
           el.textContent = value;
           return el;
         };
-        const eyebrow = node("p", "cj-photo-confirm-label", "FOTOĞRAF VE GİZLİLİK");
+        const eyebrow = node("p", "cj-photo-confirm-label", sectionLabel);
         const heading = node("h2", "", title);
         heading.id = "cj-photo-confirm-title";
         const body = node("p", "cj-photo-confirm-message", message);
