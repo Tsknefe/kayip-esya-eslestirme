@@ -358,3 +358,61 @@ html[data-campus-journey] .pickup-chat .cj-chat-live {color:var(--cj-green);font
   html[data-campus-journey] .cj-quick-chat-shell {right:.5rem;width:calc(100vw - 1rem);bottom:4.3rem;}
   html[data-campus-journey] .cj-quick-chat-launch {right:.5rem;bottom:.5rem;}
 }
+
+/* Phase 5.25.1: compact, theme-consistent panel; full-page chat stays unchanged. */
+html[data-campus-journey] #quick-chat-launch.btn.primary {
+  background:var(--cj-green);border-color:var(--cj-green);color:#fff;border-radius:24px;
+}
+html[data-campus-journey] #quick-chat-launch.btn.primary:hover {background:#123d32;}
+html[data-campus-journey] #quick-chat-shell {
+  display:flex;flex-direction:column;height:min(560px,calc(100vh - 6rem));
+  height:min(560px,calc(100dvh - 6rem));overflow:hidden;
+}
+html[data-campus-journey] #quick-chat-shell .cj-quick-chat-bar {
+  position:static;flex:none;padding:.45rem .75rem;
+}
+html[data-campus-journey] #quick-chat-close.btn {color:var(--cj-green);border-color:var(--cj-card-border);background:var(--cj-card-bg);}
+html[data-campus-journey] #quick-chat-status {flex:none;margin:0;}
+html[data-campus-journey] #quick-chat-content {flex:1;min-height:0;min-width:0;overflow:auto;overscroll-behavior:contain;}
+html[data-campus-journey] #quick-chat-content .cj-pickup-compact {
+  padding:.7rem;display:flex;flex-direction:column;gap:.55rem;
+}
+html[data-campus-journey] #quick-chat-content .cj-pickup-compact > h2 {display:none;}
+html[data-campus-journey] #quick-chat-content .cj-quick-chat-privacy {
+  font-size:.83rem;color:var(--cj-green);padding:.4rem .5rem;
+  border:1px solid var(--cj-card-border);border-radius:8px;
+}
+html[data-campus-journey] #quick-chat-content .cj-quick-chat-privacy summary {cursor:pointer;min-height:28px;display:list-item;}
+html[data-campus-journey] #quick-chat-content .cj-quick-chat-privacy .cj-pickup-intro {margin:.4rem 0 0;}
+html[data-campus-journey] #quick-chat-content .pickup-chat-tabs {
+  display:flex;gap:.25rem;margin:0;padding:.2rem;width:100%;
+}
+html[data-campus-journey] #quick-chat-content .pickup-chat-tabs .btn {
+  flex:1 1 0;min-width:0;padding:.4rem .3rem;font-size:.8rem;white-space:normal;
+}
+html[data-campus-journey] #quick-chat-content .pickup-chat-area {gap:.55rem;min-height:0;}
+html[data-campus-journey] #quick-chat-content :is(.cj-pickup-list-heading,.pickup-chat-heading) h3 {font-size:1.12rem;}
+html[data-campus-journey] #quick-chat-content .pickup-chat-heading {gap:.35rem;margin:0;}
+html[data-campus-journey] #quick-chat-content .cj-pickup-heading-actions {width:auto;}
+html[data-campus-journey] #quick-chat-content .cj-pickup-heading-actions .btn {padding:.35rem .6rem;}
+html[data-campus-journey] #quick-chat-content .pickup-chat-area > p {margin:0;font-size:.8rem;}
+html[data-campus-journey] #quick-chat-content .pickup-chat-thread {min-height:0;max-height:none;overflow:visible;padding:.5rem;gap:.45rem;}
+html[data-campus-journey] #quick-chat-content .pickup-chat-message {padding:.55rem .65rem;min-width:0;max-width:94%;flex:none;}
+html[data-campus-journey] #quick-chat-content .pickup-chat-message p {font-size:.85rem;margin:.25rem 0;}
+html[data-campus-journey] #quick-chat-content .pickup-chat-compose {gap:.35rem;padding:.55rem;}
+html[data-campus-journey] #quick-chat-content .pickup-chat-compose textarea {min-height:48px;height:52px;resize:none;padding:.4rem .5rem;margin:.2rem 0 0;}
+html[data-campus-journey] #quick-chat-content .pickup-chat-compose .btn {width:auto;min-height:44px;padding:.4rem .75rem;}
+html[data-campus-journey] #quick-chat-content .pickup-chat-compose .cj-chat-feedback:empty {display:none;}
+/* One scroll surface: compact thread when space allows, otherwise the whole content. */
+@media(min-height:700px){
+  html[data-campus-journey] #quick-chat-content:has(.pickup-chat-thread):not(:has(.cj-quick-chat-privacy[open])) {overflow:hidden;}
+  html[data-campus-journey] #quick-chat-content .cj-pickup-compact:has(.pickup-chat-thread):not(:has(.cj-quick-chat-privacy[open])) {height:100%;}
+  html[data-campus-journey] #quick-chat-content .cj-pickup-compact:has(.pickup-chat-thread):not(:has(.cj-quick-chat-privacy[open])) > .pickup-chat-tabs {display:none;}
+  html[data-campus-journey] #quick-chat-content .cj-pickup-compact:has(.pickup-chat-thread):not(:has(.cj-quick-chat-privacy[open])) .pickup-chat-area {display:flex;flex:1;flex-direction:column;min-height:0;}
+  html[data-campus-journey] #quick-chat-content .cj-pickup-compact:has(.pickup-chat-thread):not(:has(.cj-quick-chat-privacy[open])) .pickup-chat-area > :not(.pickup-chat-thread) {flex:none;}
+  html[data-campus-journey] #quick-chat-content .cj-pickup-compact:has(.pickup-chat-thread):not(:has(.cj-quick-chat-privacy[open])) .pickup-chat-thread {flex:1;overflow-y:auto;overscroll-behavior:contain;}
+  html[data-campus-journey] #quick-chat-content .cj-pickup-compact .pickup-chat-area > .btn {align-self:flex-start;}
+}
+@media(max-width:520px){
+  html[data-campus-journey] #quick-chat-shell {height:min(560px,calc(100dvh - 5rem));}
+}

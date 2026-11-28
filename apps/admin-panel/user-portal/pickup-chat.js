@@ -77,7 +77,12 @@
         "Görüşmeler yalnızca sana ve o noktada aktif olarak görevlendirilen personele açıktır."),
       node("p", "cj-pickup-notice",
         "Telefon, e-posta, açık adres veya kimlik bilgisi paylaşma. Mesajlar sunucuda saklanır; uçtan uca şifreli değildir. Açık görüşmeler otomatik yenilenir; arka planda bildirim gönderilmez."));
-    panel.append(intro);
+    if (ui.compact) {
+      panel.classList.add("cj-pickup-compact");
+      const privacy = create("details", {class:"cj-quick-chat-privacy"});
+      attach(privacy, node("summary", "", "Gizlilik: kişisel bilgi paylaşma"), intro);
+      panel.append(privacy);
+    } else panel.append(intro);
     const tabs = create("div", {class:"pickup-chat-tabs"});
     const mineTab = button("Görüşmelerim", () => showList("mine"));
     const staffTab = button("Görevli gelen kutusu", () => showList("assigned"));

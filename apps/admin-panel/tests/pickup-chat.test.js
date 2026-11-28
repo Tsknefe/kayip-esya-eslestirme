@@ -72,3 +72,16 @@ test("quick chat reuses authorized API and clears its scope when closed",()=>{
   assert.match(portal,/if \(!state\.token \|\| state\.page === "pickup-chat"\) return/);
   assert.match(html,/id="quick-chat-shell"[^>]*hidden/);
 });
+
+test("compact chat keeps the privacy disclosure and uses scoped single-scroll styles",()=>{
+  const read=name=>fs.readFileSync(path.join(__dirname,"../user-portal",name),"utf8");
+  const source=read("pickup-chat.js"), portal=read("app.js"), css=read("pickup-chat.css");
+  assert.match(portal,/signal:scope,compact:true/);
+  assert.match(source,/if \(ui\.compact\)/);
+  assert.match(source,/create\("details", \{class:"cj-quick-chat-privacy"\}\)/);
+  assert.match(source,/Gizlilik: kişisel bilgi paylaşma/);
+  assert.match(source,/else panel\.append\(intro\)/);
+  assert.match(css,/#quick-chat-launch\.btn\.primary\s*\{\s*background:var\(--cj-green\)/);
+  assert.match(css,/#quick-chat-content .pickup-chat-thread \{min-height:0;max-height:none;overflow:visible/);
+  assert.match(css,/#quick-chat-content:has\(\.pickup-chat-thread\):not\(:has\(\.cj-quick-chat-privacy\[open\]\)\) \{overflow:hidden;\}/);
+});

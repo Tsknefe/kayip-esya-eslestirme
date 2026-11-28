@@ -199,7 +199,7 @@
     $("quick-chat-status").textContent = "";
     try {
       await window.KayipPickupChat.open(host, {request:scopedRequest,create,attach,node,button,section,
-        empty,message:scopedMessage,dt,writeOnce,signal:scope});
+        empty,message:scopedMessage,dt,writeOnce,signal:scope,compact:true});
     } catch (error) { if (!scope.aborted) scopedMessage(error.message,true); }
   }
   function resetView() {
