@@ -87,7 +87,7 @@
     host.append(panel);
     let mode = "mine";
     let revision = 0;
-    const alive = (n) => host.isConnected && n === revision;
+    const alive = (n) => host.isConnected && panel.isConnected && !ui.signal?.aborted && n === revision;
     let stopPolling = () => {};
     const reset = () => { stopPolling(); area.replaceChildren(); return ++revision; };
     const alert = (err) => message(err.message || String(err), true);
@@ -290,7 +290,7 @@
           attach(form, label, submit, feedback);
           form.addEventListener("submit", async event => {
             event.preventDefault();
-            if (submit.disabled) return;
+            if (submit.disabled || busy || !alive(n)) return;
             const body = textarea.value.trim();
             if (!validText(body)) return alert(new Error("Mesaj 2–500 karakter olmalı ve tek satırlık olmalıdır."));
             busy = true; ++writeRevision;
@@ -310,7 +310,7 @@
         if (mode === "mine" && current.status === "Open") {
           const close = button("Görüşmeyi kapat", async () => {
             if (!confirm("Bu görüşme kapatıldığında yeni mesaj gönderilemez ve tekrar açılamaz. Kapatılsın mı?")) return;
-            if (close.disabled) return;
+            if (close.disabled || busy || !alive(n)) return;
             busy = true; ++writeRevision;
             close.disabled = true;
             try {
@@ -333,7 +333,7 @@
     }
 
     await getPoints().catch(() => {});
-    if (!host.isConnected) return;
+    if (!alive(revision)) return;
     if (typeof initialPickupId === "string" && pointNames.has(initialPickupId)) await startForm(initialPickupId);
     else await showList("mine");
   }
