@@ -1,3 +1,5 @@
+using KayipEsya.Api.Models;
+
 namespace KayipEsya.Api.Services;
 
 /// <summary>
@@ -15,6 +17,22 @@ public static class HybridMatchingService
 {
     private const double TextWeight = 0.75;
     private const double ImageWeight = 0.25;
+
+    internal static PhotoFingerprint? UsablePhoto(PhotoStorage storage, Guid reportId)
+    {
+        var photo = PhotoSimilarity.TryFingerprint(storage.FullPath(reportId));
+        return photo is not null && PhotoSimilarity.HasUsableTexture(photo) ? photo : null;
+    }
+
+    internal static HybridScore? TryScore(ItemReport source, ItemReport candidate,
+        PhotoStorage storage, PhotoFingerprint? sourcePhoto)
+    {
+        if (MatchingService.TrySimilarity(source, candidate) is not double text) return null;
+        var candidatePhoto = sourcePhoto is null ? null : UsablePhoto(storage, candidate.Id);
+        double? image = sourcePhoto is not null && candidatePhoto is not null
+            ? PhotoSimilarity.Score(sourcePhoto, candidatePhoto) : null;
+        return Combine(text, image);
+    }
 
     public static HybridScore Combine(double textScore, double? imageScore)
     {

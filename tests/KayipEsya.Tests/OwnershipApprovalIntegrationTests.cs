@@ -18,6 +18,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Xunit;
@@ -466,6 +467,69 @@ public sealed class OwnershipApprovalIntegrationTests
         }
     }
 
+    [Fact]
+    public async Task MatchingEndpointsAgreeAndCachedCandidatesAreRechecked()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var fixture = await Fixture.StartAsync(enableMatchCache: true);
+        var requester = new AppUser { Email = "mouse-lost@example.test" };
+        var finder = new AppUser { Email = "mouse-found@example.test" };
+        var date = new DateTime(2026, 10, 24, 9, 0, 0, DateTimeKind.Utc);
+
+        ItemReport Report(AppUser actor, ReportType type, string title, string location) => new()
+        {
+            Owner = actor, ReportType = type, Title = title, LocationText = location,
+            Brand = "Logitech", Color = "Siyah", Category = "Elektronik", OccurredAtUtc = date
+        };
+        var lost = Report(requester, ReportType.Lost, "Siyah kablosuz Mouse", "Kampüs Merkez Kütüphanesi");
+        var found = Report(finder, ReportType.Found, "Logitech bilgisayar faresi", "Kampüs Merkez Kütüphanesi Girişi");
+        var keyboard = Report(finder, ReportType.Found, "Logitech kablosuz klavye", found.LocationText);
+        var hidden = Report(finder, ReportType.Found, "Siyah Logitech mouse", lost.LocationText);
+        hidden.IsHidden = true;
+        await using var db = fixture.CreateContext();
+        db.Reports.AddRange(lost, found, keyboard, hidden);
+        await db.SaveChangesAsync(ct);
+
+        string cacheSuffix = $"{requester.Id:N}:{lost.Id:N}:0.45:10";
+        await fixture.MatchStore.SetStringAsync("matches:v2:" + cacheSuffix, "[]", ct);
+        var text = Assert.Single(await Read<MatchResponse[]>("matches"));
+        Assert.NotNull(await fixture.MatchStore.GetStringAsync("matches:v3:" + cacheSuffix, ct));
+        Assert.Equal(found.Id, text.Candidate.Id);
+        Assert.Equal(0.885, text.Score);
+        var hybrid = Assert.Single(await Read<HybridMatchResponse[]>("hybrid-matches"));
+        Assert.Equal(text.Candidate, hybrid.Candidate);
+        Assert.Equal(text.Score, hybrid.Score);
+        Assert.Equal(text.Score, hybrid.TextScore);
+        Assert.False(hybrid.PhotoUsed);
+        Assert.Null(hybrid.ImageScore);
+        var explanation = await Read<MatchExplanation.Summary>("hybrid-match-explanation");
+        Assert.Equal("matches_available", explanation.Code);
+        Assert.False(explanation.PhotoComparisonUsed);
+        Assert.Equal("below_threshold",
+            (await Read<MatchExplanation.Summary>("hybrid-match-explanation?minScore=0.90")).Code);
+
+        using (var forbidden = await fixture.GetReportViewAsync(lost.Id, "matches", finder.Id))
+            Assert.Equal(HttpStatusCode.NotFound, forbidden.StatusCode);
+        Assert.Equal(text, Assert.Single(await Read<MatchResponse[]>("matches")));
+
+        // A still-active cached candidate may no longer be eligible after an identity edit.
+        found.Title = "Logitech bilgisayar";
+        await db.SaveChangesAsync(ct);
+        Assert.Empty(await Read<MatchResponse[]>("matches"));
+        Assert.Empty(await Read<HybridMatchResponse[]>("hybrid-matches"));
+        Assert.Equal("no_category_candidates",
+            (await Read<MatchExplanation.Summary>("hybrid-match-explanation")).Code);
+
+        async Task<T> Read<T>(string view)
+        {
+            using var response = await fixture.GetReportViewAsync(lost.Id, view, requester.Id);
+            response.EnsureSuccessStatusCode();
+            var value = await response.Content.ReadFromJsonAsync<T>(ct);
+            Assert.NotNull(value);
+            return value!;
+        }
+    }
+
     private sealed class Fixture : IAsyncDisposable
     {
         private readonly string directory = Directory.CreateTempSubdirectory("p02-claims-").FullName;
@@ -482,6 +546,7 @@ public sealed class OwnershipApprovalIntegrationTests
 
         public bool IsPostgres => pgSocket is not null || pgPort is not null || pgPassword is not null || pgMarker is not null;
         public int BarrierArrivals => barrier?.Arrivals ?? 0;
+        public IDistributedCache MatchStore => app!.Services.GetRequiredService<IDistributedCache>();
         public Guid First { get; private set; }
         public Guid Second { get; private set; }
         public Guid Third { get; private set; }
@@ -549,12 +614,12 @@ public sealed class OwnershipApprovalIntegrationTests
                 throw new InvalidOperationException("Disposable PostgreSQL database marker mismatch; no schema created.");
         }
 
-        public static async Task<Fixture> StartAsync(bool forceOverlap = false, bool previousMigration = false, bool thirdContender = false, bool forceReportOverlap = false)
+        public static async Task<Fixture> StartAsync(bool forceOverlap = false, bool previousMigration = false, bool thirdContender = false, bool forceReportOverlap = false, bool enableMatchCache = false)
         {
             var fixture = new Fixture();
             try
             {
-                await fixture.InitializeAsync(forceOverlap, previousMigration, thirdContender, forceReportOverlap);
+                await fixture.InitializeAsync(forceOverlap, previousMigration, thirdContender, forceReportOverlap, enableMatchCache);
                 return fixture;
             }
             catch
@@ -564,7 +629,7 @@ public sealed class OwnershipApprovalIntegrationTests
             }
         }
 
-        private async Task InitializeAsync(bool forceOverlap, bool previousMigration, bool thirdContender, bool forceReportOverlap)
+        private async Task InitializeAsync(bool forceOverlap, bool previousMigration, bool thirdContender, bool forceReportOverlap, bool enableMatchCache)
         {
             var ct = TestContext.Current.CancellationToken;
             if (IsPostgres)
@@ -618,6 +683,7 @@ public sealed class OwnershipApprovalIntegrationTests
             var builder = WebApplication.CreateSlimBuilder();
             builder.WebHost.ConfigureKestrel(kestrel => kestrel.ListenUnixSocket(socket));
             builder.Configuration["RabbitMq:Enabled"] = "false";
+            builder.Configuration["Redis:Enabled"] = enableMatchCache ? "true" : "false";
             builder.Services.AddRateLimiter(options =>
             {
                 options.AddPolicy("handover-issue", _ => RateLimitPartition.GetNoLimiter("issue"));
@@ -660,6 +726,13 @@ public sealed class OwnershipApprovalIntegrationTests
                     }
                 }
             }) { BaseAddress = new Uri("http://localhost") };
+        }
+
+        public async Task<HttpResponseMessage> GetReportViewAsync(Guid id, string view, Guid actor)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/reports/{id}/{view}");
+            request.Headers.Add("Synthetic-Actor", actor.ToString());
+            return await client!.SendAsync(request, TestContext.Current.CancellationToken);
         }
 
         public async Task<HttpResponseMessage> EditIdentityAsync(ItemReport report, string title)

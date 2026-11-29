@@ -21,6 +21,14 @@ public sealed class CategoryCompatibilityTests
     [InlineData("Elektronik", "AirPods kulaklık", "Kulaklık", "AirPods")]
     [InlineData("Kişisel Eşyalar", "Siyah cüzdanımı kaybettim", "Cüzdan", "Siyah cüzdan")]
     [InlineData("Elektronik", "iPhone telefon bulundu", "Telefon", "Siyah telefon")]
+    [InlineData("Elektronik", "Siyah kablosuz Mouse", "Elektronik", "Logitech bilgisayar faresi")]
+    [InlineData("Bilinmiyor", "Faremden", "", "Computer mouse")]
+    [InlineData("Electronics", "Kablosuz maus", "Fare", "Mouse")]
+    [InlineData("Elektronik", "Klavyesini buldum", "Keyboard", "Computer keyboard")]
+    [InlineData("Kişisel Eşyalar", "Gözlüğümü kaybettim", "Glasses", "Eyeglasses")]
+    [InlineData("Elektronik", "USB belleğimi kaybettim", "USB Bellek", "Flash drive")]
+    [InlineData("Kişisel Eşyalar", "Şemsiyemi kaybettim", "Umbrella", "Umbrella")]
+    [InlineData("Elektronik", "Telefon şarj cihazımı kaybettim", "Charger", "Phone charger")]
     public void SpecificItemsMatchLegacyBroadCategoriesWithExplicitTypeEvidence(
         string ca, string ta, string cb, string tb)
     {
@@ -41,6 +49,14 @@ public sealed class CategoryCompatibilityTests
     [InlineData("Elektronik", "Siyah kulaklık", "Kulaklık", "Siyah telefon")]
     [InlineData("Elektronik", "Siyah kulaklık", "Kulaklık", "Kulaklık ve telefon")]
     [InlineData("Elektronik", "Telefon", "Kişisel Eşya", "Çanta")]
+    [InlineData("Elektronik", "Logitech bilgisayar faresi", "Elektronik", "Logitech bilgisayar")]
+    [InlineData("Elektronik", "Kablosuz mouse", "Elektronik", "Mouse pad")]
+    [InlineData("Telefon", "Telefon kılıfını buldum", "Telefon", "Telefon")]
+    [InlineData("Diğer", "Kulaklık kutusunu buldum", "Diğer", "Headphones")]
+    [InlineData("Diğer", "Laptop çantasında", "Diğer", "Laptop")]
+    [InlineData("Diğer", "Camera bag", "Diğer", "Camera")]
+    [InlineData("Elektronik", "Laptop charger", "Elektronik", "Laptop")]
+    [InlineData("Diğer", "Ceviz kalimba kutusu", "Diğer", "Ceviz kalimba")]
     public void DistinctOrUncertainItemTypesDoNotCreateCrossCategoryMatches(
         string ca, string ta, string cb, string tb)
     {
@@ -53,7 +69,7 @@ public sealed class CategoryCompatibilityTests
     [InlineData("Elektronik", "Siyah kulaklık", "Elektronik", "Bluetooth kulaklık", true)]
     [InlineData("Elektronik", "Bilinmeyen cihaz", "Elektronik", "Bilinmeyen elektronik", false)]
     [InlineData("Elektronik", "Bilinmeyen cihaz", "Elektronik", "Kulaklık", false)]
-    [InlineData("Diğer", "Siyah eşya", "Diğer", "Beyaz eşya", true)]
+    [InlineData("Diğer", "Siyah eşya", "Diğer", "Beyaz eşya", false)]
     [InlineData("Elektronik", "Siyah eşya", "Diğer", "Siyah eşya", false)]
     public void LegacyMatchingIsConservative(
         string ca, string ta, string cb, string tb, bool expected)
@@ -66,6 +82,8 @@ public sealed class CategoryCompatibilityTests
     [InlineData("Samsung telefonumu kaybettim", "Telefon")]
     [InlineData("Siyah laptop", "Bilgisayar")]
     [InlineData("Çantamı kaybettim", "Çanta")]
+    [InlineData("Logitech bilgisayar faresi", "Fare")]
+    [InlineData("Computer mouse", "Fare")]
     public void ClearTitleGetsAdvisorySuggestion(string title, string expected)
     {
         var suggestion = CategoryCompatibility.SuggestFromTitle(title);
