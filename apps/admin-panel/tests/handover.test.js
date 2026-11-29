@@ -68,8 +68,8 @@ test("QR SVG is rendered with namespace DOM, white quiet zone and dark modules",
 });
 test("portal bundles QR locally before handover module and app under restrictive CSP", () => {
   const encoder='src="./vendor/qrcode-generator.js"';
-  const module='src="./handover.js"';
-  const main='src="./app.js?v=5.33.10"';
+  const module='src="./handover.js?';
+  const main='src="./app.js?';
   assert.ok(html.indexOf(encoder)>0 && html.indexOf(module)>html.indexOf(encoder));
   assert.ok(html.indexOf(main)>html.indexOf(module));
   assert.match(html,/script-src 'self'/);

@@ -86,6 +86,15 @@
       if (trigger?.isConnected) trigger.focus();
     }
     const panel = create("div", {class:"cj-handover"});
+    if (ui.claimId) panel.dataset.claimId = ui.claimId;
+    panel.addEventListener("handover-unavailable", event => {
+      if (panel.dataset.unavailable) return;
+      panel.dataset.unavailable = "true";
+      const active = host.ownerDocument.activeElement;
+      const notice = create("p", {role:"status",tabindex:"-1"}, event.detail || "Talep durumu değişti. Bu teslim işlemi artık kullanılamıyor.");
+      content.replaceChildren(notice);
+      if (active && !active.isConnected) notice.focus({preventScroll:true});
+    });
     panel.addEventListener("keydown", event => {
       if (event.key !== "Escape") return;
       event.preventDefault();
@@ -108,7 +117,7 @@
     const secret = create("div", {class:"handover-code-output"});
     const status = create("p", {role:"status",tabindex:"-1"}, "Kod henüz oluşturulmadı.");
     const generate = button("Tek kullanımlık kod oluştur", async () => {
-      if (generate.disabled) return;
+      if (generate.disabled || !generate.isConnected) return;
       if (host.ownerDocument.activeElement === generate) status.focus({preventScroll:true});
       generate.disabled = true;
       // Hide previous challenge before rotation. Previous code is invalidated server-side.
@@ -118,7 +127,7 @@
         const result = validateIssued(await writeOnce(`handover:${claim.id}`, () => request(
           "/api/v1/claims/" + encodeURIComponent(claim.id) + "/handover-code",
           {method:"POST"})));
-        if (!content.isConnected || !isActive()) return;
+        if (!secret.isConnected || !isActive()) return;
         const codeText = node("code", "handover-code-text", result.code);
         const codeLabel = node("p", "muted", "QR okunmazsa bu kodu karşı tarafın ekranına elle gir:");
         const qr = renderQrSvg(host.ownerDocument, result.code, root && root.qrcode);
@@ -162,7 +171,7 @@
     form.append(codeLabel, physicalLabel, submit, feedback);
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
-      if (submit.disabled) return;
+      if (submit.disabled || !form.isConnected) return;
       if (!validCode(codeField.value.trim())) {
         message("43 karakterlik geçerli teslim kodu gerekli.", true);
         return;
@@ -183,7 +192,8 @@
         codeField.value = "";
         physical.checked = false;
         if (!content.isConnected || !isActive()) return;
-        await goto("claims", {
+        if (ui.onDelivered) ui.onDelivered();
+      else await goto("claims", {
           focus:true,
           notice:"Fiziksel teslim doğrulandı. Kod tüketildi ve ilgili ilanlar çözüldü durumuna geçti."
         });

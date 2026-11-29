@@ -50,7 +50,7 @@ test("schema requires all three known fields exactly once",()=>{
 test("portal adds explicit reanalysis button and loads sanitizer before main app",()=>{
   const html=fs.readFileSync(path.join(portal,"index.html"),"utf8");
   const app=fs.readFileSync(path.join(portal,"app.js"),"utf8");
-  assert.ok(html.indexOf('src="./vision-check.js"')<html.indexOf('src="./app.js?v=5.33.10"'));
+  assert.ok(html.indexOf('src="./vision-check.js"')<html.indexOf('src="./app.js?'));
   assert.match(app,/Fotoğrafı analiz et/);
   assert.match(app,/\/photo\/recognize/);
   assert.doesNotMatch(app,/\blocalStorage\s*\.|\bsessionStorage\s*\.|\bdocument\.cookie\s*=/);

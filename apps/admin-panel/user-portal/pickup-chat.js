@@ -59,26 +59,54 @@
 
   // Schedule the next read only after the current one settles; abort removes timers.
   function startPolling(tick, {alive, signal, visible = () => !root.document.hidden,
-    setTimer = setTimeout, clearTimer = clearTimeout, delay = 3000} = {}) {
-    let stopped = false, timer;
+    setTimer = setTimeout, clearTimer = clearTimeout, delay = 3000,
+    visibilityTarget = root?.document, immediate = false} = {}) {
+    let stopped = false, timer, active, queued = false;
     const stop = () => {
+      if (stopped) return;
       stopped = true;
       clearTimer(timer);
+      active?.abort();
       signal?.removeEventListener("abort", stop);
+      visibilityTarget?.removeEventListener("visibilitychange", onVisibility);
     };
-    const schedule = ms => {
+    function schedule(ms) {
       if (stopped || signal?.aborted || !alive()) return stop();
-      timer = setTimer(async () => {
-        if (stopped || signal?.aborted || !alive()) return stop();
-        let next = delay;
-        try {
-          if (visible()) next = (await tick()) || delay;
-        } catch { next = 15000; }
-        schedule(next);
-      }, ms);
+      clearTimer(timer);
+      if (!visibilityTarget || visible()) timer = setTimer(run, ms);
+    }
+    async function run() {
+      if (stopped || signal?.aborted || !alive()) return stop();
+      if (!visible()) return schedule(delay);
+      if (active) { queued = true; return; }
+      clearTimer(timer);
+      active = new AbortController();
+      let next = delay;
+      try { next = (await tick(active.signal)) || delay; }
+      catch { if (!active.signal.aborted) next = 15000; }
+      finally {
+        active.abort();
+        active = null;
+        const refresh = queued;
+        queued = false;
+        schedule(refresh ? 0 : next);
+      }
+    }
+    function onVisibility() {
+      if (!visible()) {
+        clearTimer(timer);
+        active?.abort();
+      } else stop.refresh();
+    }
+    stop.refresh = ({invalidate = false} = {}) => {
+      if (active) {
+        queued = true;
+        if (invalidate) active.abort();
+      } else schedule(0);
     };
     signal?.addEventListener("abort", stop, {once:true});
-    schedule(delay);
+    visibilityTarget?.addEventListener("visibilitychange", onVisibility);
+    schedule(immediate ? 0 : delay);
     return stop;
   }
 
@@ -267,15 +295,15 @@
           }
           thread.scrollTop = atBottom ? thread.scrollHeight : previousTop;
         }
-        async function refresh() {
+        async function refresh(signal) {
           if (!alive(n) || reading || busy) return;
           reading = true;
           const epoch = writeRevision;
           try {
             const [record, rawMessages] = await Promise.all([
-              request(`${BASE}/${id}`), request(`${BASE}/${id}/messages`)
+              request(`${BASE}/${id}`, {signal}), request(`${BASE}/${id}/messages`, {signal})
             ]);
-            if (!alive(n) || busy || epoch !== writeRevision) return;
+            if (!alive(n) || signal?.aborted || busy || epoch !== writeRevision) return;
             const next = conversationsOf([record])[0];
             if (!next || next.id !== id || !Array.isArray(rawMessages)) throw new Error("Görüşme yanıtı geçersiz.");
             const items = root.KayipCampusTrust.chronological(messagesOf(rawMessages), item => item.createdAtUtc);

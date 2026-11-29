@@ -11,7 +11,7 @@ test("portal has CSP limiting script origins and API connection",()=>{
   assert.match(html,/object-src 'none'/);
 });
 test("explicit privacy guard loads before portal app",()=>{
-  assert.ok(html.indexOf('src="./guard.js"') < html.indexOf('src="./app.js?v=5.33.10"'));
+  assert.ok(html.indexOf('src="./guard.js"') < html.indexOf('src="./app.js?'));
 });
 test("portal never writes JWT to localStorage or cookies",()=>{
   assert.doesNotMatch(app,/\blocalStorage\s*\.|\bsessionStorage\s*\.|\bdocument\.cookie\s*=/);

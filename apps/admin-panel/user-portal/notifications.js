@@ -44,9 +44,10 @@
   function setBell(bell, countElement, count) {
     const safeCount = Number.isSafeInteger(count) && count >= 0 ? count : 0;
     countElement.hidden = safeCount === 0;
-    countElement.textContent = safeCount > 99 ? "99+" : String(safeCount);
-    bell.setAttribute("aria-label",
-      safeCount ? `Bildirimler, ${safeCount} okunmamış` : "Bildirimler");
+    const countLabel = safeCount > 99 ? "99+" : String(safeCount);
+    if (countElement.textContent !== countLabel) countElement.textContent = countLabel;
+    const bellLabel = safeCount ? `Bildirimler, ${safeCount} okunmamış` : "Bildirimler";
+    if (bell.getAttribute?.("aria-label") !== bellLabel) bell.setAttribute("aria-label", bellLabel);
   }
   function iconOf(kind, doc) {
     const paths = {
@@ -66,7 +67,7 @@
     return svg;
   }
   async function open(host, ui) {
-    const { request, create, attach, node, button, section, empty, message, dt, goto, refreshBadge, writeOnce, motion } = ui;
+    const { request, create, attach, node, button, empty, goto, refreshBadge, writeOnce } = ui;
     const panel = create("section", {class:"notification-panel", "aria-label":"Bildirim merkezi"});
     const intro = create("div", {class:"cj-notification-intro"});
     attach(intro,
@@ -77,42 +78,51 @@
     panel.append(intro);
     const actions = create("div", {class:"notification-actions"});
     const area = create("div", {class:"notification-list", "aria-live":"polite"});
-    const reload = button("Bildirimleri yenile", () => load(), "secondary");
+    const reload = button("Bildirimleri yenile", () => poll.refresh(), "secondary");
     const feedback = create("p", {role:"status",class:"cj-chat-feedback"});
     const summary = create("p", {class:"cj-notification-summary",role:"status"});
     actions.append(reload);
     attach(panel, actions, summary, feedback, area);
     host.append(panel);
 
-    let generation = 0;
-    async function load() {
-      const current = ++generation;
-      area.replaceChildren(create("p", {role:"status"}, "Bildirimler yükleniyor…"));
+    let generation = 0, writing = 0;
+    const statusLine = create("p", {role:"status"}, "Bildirimler yükleniyor…");
+    const placeholder = empty("Henüz bildirimin bulunmuyor. Yeni talepler ve teslim güncellemeleri burada görünecek.");
+    placeholder.hidden = true;
+    const displayed = new WeakMap();
+    attach(panel, statusLine, placeholder);
+    const groups = [[false,"Okunmamış"],[true,"Okunmuş"]].map(([read,heading]) => {
+      const group = create("section", {class:"cj-notification-group", "aria-label":heading + " bildirimler"});
+      const count = node("span", "cj-notification-group-count", "");
+      const header = attach(create("div", {class:"cj-notification-group-header"}), node("h3", "", heading), count);
+      const list = create("div");
+      attach(group, header, list);
+      group.hidden = true;
+      area.append(group);
+      return {read, group, count, list};
+    });
+    const poll = root.KayipPickupChat.startPolling(async signal => {
+      const current = generation;
+      if (writing) return;
       try {
-        const raw = await request(BASE + "/");
-        if (!host.isConnected || generation !== current) return;
+        const raw = await request(BASE + "/", {signal});
+        if (signal.aborted || !host.isConnected || generation !== current || writing) return;
         if (!Array.isArray(raw)) throw new Error("Bildirim yanıtı geçersiz.");
         const items = notificationsOf(raw);
-        area.replaceChildren();
+        statusLine.textContent = "";
         const unread = items.filter(item => !item.isRead).length;
         summary.hidden = items.length === 0;
-        summary.textContent = items.length ?
-          `${items.length} bildirim · ${unread} okunmamış` : "";
-        if (!items.length) {
-          area.append(empty("Henüz bildirimin bulunmuyor. Yeni talepler ve teslim güncellemeleri burada görünecek."));
-          await refreshBadge();
-          return;
-        }
-        for (const [read, heading] of [[false,"Okunmamış"],[true,"Okunmuş"]]) {
+        const label = items.length ? `${items.length} bildirim · ${unread} okunmamış` : "";
+        if (summary.textContent !== label) summary.textContent = label;
+        placeholder.hidden = !!items.length;
+        const active = document.activeElement;
+        for (const {read, group, count, list} of groups) {
           const groupItems = items.filter(item => item.isRead === read);
-          if (!groupItems.length) continue;
-          const group = create("section", {class:"cj-notification-group",
-            "aria-label":heading + " bildirimler"});
-          const groupHeader = create("div", {class:"cj-notification-group-header"});
-          attach(groupHeader, node("h3", "", heading),
-            node("span", "cj-notification-group-count", groupItems.length + " bildirim"));
-          group.append(groupHeader);
-          for (const item of groupItems) {
+          group.hidden = !groupItems.length;
+          const label = groupItems.length + " bildirim";
+          if (count.textContent !== label) count.textContent = label;
+          root.KayipCampusTrust.reconcile(list, groupItems, (item, existing) => {
+            if (existing && JSON.stringify(displayed.get(existing)) === JSON.stringify(item)) return existing;
             const card = create("article", {class:item.isRead ? "notification-item read" : "notification-item unread"});
             const details = create("div", {class:"notification-item-details"});
             const title = node("h3", "", KINDS[item.kind]);
@@ -125,35 +135,36 @@
               const mark = button("Okundu işaretle", async () => {
                 if (mark.disabled) return;
                 mark.disabled = true;
+                writing++; generation++;
                 try {
                   await writeOnce(`notification-read:${item.id}`, () =>
                     request(`${BASE}/${encodeURIComponent(item.id)}/read`, {method:"POST"}));
                   if (host.isConnected) {
                     feedback.textContent = "Bildirim okundu olarak işaretlendi.";
                     if (document.activeElement === mark || document.activeElement === document.body) reload.focus();
-                    await load();
+                    refreshBadge();
                   }
-                } finally { mark.disabled = false; }
+                } finally { writing--; mark.disabled = false; poll.refresh(); }
               });
               controls.append(mark);
             }
             controls.append(button("Sahiplik taleplerine git", () => goto("claims", {focus:true})));
             attach(card, iconOf(item.kind, host.ownerDocument), details, controls);
-            group.append(card);
-          }
-          area.append(group);
+            displayed.set(card, item);
+            return card;
+          });
         }
-        motion?.(area);
-        await refreshBadge();
+        if (active && !active.isConnected) reload.focus({preventScroll:true});
       } catch (err) {
-        if (!host.isConnected || generation !== current) return;
-        summary.hidden = true;
-        summary.textContent = "";
-        area.replaceChildren(empty("Bildirimler yüklenemedi. Yenile düğmesiyle tekrar dene."));
-        message(err.message || "Bildirimler alınamadı.", true);
+        if (signal.aborted || !host.isConnected || err.name === "AbortError") return;
+        statusLine.textContent = "Bildirimler güncellenemedi. Yeniden denenecek.";
+        if (err.status === 403 || err.status === 404) {
+          summary.hidden = placeholder.hidden = true;
+          for (const {group, list} of groups) { group.hidden = true; list.replaceChildren(); }
+        }
+        return 15000;
       }
-    }
-    await load();
+    }, {alive:() => panel.isConnected, signal:ui.signal, immediate:true});
   }
   const api = Object.freeze({ unreadCountOf, notificationsOf, setBell, open, notificationUtc, formatNotificationUtc });
   if (typeof module !== "undefined" && module.exports) module.exports = api;

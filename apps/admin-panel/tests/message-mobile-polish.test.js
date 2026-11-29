@@ -26,5 +26,5 @@ test("mobile chat has a single scroll surface and a non-overlay launcher", () =>
   assert.match(mobile,/#quick-chat-launch\[hidden\]\s*\{[^}]*display: none !important;/);
   assert.match(mobile,/\.message-mutation-form > \.btn[^}]*min-height: 44px;/);
   assert.match(read("index.html"),/message-visual-polish\.css\?v=5\.33\.18/);
-  assert.match(read("index.html"),/pickup-chat\.js\?v=5\.33\.18/);
+  assert.match(read("index.html"),/pickup-chat\.js\?v=[0-9.]+/);
 });

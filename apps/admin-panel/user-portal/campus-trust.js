@@ -43,7 +43,37 @@
     };
   }
 
-  const api = {chronological, claimHistory, claimContext, createWriteGate};
+  // Reuse nodes and their state. Moving/inserting only where needed keeps
+  // the interaction state of unchanged rows, including open native details.
+  function reconcile(parent, rows, update) {
+    const existing = new Map([...parent.children].map(el => [el.dataset.syncId, el]));
+    let cursor = parent.firstElementChild;
+    for (const row of rows) {
+      const previous = existing.get(row.id);
+      const current = update(row, previous);
+      current.dataset.syncId = row.id;
+      if (previous && previous !== current) {
+        previous.replaceWith(current);
+        if (cursor === previous) cursor = current;
+      }
+      if (current !== cursor) parent.insertBefore(current, cursor);
+      cursor = current.nextElementSibling;
+      existing.delete(row.id);
+    }
+    for (const element of existing.values()) element.remove();
+  }
+
+  function messageSnapshot(messages) {
+    const byId = new Map();
+    for (const item of messages) {
+      const previous = byId.get(item.id);
+      if (!previous || (item.revision ?? 0) >= (previous.revision ?? 0))
+        byId.set(item.id, item);
+    }
+    return chronological([...byId.values()], item => item.createdAtUtc);
+  }
+
+  const api = {chronological, claimHistory, reconcile, messageSnapshot, claimContext, createWriteGate};
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (root) root.KayipCampusTrust = api;
 })(typeof window === "undefined" ? null : window);

@@ -20,5 +20,5 @@ test("invalid notification timestamps are not rendered as real dates", () => {
 test("notification card uses normalized UTC date and versioned module", () => {
   const read = n => fs.readFileSync(path.join(__dirname,"../user-portal",n),"utf8");
   assert.ok(read("notifications.js").includes('create("time", instant ? {datetime:instant.toISOString()} : {}, formatNotificationUtc(item.createdAtUtc))'));
-  assert.ok(read("index.html").includes('src="./notifications.js?v=5.33.24"'));
+  assert.ok(read("index.html").includes('src="./notifications.js?'));
 });
