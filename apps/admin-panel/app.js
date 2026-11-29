@@ -18,6 +18,7 @@
     dialogPending: false,
     detailAbort: null,
     viewLoadSerial: 0,
+    viewLoad: null,
     viewAbort: null
   };
   const mobile = matchMedia("(max-width: 820px)");
@@ -197,6 +198,7 @@
   function resetSession() {
     previewSession?.clear("admin");
     state.viewLoadSerial++;
+    state.viewLoad = null;
     abortDetail();
     stopMotion();
     closeMenu();
@@ -213,7 +215,7 @@
     $("skip-link").hidden = true;
     $("sign-in").hidden = false;
     closeDialog(false);
-    clear($("view-content"));
+    clear($("view-content")).setAttribute("aria-busy", "false");
     toast("");
     $("email").focus();
   }
@@ -251,9 +253,11 @@
   }
   function setView(view) {
     if (!titles[view] || !ability(viewCapabilities[view]) || state.dialogPending) return;
+    if (document.body.dataset.view !== view) {
+      state.offset = 0;
+      state.filters = {};
+    }
     state.view = view;
-    state.offset = 0;
-    state.filters = {};
     $("menu").querySelectorAll("[data-view]").forEach((button) => {
       const active = button.dataset.view === view;
       button.classList.toggle("active", active);
@@ -264,14 +268,28 @@
     loadView();
     $("section-title").focus();
   }
-  async function loadView({focusSelector} = {}) {
+  function loadView({focusSelector, force = false} = {}) {
     if (!state.session) return;
+    if (state.view === "studentApplications") state.filters.status ??= "pending";
+    if (state.view === "moderation") state.filters.status ??= "Pending";
+    const key = JSON.stringify([state.view, state.offset, state.filters]);
+    if (!force && state.viewLoad?.key === key) return state.viewLoad.promise;
+    const promise = renderView(focusSelector);
+    state.viewLoad = {key, promise};
+    const finish = () => { if (state.viewLoad?.promise === promise) state.viewLoad = null; };
+    promise.then(finish, finish);
+    return promise;
+  }
+  async function renderView(focusSelector) {
     const serial = ++state.viewLoadSerial;
     abortDetail();
     stopMotion();
     state.viewAbort?.abort();
     state.viewAbort = new AbortController();
-    $("view-content").setAttribute("aria-busy", "true");
+    const content = $("view-content");
+    const results = filteredResults();
+    const loadingRegion = results || content;
+    loadingRegion.setAttribute("aria-busy", "true");
     document.body.dataset.view = state.view;
     const [eyebrow, title, desc] = titles[state.view];
     $("section-eyebrow").textContent = eyebrow;
@@ -279,7 +297,7 @@
     $("section-description").textContent = desc;
     toast("");
     toast("Veriler yükleniyor…");
-    clear($("view-content")).append(make("div", "loading", "Kayıtlar hazırlanıyor…"));
+    clear(loadingRegion).append(make("div", "loading", "Kayıtlar hazırlanıyor…"));
     const currentView = state.view;
     try {
       // Permission changes take effect immediately in the API; UI also refreshes
@@ -296,6 +314,11 @@
         throw error;
       }
       if (serial !== state.viewLoadSerial) return;
+      if (!ability(viewCapabilities[state.view])) {
+        resetSession();
+        $("login-error").textContent = "Bu işlem için yetkiniz bulunmuyor.";
+        return;
+      }
       if (state.view !== currentView) { setView(state.view); return; }
       if (currentView === "overview") await showOverview();
       if (currentView === "reports") await showReports();
@@ -306,7 +329,7 @@
       if (currentView === "audit") await showAudit();
       if (serial !== state.viewLoadSerial) return;
       toast("");
-      settle($("view-content"));
+      settle(filteredResults() || content);
       if (focusSelector && document.activeElement === document.body) {
         ($("view-content").querySelector(focusSelector + ":not(:disabled)") || $("section-title")).focus();
       }
@@ -317,11 +340,13 @@
         $("login-error").textContent = error.message;
         return;
       }
-      clear($("view-content")).append(make("div", "empty", "Veriler yüklenemedi."));
+      clear(error.status === 403 ? content : loadingRegion).append(make("div", "empty", "Veriler yüklenemedi."));
       toast(error.message || "Bilinmeyen hata.", true, error.status);
     } finally {
-      if (serial === state.viewLoadSerial)
-        $("view-content").setAttribute("aria-busy", "false");
+      if (serial === state.viewLoadSerial) {
+        loadingRegion.setAttribute("aria-busy", "false");
+        content.setAttribute("aria-busy", "false");
+      }
     }
   }
   function badge(text, context = "") {
@@ -374,6 +399,7 @@
       select.append(option);
     }
     select.addEventListener("change", () => {
+      if (state.dialogPending || (state.filters[key] ?? "") === select.value) return;
       state.filters[key] = select.value;
       state.offset = 0;
       loadView({focusSelector:`[data-filter=${key}]`});
@@ -392,13 +418,32 @@
       put(top, controls);
     }
     panel.append(top);
+    const results = options.filtered ? make("div", "filter-results") : panel;
+    if (options.filtered) {
+      panel.dataset.filterView = state.view;
+      panel.append(results);
+    }
+    renderTableRows(results, heading, cols, rows, options);
+    return panel;
+  }
+  function filteredResults() {
+    const panel = $("view-content").firstElementChild;
+    return panel?.dataset.filterView === state.view ? panel.querySelector(".filter-results") : null;
+  }
+  function renderFilteredTable(heading, description, columns, rows, controls) {
+    const results = filteredResults();
+    if (results) renderTableRows(clear(results), heading, columns, rows, {filtered:true, paged:true});
+    else clear($("view-content")).append(makeTable(heading, description, columns, rows,
+      {controls:controls(), filtered:true, paged:true}));
+  }
+  function renderTableRows(results, heading, cols, rows, options) {
     if (!rows.length) {
       const empty = make("div", "empty");
       const symbol = make("span", "empty-symbol", "≡");
       symbol.setAttribute("aria-hidden", "true");
       put(empty, symbol, put(make("div"), make("strong", "", "Kayıt bulunamadı"),
-        make("span", "", options.controls?.length ? "Bu filtreye uygun veri bulunmuyor." : "Bu bölümde görüntülenecek kayıt bulunmuyor.")));
-      panel.append(empty);
+        make("span", "", (options.filtered || options.controls?.length) ? "Bu filtreye uygun veri bulunmuyor." : "Bu bölümde görüntülenecek kayıt bulunmuyor.")));
+      results.append(empty);
     } else {
       const wrap = make("div", "table-wrap");
       const table = make("table");
@@ -433,10 +478,9 @@
       }
       put(table, thead, tbody);
       wrap.append(table);
-      panel.append(wrap);
+      results.append(wrap);
     }
-    if (options.paged) panel.append(pageBar(rows.length));
-    return panel;
+    if (options.paged) results.append(pageBar(rows.length));
   }
   function query(filters) {
     const params = new URLSearchParams();
@@ -546,7 +590,7 @@
         return bar;
       } }
     ];
-    const controls = [
+    const controls = () => [
       filterSelect("İlan durumu", "status", [
         ["", "Tüm durumlar"], ["Active", "Aktif"], ["Resolved", "Çözüldü"], ["Cancelled", "İptal"]
       ]),
@@ -557,8 +601,7 @@
         ["", "Görünürlük: Tümü"], ["false", "Görünür"], ["true", "Gizli"]
       ])
     ];
-    clear($("view-content")).append(makeTable("İlan kayıtları", "Filtrelenmiş ve yetkili görünüm", columns, rows,
-      { controls, paged: true }));
+    renderFilteredTable("İlan kayıtları", "Filtrelenmiş ve yetkili görünüm", columns, rows, controls);
   }
   // Do not invent a title when connected to an older API or incomplete data.
   function claimReportTitle(value) {
@@ -581,13 +624,12 @@
           ["İncelendi",r.reviewedAtUtc ? date(r.reviewedAtUtc) : "Henüz incelenmedi"],["Teslim",r.deliveredAtUtc ? date(r.deliveredAtUtc) : "Henüz teslim edilmedi"]
         ])) }
     ];
-    const controls = [filterSelect("Sahiplik talebi durumu", "status", [
+    const controls = () => [filterSelect("Sahiplik talebi durumu", "status", [
       ["", "Tüm talepler"], ["Pending", "Bekleyen"], ["Approved", "Onaylanan"],
       ["Rejected", "Reddedilen"], ["Cancelled", "İptal"], ["Delivered", "Teslim"]
     ])];
-    clear($("view-content")).append(makeTable("Sahiplik başvuruları",
-      "Bu ekranda sahiplik doğrulama veya teslim onayı verilemez.", columns, rows,
-      { controls, paged: true }));
+    renderFilteredTable("Sahiplik başvuruları",
+      "Bu ekranda sahiplik doğrulama veya teslim onayı verilemez.", columns, rows, controls);
   }
   async function showModeration() {
     const status = state.filters.status || "Pending";
@@ -614,12 +656,11 @@
         return wrap;
       } }
     ];
-    const controls = [filterSelect("Şikâyet durumu", "status", [
+    const controls = () => [filterSelect("Şikâyet durumu", "status", [
       ["Pending", "Bekleyen"], ["Escalated", "Üst inceleme"], ["Dismissed", "Reddedilen"]
     ])];
-    clear($("view-content")).append(makeTable("Şikâyet incelemeleri",
-      "Tarafı olduğunuz dosyalar üzerinde karar veremezsiniz.", cols, rows,
-      { controls, paged: true }));
+    renderFilteredTable("Şikâyet incelemeleri",
+      "Tarafı olduğunuz dosyalar üzerinde karar veremezsiniz.", cols, rows, controls);
   }
   async function showUsers() {
     const rows = await http("GET", "/api/v1/admin/users" + query({}));
@@ -766,7 +807,11 @@
     state.dialogAction = null;
     const trigger = state.dialogTrigger;
     state.dialogTrigger = null;
-    if ($("action-dialog").open) $("action-dialog").close();
+    const dialog = $("action-dialog");
+    if (dialog.open) {
+      for (const animation of dialog.getAnimations?.() ?? []) animation.cancel();
+      dialog.close();
+    }
     clear($("dialog-fields"));
     if (restoreFocus && trigger?.isConnected) trigger.focus();
   }
@@ -821,9 +866,9 @@
     }
     if (serial !== state.viewLoadSerial || token !== state.token) return;
     closeDialog(false);
-    const reload = loadView();
+    const reload = loadView({force:true});
     const reloadSerial = state.viewLoadSerial;
-    $("section-title").focus();
+    (filteredResults()?.closest(".panel").querySelector("[data-filter]") || $("section-title")).focus();
     await reload;
     if (state.viewLoadSerial === reloadSerial && state.token === token &&
         !$("toast").classList.contains("error")) {
@@ -872,7 +917,6 @@
   }
   async function showStudentApplications() {
     if (!ability("bootstrapStudentApplications")) throw new Error("Başvuru yönetimi yetkiniz yok.");
-    if (!Object.hasOwn(state.filters, "status")) state.filters.status = "pending";
     const rows = await http("GET", "/api/v1/admin/student-applications" + query({status: state.filters.status}));
     const columns = [
       {label: "ÖĞRENCİ", important: true, render: r => safeText(r.displayName)},
@@ -882,12 +926,12 @@
       {label: "BAŞVURU TARİHİ", render: r => studentDate(r.createdAtUtc)},
       {label: "İŞLEM", render: r => actionButton("İncele", () => inspectStudentApplication(r))}
     ];
-    const controls = [filterSelect("Başvuru durumu", "status", [
+    const controls = () => [filterSelect("Başvuru durumu", "status", [
       ["pending", "Onay bekleyen"], ["approved", "Onaylanan"], ["rejected", "Reddedilen"], ["", "Tümü"]
     ])];
-    clear($("view-content")).append(makeTable("Öğrenci başvuruları",
+    renderFilteredTable("Öğrenci başvuruları",
       "Öğrencilik ve başvuru sahipliği bağımsız şekilde doğrulanmalıdır. OBS şifresi istemeyin.",
-      columns, rows, {controls, paged: true}));
+      columns, rows, controls);
   }
   function inspectStudentApplication(item) {
     if (!ability("bootstrapStudentApplications") || $("action-dialog").open || state.dialogPending) return;
