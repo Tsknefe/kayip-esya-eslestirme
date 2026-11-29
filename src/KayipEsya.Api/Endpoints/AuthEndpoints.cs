@@ -28,6 +28,7 @@ public static class AuthEndpoints
             .WithMetadata(new AuthAbuseProtection.IpQuotaMarker(AuthAbuseProtection.IpQuota.Login));
         auth.MapPost("/student-token", StudentLoginAsync)
             .WithMetadata(new AuthAbuseProtection.IpQuotaMarker(AuthAbuseProtection.IpQuota.Login));
+        auth.MapStudentRegistrationEndpoints();
         auth.MapGet("/me", MeAsync).RequireAuthorization();
         return app;
     }
@@ -39,8 +40,18 @@ public static class AuthEndpoints
 
     private static async Task<IResult> RegisterAsync(
         RegisterRequest request, AppDbContext db, IPasswordHasher<AppUser> hasher,
+        IWebHostEnvironment environment, IConfiguration configuration,
         CancellationToken ct)
     {
+        if (!StudentRegistrationEndpoints.DraftRegistrationEnabled(environment, configuration))
+            return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+
+        if (StudentRegistrationEndpoints.ValidateLegalEvidence(
+            request.PrivacyAcknowledged, request.TermsAccepted,
+            request.PrivacyNoticeVersion, request.PrivacyNoticeSha256,
+            request.TermsVersion, request.TermsSha256) is { } evidenceError)
+            return evidenceError;
+
         string email = (request.Email ?? "").Trim().ToLowerInvariant();
         string name = (request.DisplayName ?? "").Trim();
         if (!MailAddress.TryCreate(email, out var parsed) || parsed.Address != email || email.Length > 254)
@@ -56,6 +67,8 @@ public static class AuthEndpoints
             return RegistrationReceived();
 
         db.Users.Add(user);
+        db.RegistrationLegalAcceptances.Add(
+            StudentRegistrationEndpoints.CreateAcceptance(user.Id, DateTime.UtcNow));
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateException ex) when (
             ex.InnerException is PostgresException
@@ -63,7 +76,8 @@ public static class AuthEndpoints
                 SqlState: PostgresErrorCodes.UniqueViolation,
                 ConstraintName: "IX_Users_Email"
             } ||
-            ex.InnerException is SqliteException { SqliteExtendedErrorCode: 2067 })
+            (ex.InnerException is SqliteException { SqliteExtendedErrorCode: 2067 } sqlite &&
+             sqlite.Message.Contains("Users.Email")))
         {
             // Concurrent duplicate email; do not hide unrelated database errors.
             return RegistrationReceived();

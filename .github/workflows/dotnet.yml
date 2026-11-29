@@ -49,3 +49,15 @@ jobs:
       - name: Verify shared login quota
         shell: powershell
         run: .\tests\e2e\Run-SharedLoginQuotaSmoke.ps1 -RepoRoot "$env:GITHUB_WORKSPACE"
+
+      - name: Verify registration legal and student application gates
+        shell: powershell
+        run: |
+          foreach ($mode in @('Disabled','Production','Enabled')) {
+            foreach ($name in @('Run-RegistrationLegalGateSmoke.ps1','Run-StudentRegistrationSmoke.ps1')) {
+              powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\tests\e2e\$name" -RepoRoot "$env:GITHUB_WORKSPACE" -Mode $mode
+              if ($LASTEXITCODE -ne 0) {
+                throw "Registration security failed: $name / $mode"
+              }
+            }
+          }

@@ -16,7 +16,7 @@ $oldDotnetEnv = [Environment]::GetEnvironmentVariable('DOTNET_ENVIRONMENT', 'Pro
 $oldJwtSecret = [Environment]::GetEnvironmentVariable('Jwt__Secret', 'Process')
 # Always isolate the child test API from a developer's live PostgreSQL / workers.
 $script:extraEnv = @{}
-foreach ($name in @('Database__Provider','Redis__Enabled','RabbitMq__Enabled',
+foreach ($name in @('StudentApplications__EnableDraftRegistration','Database__Provider','Redis__Enabled','RabbitMq__Enabled',
     'Elasticsearch__Enabled','Observability__Enabled','PhotoStorage__Root',
     'LocalAi__Enabled','LocalAi__BaseUrl')) {
     $script:extraEnv[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
@@ -29,7 +29,11 @@ function Check([string]$Label, [bool]$Condition) {
     Write-Host ('  [OK] ' + $Label) -ForegroundColor Green
 }
 
+. (Join-Path $PSScriptRoot 'RegistrationEvidenceFixture.ps1')
 function Send-Api([string]$Method, [string]$Path, [object]$Payload = $null, [string]$Token = '') {
+    if ($Method -eq 'POST' -and $Path -ceq '/api/v1/auth/register') {
+        $Payload = Add-TestRegistrationEvidence $script:baseUrl $Payload
+    }
     $headers = @{}
     if ($Token) { $headers['Authorization'] = 'Bearer ' + $Token }
     $request = @{
@@ -150,6 +154,7 @@ try {
     $env:PhotoStorage__Root = Join-Path $script:tempDirectory 'photos'
     $env:ASPNETCORE_ENVIRONMENT = 'Development'
     $env:DOTNET_ENVIRONMENT = 'Development'
+    $env:StudentApplications__EnableDraftRegistration = 'true'
     # Create an ephemeral JWT signing secret only for the E2E child process.
     $randomKey = New-Object byte[] 48
     $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()

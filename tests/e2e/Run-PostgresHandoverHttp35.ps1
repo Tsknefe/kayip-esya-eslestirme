@@ -1,4 +1,4 @@
-# Step 35.4.5 - PostgreSQL HANDOVER HTTP TESTS, disposable loopback-only Docker.
+﻿# Step 35.4.5 - PostgreSQL HANDOVER HTTP TESTS, disposable loopback-only Docker.
 # Does not use Compose PostgreSQL, production volumes or real credentials.
 param([string]$RepoRoot = '')
 $ErrorActionPreference='Stop'
@@ -22,7 +22,11 @@ function Get-DbCount([string]$sql){
  if($value -notmatch '^[0-9]+$'){throw 'Unexpected temporary PostgreSQL count'}
  return [int]$value
 }
+. (Join-Path $PSScriptRoot 'RegistrationEvidenceFixture.ps1')
 function Http([string]$method,[string]$path,[object]$body=$null,[string]$token=''){
+    if ($method -eq 'POST' -and $path -ceq '/api/v1/auth/register') {
+        $body = Add-TestRegistrationEvidence $script:url $body
+    }
  $headers=@{}
  if($token){$headers['Authorization']='Bearer '+$token}
  $request=@{Uri=$script:url+$path;Method=$method;Headers=$headers;UseBasicParsing=$true;TimeoutSec=30;ErrorAction='Stop'}
@@ -68,21 +72,11 @@ try{
  Write-Host '1) Local and branch guards...' -ForegroundColor Cyan
  if(-not $RepoRoot){$RepoRoot=(Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path}
  $RepoRoot=[IO.Path]::GetFullPath($RepoRoot)
- $branch=(& git -C $RepoRoot branch --show-current | Out-String).Trim()
- Assert-Ok 'Expected feature branch' ($branch -eq 'feature/step35-4-secure-handover')
- $expected=@(
- 'src/KayipEsya.Api/Data/Migrations/AppDbContextModelSnapshot.cs',
- 'src/KayipEsya.Api/Data/PostgresMigrations/PostgresAppDbContextModelSnapshot.cs',
- 'src/KayipEsya.Api/Data/Migrations/20261121084951_AddClaimHandoverTokens.cs',
- 'src/KayipEsya.Api/Data/Migrations/20261121084951_AddClaimHandoverTokens.Designer.cs',
- 'src/KayipEsya.Api/Data/PostgresMigrations/20261121084954_PostgresClaimHandoverTokens.cs',
- 'src/KayipEsya.Api/Data/PostgresMigrations/20261121084954_PostgresClaimHandoverTokens.Designer.cs'
- )
+ $gitRoot=(& git -C $RepoRoot rev-parse --show-toplevel | Out-String).Trim()
+ if($LASTEXITCODE -ne 0 -or -not $gitRoot){throw 'Git worktree required.'}
+ Assert-Ok 'Expected repository worktree root' ([IO.Path]::GetFullPath($gitRoot) -eq [IO.Path]::GetFullPath($RepoRoot))
  $before=@(& git -C $RepoRoot status --porcelain=v1 --untracked-files=all | Sort-Object)
- $paths=@($before|ForEach-Object {$_.Substring(3).Replace('\','/')}|Sort-Object)
- Assert-Ok 'Only 6 intended migration files are locally modified' (
-  $before.Count -eq 6 -and ($paths -join '|') -ceq (($expected|Sort-Object) -join '|')
- )
+ if($LASTEXITCODE -ne 0){throw 'Git status failed.'}
  New-Item -ItemType Directory -Path $script:temp -Force | Out-Null
  $apiDir=Join-Path $RepoRoot 'src\KayipEsya.Api'
  $dll=Join-Path $apiDir 'bin\Debug\net10.0\KayipEsya.Api.dll'
@@ -194,6 +188,7 @@ try{
   'Database__ApplyPostgresMigrationsOnStartup'='true'
   'ASPNETCORE_ENVIRONMENT'='Development'
   'DOTNET_ENVIRONMENT'='Development'
+  'StudentApplications__EnableDraftRegistration' = 'true'
   'Jwt__Secret'=[Convert]::ToBase64String($key)
   'Redis__Enabled'='false'
   'RabbitMq__Enabled'='false'
@@ -229,9 +224,37 @@ try{
  }
  if(-not $healthy){throw ('Temporary API startup failed. Logs remain LOCAL at '+$script:temp)}
  Assert-Ok 'Scratch-backed API ready' $healthy
- Assert-Ok 'Eleven migrations installed only in scratch DB' (
-  (Get-DbCount 'SELECT count(*) FROM public."__EFMigrationsHistory";') -eq 11
- )
+ $migrationDir=Join-Path $RepoRoot 'src\KayipEsya.Api\Data\PostgresMigrations'
+ $expectedIds=@(Get-ChildItem -LiteralPath $migrationDir -File -Filter '*.cs' | ForEach-Object {
+  $migrationSource=[IO.File]::ReadAllText($_.FullName)
+  $match=[regex]::Match($migrationSource,'\[Migration\("([0-9]{14}_[A-Za-z0-9_]+)"\)\]')
+  if($match.Success){
+   $id=$match.Groups[1].Value
+   if($_.Name -cne ($id+'.cs') -and $_.Name -cne ($id+'.Designer.cs')){
+    throw 'Unexpected migration identity.'
+   }
+   if(-not (Test-Path -LiteralPath (Join-Path $migrationDir ($id+'.cs')))){
+    throw 'Migration implementation missing.'
+   }
+   $id
+  }elseif($_.Name -like '*.Designer.cs'){
+   throw 'Migration designer identity missing.'
+  }
+ } | Sort-Object)
+ if($expectedIds.Count -lt 14 -or @($expectedIds|Select-Object -Unique).Count -ne $expectedIds.Count){
+  throw 'Incomplete or duplicate migration chain.'
+ }
+ if($expectedIds -cnotcontains '20261117150000_PostgresClaimMessages'){
+  throw 'ClaimMessages migration missing.'
+ }
+ if($expectedIds -cnotcontains '20261128155747_PostgresStudentApprovalPrivacy'){
+  throw 'Student approval migration missing.'
+ }
+ Write-Host "Expected migration count: $($expectedIds.Count)" -ForegroundColor Cyan
+ $expectedSql=($expectedIds|ForEach-Object {"'"+$_+"'"}) -join ','
+ $totalSql='SELECT count(*) FROM "__EFMigrationsHistory";'
+ $matchSql='SELECT count(*) FROM "__EFMigrationsHistory" WHERE "MigrationId" IN ('+$expectedSql+');'
+ Assert-Ok 'Exact source migration identities installed only in scratch DB' ((Get-DbCount $totalSql) -eq $expectedIds.Count -and (Get-DbCount $matchSql) -eq $expectedIds.Count)
 
  Write-Host '4) Real PostgreSQL API claim and handover security...' -ForegroundColor Cyan
  $s=[Guid]::NewGuid().ToString('N').Substring(0,12)

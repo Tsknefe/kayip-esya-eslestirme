@@ -27,7 +27,7 @@
     window.location.pathname.startsWith("/demo/admin/");
   const viewCapabilities = {
     overview: "canViewDashboard", reports: "canViewReports", claims: "canViewClaims",
-    moderation: "canReviewModeration", users: "canViewUsers", audit: "canViewAudit"
+    moderation: "canReviewModeration", users: "canViewUsers", audit: "canViewAudit", studentApplications: "bootstrapStudentApplications"
   };
   const titles = {
     overview: ["KONTROL MERKEZİ", "Genel bakış", "Kayıp eşya kayıtları ve teslim süreçlerinin özeti"],
@@ -35,7 +35,8 @@
     claims: ["TESLİM SÜREÇLERİ", "Sahiplik talepleri", "Bekleyen ve tamamlanan sahiplik başvuruları"],
     moderation: ["GÜVENLİK", "Moderasyon", "Şikâyetleri bağımsız biçimde değerlendirin"],
     users: ["ERİŞİM YÖNETİMİ", "Kullanıcılar", "Görevli ve yönetici rollerini inceleyin"],
-    audit: ["DENETİM", "Denetim kayıtları", "Rol ve ilan görünürlüğü değişiklikleri"]
+    studentApplications: ["ERİŞİM YÖNETİMİ", "Öğrenci başvuruları", "Öğrenci kayıt başvurularını inceleyin ve sonuçlandırın"],
+    audit: ["DENETİM", "Denetim kayıtları", "Hesap, ilan görünürlüğü ve öğrenci başvuru kararları"]
   };
 
   function make(tag, className, text) {
@@ -79,7 +80,11 @@
     if (value === "Pending" && context === "moderation") return "İnceleme bekliyor";
     return Object.hasOwn(adminLabels, value) ? adminLabels[value] : safeText(value);
   }
-  function ability(name) { return !!(state.session && state.session.capabilities[name]); }
+  function ability(name) {
+    if (name === "bootstrapStudentApplications")
+      return state.session?.bootstrapAdministrator === true;
+    return !!(state.session && state.session.capabilities[name]);
+  }
   function settle(element) {
     if (reduced.matches || typeof element.animate !== "function") return;
     const animation = element.animate([{transform:"translateY(5px)"}, {transform:"none"}],
@@ -297,6 +302,7 @@
       if (currentView === "claims") await showClaims();
       if (currentView === "moderation") await showModeration();
       if (currentView === "users") await showUsers();
+      if (currentView === "studentApplications") await showStudentApplications();
       if (currentView === "audit") await showAudit();
       if (serial !== state.viewLoadSerial) return;
       toast("");
@@ -637,19 +643,22 @@
     clear($("view-content")).append(makeTable("Kullanıcı hesapları",
       "Kayıtlı roller gösterilir. Başlangıç yöneticisi yetkisi yapılandırmadan gelir; rol ataması yalnızca bu yetkiye aittir.", cols, rows,
       { paged: true, controls: state.session.bootstrapAdministrator === true
-        ? [actionButton("Öğrenci hesabı oluştur", createStudent)]
+        ? [actionButton("Öğrenci başvuruları", () => setView("studentApplications"))]
         : [] }));
   }
   async function showAudit() {
     if (!ability("canViewAudit")) throw new Error("Denetim yetkisi bulunmuyor.");
-    const [roles, visibility] = await Promise.all([
+    const [roles, visibility, studentDecisions] = await Promise.all([
       http("GET", "/api/v1/admin/audit" + query({})),
-      http("GET", "/api/v1/admin/visibility-audit" + query({}))
+      http("GET", "/api/v1/admin/visibility-audit" + query({})),
+      ability("bootstrapStudentApplications")
+        ? http("GET", "/api/v1/admin/student-application-decisions" + query({}))
+        : Promise.resolve([])
     ]);
     const roleTable = makeTable("Hesap ve rol işlemleri", "Yetkili hesap işlemlerinin denetim geçmişi",
       [
         { label: "HEDEF", render: (r) => safeText(r.targetUserId) },
-        { label: "İŞLEM", render: (r) => r.action === "student_account_created" ? "Öğrenci hesabı oluşturuldu" : r.action === "user_role_changed" ? "Rol değişikliği" : safeText(r.action) },
+        { label: "İŞLEM", render: (r) => r.action === "student_application_approved" ? "Öğrenci başvurusu onaylandı" : r.action === "student_account_created" ? "Öğrenci hesabı oluşturuldu" : r.action === "user_role_changed" ? "Rol değişikliği" : safeText(r.action) },
         { label: "ESKİ ROL", render: (r) => badge(r.oldRole) },
         { label: "YENİ ROL", render: (r) => badge(r.newRole) },
         { label: "İŞLEM YAPAN", render: (r) => safeText(r.actorId) },
@@ -664,7 +673,19 @@
         { label: "ZAMAN", render: (r) => date(r.occurredAtUtc) }
       ], visibility);
     const container = clear($("view-content"));
-    put(container, roleTable, visTable, pageBar(Math.max(roles.length, visibility.length)));
+    put(container, roleTable, visTable);
+    if (ability("bootstrapStudentApplications")) {
+      container.append(makeTable("Öğrenci başvuru kararları",
+        "Sonuçlandırılan öğrenci başvurularının karar geçmişi",
+        [
+          {label: "BAŞVURU", render: r => safeText(r.applicationId)},
+          {label: "KARAR", render: r => badge(studentStatus(r.status))},
+          {label: "GEREKÇE", render: r => studentReason(r.decisionReasonCode)},
+          {label: "İNCELEYEN", render: r => safeText(r.reviewerDisplayName || r.reviewedByUserId)},
+          {label: "KARAR TARİHİ", render: r => studentDate(r.reviewedAtUtc)}
+        ], studentDecisions));
+    }
+    container.append(pageBar(Math.max(roles.length, visibility.length, studentDecisions.length)));
   }
   function dialogField(id, label, type, options) {
     const wrapper = make("div");
@@ -820,31 +841,100 @@
     put(clear($("dialog-fields")), grid, ...notes.filter(Boolean).map(note => make("p", "detail-note", note)));
     displayDialog();
   }
-  function createStudent() {
-    if (state.session?.bootstrapAdministrator !== true) return;
-
-    openDialog(
-      "Öğrenci hesabı oluştur",
-      "Öğrencilik bilgilerini doğrulayın. Üniversitenin OBS şifresini istemeyin. Bu işlem denetim kayıtlarına yazılır.",
-      [
-        ["student-name", "Ad soyad", "text"],
-        ["student-number", "Öğrenci numarası", "text"],
-        ["student-email", "E-posta", "email"],
-        ["student-password", "Uygulama şifresi", "password"]
-      ],
-      "Hesap oluştur",
-      async values => {
-        if (state.session?.bootstrapAdministrator !== true)
-          throw new Error("Öğrenci oluşturma yetkiniz yok.");
-
-        await http("POST", "/api/v1/admin/students", {
-          displayName: values["student-name"],
-          studentNumber: values["student-number"],
-          email: values["student-email"],
-          password: values["student-password"]
-        });
-      }
-    );
+  const studentReasons = Object.freeze({
+    verified: "Kimlik ve başvuru sahipliği doğrulandı",
+    identity_not_verified: "Öğrenci kimliği doğrulanamadı",
+    applicant_control_not_verified: "Başvuru sahipliği doğrulanamadı",
+    not_eligible: "Başvuru koşulları karşılanmıyor",
+    duplicate_account: "Mükerrer hesap",
+    invalid_application: "Geçersiz başvuru"
+  });
+  function studentReason(value) {
+    return Object.hasOwn(studentReasons, value) ? studentReasons[value] : "—";
+  }
+  function studentDate(value) {
+    if (typeof value !== "string" || !value) return "—";
+    // SQLite can materialize a UTC DateTime with an unspecified Kind.
+    // Treat only unqualified ISO timestamps from the *AtUtc API fields as UTC.
+    const utc = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(value)
+      ? value + "Z" : value;
+    const parsed = new Date(utc);
+    if (Number.isNaN(parsed.getTime())) return "—";
+    return new Intl.DateTimeFormat("tr-TR", {
+      timeZone: "Europe/Istanbul", year: "numeric", month: "short", day: "2-digit",
+      hour: "2-digit", minute: "2-digit"
+    }).format(parsed);
+  }
+  function studentStatus(value) {
+    const statuses = {0: "Pending", 1: "Approved", 2: "Rejected",
+      Pending: "Pending", Approved: "Approved", Rejected: "Rejected"};
+    return Object.hasOwn(statuses, value) ? statuses[value] : "—";
+  }
+  async function showStudentApplications() {
+    if (!ability("bootstrapStudentApplications")) throw new Error("Başvuru yönetimi yetkiniz yok.");
+    if (!Object.hasOwn(state.filters, "status")) state.filters.status = "pending";
+    const rows = await http("GET", "/api/v1/admin/student-applications" + query({status: state.filters.status}));
+    const columns = [
+      {label: "ÖĞRENCİ", important: true, render: r => safeText(r.displayName)},
+      {label: "NUMARA", render: r => safeText(r.studentNumber)},
+      {label: "E-POSTA", render: r => safeText(r.email)},
+      {label: "DURUM", render: r => badge(studentStatus(r.status))},
+      {label: "BAŞVURU TARİHİ", render: r => studentDate(r.createdAtUtc)},
+      {label: "İŞLEM", render: r => actionButton("İncele", () => inspectStudentApplication(r))}
+    ];
+    const controls = [filterSelect("Başvuru durumu", "status", [
+      ["pending", "Onay bekleyen"], ["approved", "Onaylanan"], ["rejected", "Reddedilen"], ["", "Tümü"]
+    ])];
+    clear($("view-content")).append(makeTable("Öğrenci başvuruları",
+      "Öğrencilik ve başvuru sahipliği bağımsız şekilde doğrulanmalıdır. OBS şifresi istemeyin.",
+      columns, rows, {controls, paged: true}));
+  }
+  function inspectStudentApplication(item) {
+    if (!ability("bootstrapStudentApplications") || $("action-dialog").open || state.dialogPending) return;
+    const rows = [
+      ["Ad soyad", item.displayName], ["Öğrenci numarası", item.studentNumber],
+      ["E-posta", item.email], ["Durum", adminLabel(studentStatus(item.status))],
+      ["Başvuru tarihi", studentDate(item.createdAtUtc)],
+      ["Aydınlatma sürümü", item.privacyNoticeVersion],
+      ["Bilgilendirme teyidi", studentDate(item.privacyAcknowledgedAtUtc)],
+      ["Üyelik koşulları sürümü", item.termsVersion],
+      ["Üyelik kabulü", studentDate(item.termsAcceptedAtUtc)],
+      ["Karar tarihi", studentDate(item.reviewedAtUtc)],
+      ["İnceleyen", item.reviewerDisplayName || item.reviewedByUserId],
+      ["Karar gerekçesi", studentReason(item.decisionReasonCode)]
+    ];
+    showReadOnly("Öğrenci başvurusu", "Başvuru ve belge teyidi bilgileri.", rows);
+    if (!$("action-dialog").open || state.dialogAction || studentStatus(item.status) !== "Pending") return;
+    const actions = make("div", "toolbar");
+    const trigger = state.dialogTrigger;
+    put(actions,
+      actionButton("Onayla", () => { closeDialog(false); trigger?.focus(); reviewStudentApplication(item, true); }),
+      actionButton("Reddet", () => { closeDialog(false); trigger?.focus(); reviewStudentApplication(item, false); }, true));
+    $("dialog-fields").append(actions);
+  }
+  function reviewStudentApplication(item, approve) {
+    if (!ability("bootstrapStudentApplications") || studentStatus(item.status) !== "Pending") return;
+    const fields = approve ? [
+      ["review-identity", "Öğrenci kimliğini bağımsız olarak doğruladım", "select", [["", "Seçiniz"], ["yes", "Doğruladım"]]],
+      ["review-control", "Başvuru ve e-posta sahipliğini bağımsız olarak doğruladım", "select", [["", "Seçiniz"], ["yes", "Doğruladım"]]]
+    ] : [["review-reason", "Ret gerekçesi", "select", [["", "Seçiniz"], ...Object.entries(studentReasons).filter(([key]) => key !== "verified")]]];
+    openDialog(approve ? "Başvuruyu onayla" : "Başvuruyu reddet",
+      safeText(item.displayName) + " · " + safeText(item.studentNumber) +
+      (approve ? ". Bu işlem öğrenci hesabını açar. Gerçek doğrulama yapılmadan onay vermeyin." : ". Bu işlem öğrenci hesabı oluşturmaz."),
+      fields, approve ? "Onayı kaydet" : "Ret kararını kaydet", async values => {
+        if (!ability("bootstrapStudentApplications")) throw new Error("Başvuru yönetimi yetkiniz yok.");
+        let payload;
+        if (approve) {
+          if (values["review-identity"] !== "yes" || values["review-control"] !== "yes")
+            throw new Error("Her iki doğrulama da zorunludur.");
+          payload = {decision: "approve", identityVerified: true, applicantControlVerified: true};
+        } else {
+          const reason = values["review-reason"];
+          if (!Object.hasOwn(studentReasons, reason) || reason === "verified") throw new Error("Ret gerekçesini seçin.");
+          payload = {decision: "reject", reasonCode: reason};
+        }
+        await http("PUT", "/api/v1/admin/student-applications/" + encodeURIComponent(item.id) + "/decision", payload);
+      });
   }
 
   function changeRole(user) {

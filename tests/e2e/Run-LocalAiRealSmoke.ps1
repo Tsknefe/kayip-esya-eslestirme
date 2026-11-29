@@ -8,7 +8,7 @@ $script:process = $null
 $script:ok = $false
 $script:count = 0
 $script:temp = Join-Path ([IO.Path]::GetTempPath()) ('KayipEsya-RealAI-' + [Guid]::NewGuid().ToString('N'))
-$keys = @('Database__Provider','ConnectionStrings__Default','ASPNETCORE_ENVIRONMENT',
+$keys = @('StudentApplications__EnableDraftRegistration','Database__Provider','ConnectionStrings__Default','ASPNETCORE_ENVIRONMENT',
     'DOTNET_ENVIRONMENT','Jwt__Secret','Redis__Enabled','RabbitMq__Enabled',
     'Elasticsearch__Enabled','Observability__Enabled','LocalAi__Enabled',
     'LocalAi__BaseUrl','LocalAi__ChatModel','LocalAi__VisionModel','PhotoStorage__Root')
@@ -21,7 +21,11 @@ function Check([string]$Name, [bool]$Condition) {
     Write-Host ('[OK] ' + $Name) -ForegroundColor Green
 }
 
+. (Join-Path $PSScriptRoot 'RegistrationEvidenceFixture.ps1')
 function Api([string]$Method, [string]$Path, [object]$Data = $null, [string]$Token = '') {
+    if ($Method -eq 'POST' -and $Path -ceq '/api/v1/auth/register') {
+        $Data = Add-TestRegistrationEvidence $script:url $Data
+    }
     $headers = @{}
     if ($Token) { $headers['Authorization'] = 'Bearer ' + $Token }
     $req = @{ Uri = $script:url + $Path; Method = $Method; Headers = $headers;
@@ -103,6 +107,7 @@ try {
     $env:ConnectionStrings__Default = 'Data Source=' + (Join-Path $script:temp 'test.db')
     $env:ASPNETCORE_ENVIRONMENT = 'Development'
     $env:DOTNET_ENVIRONMENT = 'Development'
+    $env:StudentApplications__EnableDraftRegistration = 'true'
     $env:Redis__Enabled = 'false'
     $env:RabbitMq__Enabled = 'false'
     $env:Elasticsearch__Enabled = 'false'

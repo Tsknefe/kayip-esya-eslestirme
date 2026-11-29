@@ -8,8 +8,13 @@
   const core = window.KayipCampusCore;
   const trust = window.KayipCampusTrust;
   const previewSession = window.KayipPreviewSession;
-  const staffMode = window.location.search === "?mode=staff";
-  const studentMode = window.location.search === "?mode=student";
+  function loginModeOf(search) {
+    const modes = new URLSearchParams(search).getAll("mode");
+    return modes.length === 1 && ["staff", "student"].includes(modes[0]) ? modes[0] : "normal";
+  }
+  const loginMode = loginModeOf(window.location.search);
+  const staffMode = loginMode === "staff";
+  const studentMode = loginMode === "student";
   const sessionScope = staffMode ? "staff" : studentMode ? "student" : "portal";
   let writeOnce = trust.createWriteGate();
   const claimTriggers = new WeakMap();
@@ -40,12 +45,12 @@
   let pendingPhotoDeletion, pendingReportStatus;
   const clearNotice = () => { photoConflictReportId = null; $("notice").className=""; $("notice").textContent=""; };
   const noticeTimer = core.createNoticeTimer(clearNotice);
-  const message = (s, error=false, autoDismiss=false) => {
+  const message = (s, error=false, autoDismiss=false, scroll=true) => {
     photoConflictReportId = null;
     const n=$("notice");
     n.textContent=s;
     n.className="show"+(error?" error":"");
-    n.scrollIntoView({block:"nearest",behavior:scrollMotion()});
+    if (scroll) n.scrollIntoView({block:"nearest",behavior:scrollMotion()});
     noticeTimer.show(!error && autoDismiss);
   };
   const hideMessage=()=>{noticeTimer.clear();clearNotice();};
@@ -90,6 +95,11 @@
       const data = await response.json().catch(()=>({}));
       checkCurrent();
       let reason = typeof data.message === "string" ? data.message : (typeof data.title==="string" ? data.title : "HTTP "+response.status);
+      if (response.status === 401 && !token &&
+          ["/api/v1/auth/token", "/api/v1/auth/student-token"].includes(path)) {
+        // Same response for wrong password, unknown, pending and rejected accounts.
+        reason = "Giriş yapılamadı. Giriş bilgilerinizi ve hesap türünü kontrol edip tekrar deneyin.";
+      }
       if (response.status===403) reason="Bu işlem için erişim izniniz yok.";
       if (response.status===409) reason=path.includes("/identity") ? (typeof data.message === "string" ? data.message : "İlanın son sürümü değişti.") : path.includes("/photo/share/") ? (typeof data.message==="string" ? data.message : "Paylaşım güvenlik kontrolü nedeniyle reddedildi.") : "İşlem çakışması: kayıt zaten var veya durumu değişti.";
       if (response.status===429) reason="Çok fazla istek yapıldı; daha sonra tekrar deneyin.";
@@ -123,7 +133,73 @@
     }
   }
   function formValues(form) {return Object.fromEntries(new FormData(form).entries());}
-  function setAuth(register){register = !staffMode && !studentMode && register;$("tab-register").classList.toggle("active",register);$("tab-login").classList.toggle("active",!register);$("tab-login").setAttribute("aria-pressed",String(!register));$("tab-register").setAttribute("aria-pressed",String(register));$("register-form").hidden=!register;$("login-form").hidden=register;hideMessage();}
+  const registration = window.KayipRegistration;
+  let registrationDocs = null, registrationLoad = null, registrationBusy = false;
+  function refreshRegistrationSubmit() {
+    $("registration-submit").disabled = registrationBusy || !registrationDocs ||
+      !$("registration-privacy-check").checked || !$("registration-terms-check").checked;
+  }
+  function clearRegistrationDocuments() {
+    registrationLoad?.abort();
+    registrationLoad = null;
+    registrationDocs = null;
+    $("registration-privacy-check").checked = false;
+    $("registration-terms-check").checked = false;
+    $("registration-legal-fields").disabled = true;
+    $("registration-legal-fields").hidden = true;
+    $("registration-legal-fields").querySelectorAll("details").forEach(d=>d.open=false);
+    for (const id of ["registration-privacy-text", "registration-terms-text", "registration-privacy-version", "registration-terms-version"]) $(id).textContent = "";
+    $("registration-form-status").textContent = "";
+    $("registration-retry").hidden = true;
+    refreshRegistrationSubmit();
+  }
+  async function loadRegistrationDocuments() {
+    clearRegistrationDocuments();
+    const controller = new AbortController();
+    registrationLoad = controller;
+    $("registration-form-status").textContent = "Hukuki belgeler yükleniyor…";
+    try {
+      const data = await request("/api/v1/auth/student-registration-documents", {signal:controller.signal}, null);
+      if (registrationLoad !== controller || $("register-form").hidden) return;
+      registrationDocs = registration.documentsOf(data);
+      $("registration-privacy-text").textContent = registrationDocs.privacyNotice.text;
+      $("registration-terms-text").textContent = registrationDocs.terms.text;
+      $("registration-privacy-version").textContent = "Sürüm: " + registrationDocs.privacyNotice.version;
+      $("registration-terms-version").textContent = "Sürüm: " + registrationDocs.terms.version;
+      $("registration-legal-fields").hidden = false;
+      $("registration-legal-fields").disabled = false;
+      $("registration-form-status").textContent = "Belgeler inceleme taslağıdır. Bu kayıt akışı yalnızca geliştirme testi içindir; gerçek kişisel veri girmeyin.";
+    } catch (err) {
+      if (registrationLoad !== controller || controller.signal.aborted) return;
+      $("registration-form-status").textContent = err.status === 503
+        ? "Yeni kayıtlar şu anda kapalı. Mevcut hesabınızla giriş yapabilirsiniz."
+        : "Hukuki belgeler yüklenemedi. Kayıt göndermek için tekrar deneyin.";
+      $("registration-retry").hidden = false;
+    } finally {
+      if (registrationLoad === controller) refreshRegistrationSubmit();
+    }
+  }
+  function setAuth(register) {
+    if (registrationBusy) return;
+    register = !staffMode && register;
+    $("tab-register").classList.toggle("active",register);
+    $("tab-login").classList.toggle("active",!register);
+    $("tab-login").setAttribute("aria-pressed",String(!register));
+    $("tab-register").setAttribute("aria-pressed",String(register));
+    if (!staffMode) $("login-heading").textContent = studentMode
+      ? (register ? "Öğrenci başvurusu" : "Öğrenci girişi")
+      : (register ? "Normal kullanıcı kaydı" : "Normal kullanıcı girişi");
+    $("register-form").hidden = !register;
+    $("login-form").hidden = register;
+    hideMessage();
+    if (register) {
+      $("login-form").reset();
+      loadRegistrationDocuments();
+    } else {
+      $("register-form").reset();
+      clearRegistrationDocuments();
+    }
+  }
   function showPortalUser() {
     $("identity").textContent = state.user.displayName;
     $("logout").hidden = false;
@@ -153,6 +229,7 @@
       previewSession?.save(sessionScope, state.token);
       showPortalUser();
       await goto("home", {focus:true});
+      if (state.token && state.user) window.scrollTo({top:0, behavior:"instant"});
     } catch (error) {
       logout();
       throw error;
@@ -1764,7 +1841,43 @@
   }
   $("tab-login").addEventListener("click",()=>setAuth(false));$("tab-register").addEventListener("click",()=>setAuth(true));
   $("login-form").addEventListener("submit",async e=>{e.preventDefault();const f=e.currentTarget;const b=f.querySelector("button[type=submit]");b.disabled=true;try{const v=formValues(f);await signin(studentMode ? v.studentNumber : v.email,v.password);}catch(err){message(err.message,true);}finally{b.disabled=false;}});
-  $("register-form").addEventListener("submit",async e=>{e.preventDefault();if(staffMode || studentMode)return;const f=e.currentTarget;const b=f.querySelector("button[type=submit]");b.disabled=true;try{const v=formValues(f);if(!confirm("Yeni hesap oluşturulsun mu?"))return;await request("/api/v1/auth/register",{method:"POST",body:v});f.reset();setAuth(false);message("Kayıt isteği alındı. Hesabın varsa mevcut şifrenle giriş yapabilirsin.");$("login-form").querySelector("input[name=email]")?.focus();}catch(err){message(err.message,true);}finally{b.disabled=false;}});
+  $("registration-privacy-check").addEventListener("change",refreshRegistrationSubmit);
+  $("registration-terms-check").addEventListener("change",refreshRegistrationSubmit);
+  $("registration-retry").addEventListener("click",()=>{if (!registrationBusy) loadRegistrationDocuments();});
+  $("register-form").addEventListener("submit",async e=>{
+    e.preventDefault();
+    const f = e.currentTarget;
+    if (staffMode || f.hidden || registrationBusy || !registrationDocs || !f.reportValidity()) return;
+    let payload;
+    try {
+      payload = registration.payloadOf(formValues(f), registrationDocs, studentMode,
+        $("registration-privacy-check").checked, $("registration-terms-check").checked);
+    } catch (err) { message(err.message,true); return; }
+    registrationBusy = true;
+    $("tab-login").disabled = $("tab-register").disabled = true;
+    refreshRegistrationSubmit();
+    let accepted = false, reloadDocs = false;
+    try {
+      await request(studentMode ? "/api/v1/auth/student-register" : "/api/v1/auth/register",{method:"POST",body:payload});
+      accepted = true;
+    } catch (err) {
+      reloadDocs = err.status === 409 || err.status === 503;
+      message(err.status === 409 ? "Belge sürümleri değişmiş olabilir. Belgeleri yeniden inceleyin." :
+        err.status === 503 ? "Yeni kayıtlar şu anda kapalı." : err.message,true);
+    } finally {
+      registrationBusy = false;
+      $("tab-login").disabled = $("tab-register").disabled = false;
+      f.elements.password.value = "";
+      refreshRegistrationSubmit();
+    }
+    if (accepted) {
+      setAuth(false);
+      $("login-identifier").focus({preventScroll:true});
+      message(studentMode ? "Başvuru isteği alındı. Yeni öğrenci hesabı için yönetici onayı gerekir." :
+        "Kayıt isteği alındı. Hesabınız varsa mevcut şifrenizle giriş yapabilirsiniz.", false, true, false);
+      window.scrollTo({top:0, behavior:"instant"});
+    } else if (reloadDocs) loadRegistrationDocuments();
+  });
   $("quick-chat-launch")?.addEventListener("click",toggleQuickChat);
   $("quick-chat-close")?.addEventListener("click",()=>closeQuickChat(true));
   $("quick-chat-shell")?.addEventListener("keydown",event=>{
@@ -1780,7 +1893,7 @@
   document.querySelectorAll("[data-page]").forEach(b=>b.addEventListener("click",()=>goto(b.dataset.page, {focus:true})));
   if (staffMode) {
     $("login-heading").textContent = "Teslim noktası görevlisi girişi";
-    $("tab-register").hidden = true;
+    $("tab-register").closest(".tabs").hidden = true;
     document.querySelector(".brand").href = "./?mode=staff";
     document.querySelectorAll("#section-nav [data-page]").forEach(b => {
       b.hidden = !["pickup-chat","privacy"].includes(b.dataset.page);
@@ -1796,10 +1909,31 @@
     input.inputMode = "numeric";
     input.pattern = "[0-9]{1,32}";
     input.maxLength = 32;
+    // Preserve leading zeroes; hint that this is not an email field.
+    input.autocomplete = "off";
+    input.autocapitalize = "off";
+    input.spellcheck = false;
 
-    $("tab-register").hidden = true;
+    $("registration-student-field").hidden = false;
+    const studentNumber = $("registration-student-field").querySelector("input");
+    studentNumber.disabled = false;
+    studentNumber.required = true;
+    $("registration-intro").textContent = "Öğrenci numaranı ve bilgilerini gir. Başvurun yönetici incelemesine alınır; onaydan önce giriş yapamazsın.";
+    $("registration-submit").textContent = "Başvuru gönder";
     document.querySelector(".brand").href = "./?mode=student";
   }
+
+  const activeLoginMode =
+    studentMode ? "student" : staffMode ? "staff" : "normal";
+
+  document.querySelectorAll("#login-modes [data-login-mode]")
+    .forEach(link => {
+      if (link.dataset.loginMode === activeLoginMode) {
+        link.setAttribute("aria-current", "page");
+      } else {
+        link.removeAttribute("aria-current");
+      }
+    });
 
   restoreLocalPreviewSession().catch(()=>{});
 })();

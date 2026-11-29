@@ -24,6 +24,7 @@
   <link rel="stylesheet" href="./search-polish.css">
   <link rel="stylesheet" href="./photo-confirm.css">
   <link rel="stylesheet" href="./photo-polish.css">
+  <link rel="stylesheet" href="./login-polish.css?v=5.32.44">
   <script src="../preview-session.js" defer></script>
   <script src="./guard.js" defer></script>
   <script src="./vision-check.js" defer></script>
@@ -44,6 +45,7 @@
   <script src="./campus-journey.js" defer></script>
   <script src="./campus-core.js" defer></script>
   <script src="./campus-trust.js" defer></script>
+  <script src="./registration-legal.js" defer></script>
   <script src="./app.js" defer></script>
 </head>
 <body>
@@ -58,10 +60,89 @@
         <h1><span class="journey-reveal"><span>Kampüste</span></span><span class="journey-reveal"><span>izini <em>bul.</em></span></span></h1>
         <p>Kayıp ve bulunan eşyaların yolları burada kesişir.</p>
       </div>
-      <section class="panel auth-panel"><h2 id="login-heading">Normal kullanıcı girişi</h2><p class="hint" id="login-modes"><a href="./">Normal kullanıcı</a> · <a href="./?mode=student">Öğrenci</a> · <a href="./?mode=staff">Teslim noktası görevlisi</a> · <a href="../">Yönetici</a></p><div class="tabs"><button id="tab-login" type="button" aria-pressed="true" class="tab active">Giriş yap</button><button id="tab-register" type="button" aria-pressed="false" class="tab">Kayıt ol</button></div>
+      <section class="panel auth-panel"><h2 id="login-heading">Normal kullanıcı girişi</h2><nav id="login-modes" aria-label="Hesap türü seçimi">
+  <p class="login-mode-heading">Hesap türünü seç</p>
+
+  <div class="login-mode-grid">
+
+    <a class="login-mode-card" href="./"
+       data-login-mode="normal" aria-current="page">
+      <svg viewBox="0 0 24 24" fill="none"
+           stroke="currentColor" stroke-width="1.6"
+           aria-hidden="true">
+        <circle cx="12" cy="8" r="4"/>
+        <path d="M4 21v-2a8 8 0 0 1 16 0v2"/>
+      </svg>
+      <strong>Normal kullanıcı</strong>
+      <small>E-posta ile giriş</small>
+    </a>
+
+    <a class="login-mode-card" href="./?mode=student"
+       data-login-mode="student">
+      <svg viewBox="0 0 24 24" fill="none"
+           stroke="currentColor" stroke-width="1.6"
+           aria-hidden="true">
+        <path d="m2 9 10-5 10 5-10 5z"/>
+        <path d="M6 11v6c4 3 8 3 12 0v-6M22 9v7"/>
+      </svg>
+      <strong>Öğrenci</strong>
+      <small>Öğrenci numarası ile giriş</small>
+    </a>
+
+    <a class="login-mode-card" href="./?mode=staff"
+       data-login-mode="staff">
+      <svg viewBox="0 0 24 24" fill="none"
+           stroke="currentColor" stroke-width="1.6"
+           aria-hidden="true">
+        <rect x="3" y="5" width="18" height="16" rx="2"/>
+        <path d="M8 5V3h8v2M3 10h18m-13 5 3 3 5-5"/>
+      </svg>
+      <strong>Teslim noktası görevlisi</strong>
+      <small>Teslim ve iletişim işlemleri</small>
+    </a>
+
+    <a class="login-mode-card" href="../"
+       data-login-mode="admin">
+      <svg viewBox="0 0 24 24" fill="none"
+           stroke="currentColor" stroke-width="1.6"
+           aria-hidden="true">
+        <path d="m12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6z"/>
+        <path d="m8 12 3 3 5-6"/>
+      </svg>
+      <strong>Yönetici</strong>
+      <small>Yönetim paneli</small>
+    </a>
+
+  </div>
+</nav><div class="tabs"><button id="tab-login" type="button" aria-pressed="true" class="tab active">Giriş yap</button><button id="tab-register" type="button" aria-pressed="false" class="tab">Kayıt ol</button></div>
         <form id="login-form"><label><span id="login-identifier-label">E-posta</span><input id="login-identifier" name="email" type="email" autocomplete="username" required maxlength="254"></label><label>Şifre<input name="password" type="password" autocomplete="current-password" required></label><button class="btn primary wide" type="submit">Giriş yap</button></form>
-        <form id="register-form" hidden><label>Ad soyad<input name="displayName" required minlength="2" maxlength="80" autocomplete="name"></label><label>E-posta<input name="email" type="email" autocomplete="email" required maxlength="254"></label><label>Şifre (en az 8 karakter)<input name="password" type="password" autocomplete="new-password" required minlength="8" maxlength="128"></label><button class="btn primary wide" type="submit">Hesap oluştur</button></form>
-        <p class="hint"><a href="./gizlilik-taslagi.html" target="_blank" rel="noopener noreferrer">Kişisel veri işleme bilgilendirmesi (taslak)</a> · Henüz hukuki onam alınmıyor.</p><p class="hint">Şifren yalnızca API'ye gönderilir. Yerel önizlemede oturum bu sekmede en fazla 45 dakika korunur; çıkış yaptığında temizlenir. Canlı sürümde farklı bir oturum yöntemi kullanılacaktır.</p>
+        <form id="register-form" hidden>
+          <p id="registration-intro" class="registration-intro">Yeni hesap oluşturmak için bilgilerini gir. Hukuki belgeleri ayrı ayrı incele.</p>
+          <label id="registration-student-field" hidden>Öğrenci numarası<input name="studentNumber" type="text" inputmode="numeric" pattern="[0-9]{1,32}" maxlength="32" autocomplete="off" disabled></label>
+          <label>Ad soyad<input name="displayName" required minlength="2" maxlength="80" autocomplete="name"></label>
+          <label>E-posta<input name="email" type="email" autocomplete="email" required maxlength="254"></label>
+          <label>Şifre (en az 8 karakter)<input name="password" type="password" autocomplete="new-password" required minlength="8" maxlength="128"></label>
+          <p id="registration-form-status" class="registration-status" role="status" aria-live="polite"></p>
+          <button id="registration-retry" class="btn secondary" type="button" hidden>Belgeleri yeniden yükle</button>
+          <fieldset id="registration-legal-fields" class="registration-legal" disabled hidden>
+            <legend>Bilgilendirme ve üyelik koşulları</legend>
+            <p class="hint">İki teyit de zorunludur. Aydınlatma teyidi açık rıza anlamına gelmez.</p>
+            <details class="registration-document">
+              <summary>KVKK aydınlatma metni</summary>
+              <p class="registration-version" id="registration-privacy-version"></p>
+              <div id="registration-privacy-text" class="registration-document-text" tabindex="0" role="region" aria-label="KVKK aydınlatma metni"></div>
+            </details>
+            <label class="registration-check"><input id="registration-privacy-check" type="checkbox" required><span>KVKK aydınlatma metnini okudum, bilgilendirildim.</span></label>
+            <details class="registration-document">
+              <summary>Üyelik ve kullanım koşulları</summary>
+              <p class="registration-version" id="registration-terms-version"></p>
+              <div id="registration-terms-text" class="registration-document-text" tabindex="0" role="region" aria-label="Üyelik ve kullanım koşulları"></div>
+            </details>
+            <label class="registration-check"><input id="registration-terms-check" type="checkbox" required><span>Üyelik ve kullanım koşullarını okudum ve kabul ediyorum.</span></label>
+          </fieldset>
+          <button id="registration-submit" class="btn primary wide" type="submit" disabled>Hesap oluştur</button>
+        </form>
+        <p class="hint"><a href="./gizlilik-taslagi.html" target="_blank" rel="noopener noreferrer">Kişisel veri işleme bilgilendirmesi (taslak)</a> · Kayıt belgeleri, kayıt ekranında sunulur.</p><p class="hint">Şifren yalnızca API'ye gönderilir. Yerel önizlemede oturum bu sekmede en fazla 45 dakika korunur; çıkış yaptığında temizlenir. Canlı sürümde farklı bir oturum yöntemi kullanılacaktır.</p>
       </section>
       <figure class="campus journey-campus" aria-label="Çizgisel kampüs illüstrasyonu">
       <div class="campus-grid" aria-hidden="true"></div>

@@ -5,7 +5,7 @@ $script:temp = Join-Path ([IO.Path]::GetTempPath()) ('KayipEsya-Admin-' + [Guid]
 $script:child = $null
 $script:count = 0
 $script:passed = $false
-$vars = @('ConnectionStrings__Default','Database__Provider','ASPNETCORE_ENVIRONMENT',
+$vars = @('ConnectionStrings__Default','StudentApplications__EnableDraftRegistration','Database__Provider','ASPNETCORE_ENVIRONMENT',
  'DOTNET_ENVIRONMENT','Jwt__Secret','Redis__Enabled','RabbitMq__Enabled',
  'Elasticsearch__Enabled','Observability__Enabled','LocalAi__Enabled',
  'PhotoStorage__Root','Admin__UserIds','Cors__AllowedOrigins__0')
@@ -17,7 +17,11 @@ function Assert-Check([string]$Label,[bool]$Ok) {
     $script:count++
     Write-Host ('[OK] ' + $Label) -ForegroundColor Green
 }
+. (Join-Path $PSScriptRoot 'RegistrationEvidenceFixture.ps1')
 function Send-Http([string]$Method,[string]$Path,[object]$Json=$null,[string]$Token='') {
+    if ($Method -eq 'POST' -and $Path -ceq '/api/v1/auth/register') {
+        $Json = Add-TestRegistrationEvidence $script:url $Json
+    }
     $headers = @{}
     if ($Token) { $headers['Authorization'] = 'Bearer ' + $Token }
     $request = @{ Uri=($script:url+$Path); Method=$Method; Headers=$headers;
@@ -98,6 +102,7 @@ try {
     $env:Database__Provider = 'Sqlite'
     $env:ASPNETCORE_ENVIRONMENT='Development'
     $env:DOTNET_ENVIRONMENT='Development'
+    $env:StudentApplications__EnableDraftRegistration = 'true'
     $env:Redis__Enabled='false'
     $env:RabbitMq__Enabled='false'
     $env:Elasticsearch__Enabled='false'

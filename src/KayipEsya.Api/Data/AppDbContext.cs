@@ -11,6 +11,12 @@ public class AppDbContext : DbContext
     protected AppDbContext(DbContextOptions options) : base(options) { }
 
     public DbSet<AppUser> Users => Set<AppUser>();
+
+    public DbSet<StudentApplication> StudentApplications
+        => Set<StudentApplication>();
+
+    public DbSet<RegistrationLegalAcceptance> RegistrationLegalAcceptances
+        => Set<RegistrationLegalAcceptance>();
     public DbSet<AdminAuditLog> AdminAuditLogs => Set<AdminAuditLog>();
     public DbSet<PickupLocationAuditLog> PickupLocationAuditLogs
         => Set<PickupLocationAuditLog>();
@@ -31,6 +37,90 @@ public class AppDbContext : DbContext
     public DbSet<PickupConversationMessage> PickupConversationMessages => Set<PickupConversationMessage>();
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<StudentApplication>(e =>
+        {
+            e.ToTable("StudentApplications");
+            e.HasKey(x => x.Id);
+
+            e.Property(x => x.StudentNumber)
+                .HasMaxLength(32).IsRequired();
+
+            e.Property(x => x.Email)
+                .HasMaxLength(254).IsRequired();
+
+            e.Property(x => x.DisplayName)
+                .HasMaxLength(80).IsRequired();
+
+            e.Property(x => x.PasswordHash)
+                .HasMaxLength(500);
+
+            e.Property(x => x.Status)
+                .HasConversion<int>()
+                .IsConcurrencyToken();
+
+            e.Property(x => x.PrivacyNoticeVersion)
+                .HasMaxLength(64).IsRequired();
+
+            e.Property(x => x.PrivacyNoticeSha256)
+                .HasMaxLength(64).IsRequired();
+
+            e.Property(x => x.TermsVersion)
+                .HasMaxLength(64).IsRequired();
+
+            e.Property(x => x.TermsSha256)
+                .HasMaxLength(64).IsRequired();
+
+            e.Property(x => x.DecisionReasonCode)
+                .HasMaxLength(64);
+
+            e.HasIndex(x => x.StudentNumber)
+                .IsUnique()
+                .HasFilter("\"Status\" = 0");
+
+            e.HasIndex(x => x.Email)
+                .IsUnique()
+                .HasFilter("\"Status\" = 0");
+
+            e.HasIndex(x => new
+            {
+                x.Status,
+                x.CreatedAtUtc
+            });
+
+            e.HasIndex(x => x.ApprovedUserId)
+                .IsUnique();
+        });
+
+        modelBuilder.Entity<RegistrationLegalAcceptance>(e =>
+        {
+            e.ToTable("RegistrationLegalAcceptances");
+            e.HasKey(x => x.Id);
+
+            e.Property(x => x.PrivacyNoticeVersion)
+                .HasMaxLength(64).IsRequired();
+
+            e.Property(x => x.PrivacyNoticeSha256)
+                .HasMaxLength(64).IsRequired();
+
+            e.Property(x => x.TermsVersion)
+                .HasMaxLength(64).IsRequired();
+
+            e.Property(x => x.TermsSha256)
+                .HasMaxLength(64).IsRequired();
+
+            e.HasIndex(x => new
+            {
+                x.UserId,
+                x.PrivacyNoticeVersion,
+                x.TermsVersion
+            }).IsUnique();
+
+            e.HasOne<AppUser>()
+                .WithMany()
+                .HasForeignKey(x => x.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
         modelBuilder.Entity<AppUser>(e =>
         {
             e.HasKey(x => x.Id);
