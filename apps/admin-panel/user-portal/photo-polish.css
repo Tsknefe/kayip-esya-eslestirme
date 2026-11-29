@@ -95,3 +95,41 @@ html[data-campus-journey] #share-editor :is(.share-tools input,.share-review inp
     border-color: GrayText;
   }
 }
+
+.cj-photo-operation[data-state] {
+  margin-block: .75rem;
+  padding: .85rem 1rem;
+  border: 1px solid var(--cj-card-border, #d7dfd5);
+  border-radius: 12px;
+  background: var(--cj-card-bg, #fffdf8);
+  color: var(--cj-green, #174b3e);
+}
+.cj-photo-operation > p { margin: 0; }
+.cj-photo-operation[data-state="error"] > p,
+.cj-photo-operation[data-state="conflict"] > p { color: #8f3c25; }
+.cj-photo-operation .vision-review { margin: .85rem 0 0; }
+.cj-photo-progress {
+  position: relative;
+  overflow: hidden;
+  height: .4rem;
+  border-radius: 1rem;
+  margin-top: .65rem;
+  background: var(--cj-mint, #dcebe2);
+}
+.cj-photo-progress::after {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: 32%;
+  border-radius: inherit;
+  background: var(--cj-green, #174b3e);
+  content: "";
+  animation: cj-photo-progress 1.35s ease-in-out infinite alternate;
+}
+@keyframes cj-photo-progress {
+  from { transform: translateX(0); }
+  to { transform: translateX(212.5%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cj-photo-progress::after { animation: none; }
+}

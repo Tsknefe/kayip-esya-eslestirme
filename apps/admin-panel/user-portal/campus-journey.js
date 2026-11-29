@@ -191,6 +191,7 @@
       actions.classList.add("journey-main-actions");
       detail.append(actions);
     }
+    if (photoControls.feedback) detail.append(photoControls.feedback);
     row.append(summary, detail);
 
     const photo = make("div", "journey-photo");
@@ -289,13 +290,14 @@
     function setUploadState(state) {
       photoState = state;
       const upload = photoControls.uploadButton;
-      if (photoControls.deleteButton) photoControls.deleteButton.disabled = state !== "present";
+      if (photoControls.deleteButton) photoControls.deleteButton.disabled = photoControls.busy || state !== "present";
       if (!upload) return;
-      upload.disabled = state !== "missing";
+      upload.disabled = photoControls.busy || state !== "missing";
       upload.textContent = state === "present" ? "Fotoğraf mevcut" :
         state === "checking" ? "Fotoğraf kontrol ediliyor…" :
         state === "missing" ? "Fotoğraf yükle" : "Fotoğraf durumu belirsiz";
     }
+    photoControls.syncAvailability = () => setUploadState(photoState);
     setUploadState("unknown");
     photoControls.refresh = () => {
       if (!row.isConnected) return;
