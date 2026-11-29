@@ -86,6 +86,15 @@
       if (trigger?.isConnected) trigger.focus();
     }
     const panel = create("div", {class:"cj-handover"});
+    if (ui.claimId) panel.dataset.claimId = ui.claimId;
+    panel.addEventListener("handover-unavailable", event => {
+      if (panel.dataset.unavailable) return;
+      panel.dataset.unavailable = "true";
+      const active = host.ownerDocument.activeElement;
+      const notice = create("p", {role:"status",tabindex:"-1"}, event.detail || "Talep durumu değişti. Bu teslim işlemi artık kullanılamıyor.");
+      content.replaceChildren(notice);
+      if (active && !active.isConnected) notice.focus({preventScroll:true});
+    });
     panel.addEventListener("keydown", event => {
       if (event.key !== "Escape") return;
       event.preventDefault();
@@ -108,7 +117,7 @@
     const secret = create("div", {class:"handover-code-output"});
     const status = create("p", {role:"status",tabindex:"-1"}, "Kod henüz oluşturulmadı.");
     const generate = button("Tek kullanımlık kod oluştur", async () => {
-      if (generate.disabled) return;
+      if (generate.disabled || !generate.isConnected || !isActive()) return;
       if (host.ownerDocument.activeElement === generate) status.focus({preventScroll:true});
       generate.disabled = true;
       // Hide previous challenge before rotation. Previous code is invalidated server-side.
@@ -118,7 +127,7 @@
         const result = validateIssued(await writeOnce(`handover:${claim.id}`, () => request(
           "/api/v1/claims/" + encodeURIComponent(claim.id) + "/handover-code",
           {method:"POST"})));
-        if (!content.isConnected || !isActive()) return;
+        if (!secret.isConnected || !isActive()) return;
         const codeText = node("code", "handover-code-text", result.code);
         const codeLabel = node("p", "muted", "QR okunmazsa bu kodu karşı tarafın ekranına elle gir:");
         const qr = renderQrSvg(host.ownerDocument, result.code, root && root.qrcode);
@@ -128,7 +137,12 @@
         status.textContent = "Tek kullanımlık kod hazır.";
         generate.textContent = "Yeni kod üret (öncekini iptal et)";
       } catch (err) {
-        if (content.isConnected && isActive()) {
+        if (generate.isConnected && isActive()) {
+          if ([403,404,409].includes(err.status)) {
+            content.parentElement.dispatchEvent(new Event("handover-unavailable"));
+            ui.recheck?.();
+            return;
+          }
           status.textContent = "Teslim kodu oluşturulamadı. Tekrar denemeden önce talebin durumunu kontrol et.";
           if (err.name !== "AbortError") message(status.textContent, true);
         }
@@ -162,7 +176,7 @@
     form.append(codeLabel, physicalLabel, submit, feedback);
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
-      if (submit.disabled) return;
+      if (submit.disabled || !form.isConnected || !isActive()) return;
       if (!validCode(codeField.value.trim())) {
         message("43 karakterlik geçerli teslim kodu gerekli.", true);
         return;
@@ -176,21 +190,24 @@
       feedback.focus({preventScroll:true});
       submit.disabled = codeField.disabled = physical.disabled = true;
       try {
-        await writeOnce(`handover:${claim.id}`, () => request("/api/v1/claims/" + encodeURIComponent(claim.id) + "/deliver", {
+        const updated = await writeOnce(`handover:${claim.id}`, () => request("/api/v1/claims/" + encodeURIComponent(claim.id) + "/deliver", {
           method:"POST",
           body:{code: codeField.value.trim(), physicalHandoverConfirmed: true}
         }));
         codeField.value = "";
         physical.checked = false;
-        if (!content.isConnected || !isActive()) return;
-        await goto("claims", {
+        if (!form.isConnected || !isActive()) return;
+        if (ui.onDelivered) ui.onDelivered(updated);
+        else await goto("claims", {
           focus:true,
           notice:"Fiziksel teslim doğrulandı. Kod tüketildi ve ilgili ilanlar çözüldü durumuna geçti."
         });
       } catch (error) {
         codeField.value = "";
         physical.checked = false;
-        if (content.isConnected && isActive()) {
+        if (form.isConnected && isActive()) {
+          if ([403,404].includes(error.status)) content.parentElement.dispatchEvent(new Event("handover-unavailable"));
+          if ([403,404,409].includes(error.status)) ui.recheck?.();
           if (error.name !== "AbortError") feedback.textContent = "Teslim doğrulanamadı. Kodu ve talep durumunu kontrol et.";
         }
       } finally {

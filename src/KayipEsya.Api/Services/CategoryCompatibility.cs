@@ -2,140 +2,221 @@ using KayipEsya.Api.Models;
 
 namespace KayipEsya.Api.Services;
 
-/// <summary>
-/// Bounded, deterministic taxonomy for legacy broad categories. It does not
-/// infer a type from a brand, colour, image, description or another user's data.
-/// </summary>
+/// <summary>Deterministic item types inferred from categories and title phrases.</summary>
 public static class CategoryCompatibility
 {
     public sealed record Suggestion(
         string Code, string? Category, bool RequiresConfirmation, string Note);
 
-    private sealed record Kind(string Id, string Group, string Label, string[] CategoryAliases, string[] TitleTokens);
+    internal enum Evidence { Conflict, Known, Unknown }
+
+    private sealed record Kind(string Id, string Group, string Label, string[] Aliases, params string[] Parents);
     private static readonly Kind[] KnownKinds =
     [
-        new("headphones", "electronics", "Kulaklık",
-            ["kulaklik", "kulakliklar", "kulakliklari"],
-            ["kulaklik", "kulakligi", "kulakliklar", "kulakliklari",
-             "kulakligim", "kulakligimi", "earbuds", "airpods"]),
-        new("phone", "electronics", "Telefon",
-            ["telefon", "cep telefonu", "akilli telefon"],
-            ["telefon", "telefonu", "telefonum", "telefonumu", "iphone"]),
-        new("computer", "electronics", "Bilgisayar",
-            ["bilgisayar", "laptop", "dizustu bilgisayar"],
-            ["bilgisayar", "bilgisayari", "bilgisayarim", "laptop",
-             "notebook", "macbook"]),
-        new("tablet", "electronics", "Tablet",
-            ["tablet", "tablet bilgisayar"],
-            ["tablet", "tableti", "tabletim", "ipad"]),
-        new("wallet", "personal", "Cüzdan",
-            ["cuzdan", "cuzdanlar"],
-            ["cuzdan", "cuzdani", "cuzdanim", "cuzdanimi"]),
-        new("keys", "personal", "Anahtar",
-            ["anahtar", "anahtarlar"],
-            ["anahtar", "anahtari", "anahtarim", "anahtarimi", "anahtarlar"]),
-        new("bag", "personal", "Çanta",
-            ["canta", "cantalar"],
-            ["canta", "cantasi", "cantam", "cantami"])
+        new("headphones", "electronics", "Kulaklık", ["kulaklik", "kulaklig", "headphone", "headphones", "earphone", "earphones", "earbud", "earbuds", "headset", "airpods"]),
+        new("phone", "electronics", "Telefon", ["telefon", "cep telefonu", "akilli telefon", "phone", "mobile phone", "cell phone", "smartphone", "iphone"]),
+        new("computer", "electronics", "Bilgisayar", ["bilgisayar", "dizustu bilgisayar", "laptop", "notebook", "notebook computer", "macbook", "computer", "desktop computer"]),
+        new("tablet", "electronics", "Tablet", ["tablet", "tablet bilgisayar", "ipad"]),
+        new("mouse", "electronics", "Fare", ["fare", "bilgisayar faresi", "computer mouse", "mouse", "maus", "mause", "mice"]),
+        new("keyboard", "electronics", "Klavye", ["klavye", "bilgisayar klavyesi", "computer keyboard", "keyboard"]),
+        new("monitor", "electronics", "Monitör", ["monitor", "bilgisayar monitoru", "computer monitor"]),
+        new("camera", "electronics", "Fotoğraf Makinesi", ["fotograf makinesi", "kamera", "camera", "digital camera"]),
+        new("charger", "electronics", "Şarj Cihazı", ["sarj cihazi", "sarj aleti", "charger", "power adapter", "telefon sarj cihazi", "telefon sarj aleti", "phone charger", "laptop charger"]),
+        new("powerbank", "electronics", "Powerbank", ["powerbank", "power bank", "tasinabilir sarj cihazi"]),
+        new("storage", "electronics", "USB Bellek", ["usb bellek", "usb belleg", "flash bellek", "flash belleg", "flash drive", "usb drive", "thumb drive"]),
+        new("speaker", "electronics", "Hoparlör", ["hoparlor", "speaker", "bluetooth speaker"]),
+        new("watch", "personal", "Saat", ["saat", "kol saati", "wristwatch", "watch"]),
+        new("smartwatch", "electronics", "Akıllı Saat", ["akilli saat", "smart watch", "smartwatch"]),
+        new("wallet", "personal", "Cüzdan", ["cuzdan", "wallet", "billfold"]),
+        new("keys", "personal", "Anahtar", ["anahtar", "key", "keys", "key fob"]),
+        new("bag", "personal", "Çanta", ["canta", "sirt cantasi", "el cantasi", "bag", "backpack", "handbag", "rucksack"]),
+        new("glasses", "personal", "Gözlük", ["gozluk", "gozlug", "gunes gozlugu", "glasses", "eyeglasses", "sunglasses"]),
+        new("umbrella", "personal", "Şemsiye", ["semsiye", "umbrella"]),
+        new("bottle", "personal", "Matara", ["matara", "su sisesi", "water bottle"]),
+        new("thermos", "personal", "Termos", ["termos", "thermos", "vacuum flask"]),
+        new("pen", "personal", "Kalem", ["kalem", "tukenmez kalem", "pen", "pencil"]),
+        new("book", "personal", "Kitap", ["kitap", "kitab", "book", "textbook"]),
+        new("notebook", "personal", "Defter", ["defter", "not defteri", "paper notebook", "notepad", "exercise book"]),
+        new("badge", "personal", "Kimlik Kartı", ["kimlik karti", "ogrenci karti", "student id", "id card"]),
+        new("jacket", "personal", "Mont", ["mont", "ceket", "jacket", "coat"]),
+        new("guitar", "personal", "Gitar", ["gitar", "guitar"]),
+        new("phone-case", "electronics", "Telefon Kılıfı",
+            ["telefon kilif", "cep telefonu kilif", "telefon kapak", "telefon kapag",
+             "iphone kilif", "phone case", "iphone case", "phone cover", "smartphone case"], "phone"),
+        new("mousepad", "electronics", "Fare Altlığı",
+            ["fare altlik", "fare altlig", "fare pedi", "mouse pad", "mousepad",
+             "mause pad", "maus pad", "mouse mat", "mousemat"], "mouse"),
+        new("laptop-bag", "personal", "Laptop Çantası",
+            ["laptop canta", "bilgisayar canta", "dizustu bilgisayar canta", "laptop bag",
+             "laptop sleeve", "notebook bag", "computer bag"], "computer", "bag"),
+        new("charging-cable", "electronics", "Şarj Kablosu",
+            ["sarj kablo", "telefon sarj kablo", "iphone sarj kablo", "usb kablo", "charging cable",
+             "charge cable", "phone charging cable", "usb cable"], "charger", "phone"),
+        new("headphone-case", "electronics", "Kulaklık Kutusu",
+            ["kulaklik kutu", "kulaklik kilif", "kulaklig kutu", "kulaklig kilif",
+             "headphone case", "headphones case", "earbud case", "airpods case", "earbuds case",
+             "kulaklik sarj kutu", "earbud charging case"], "headphones"),
+        new("camera-bag", "personal", "Kamera Çantası",
+            ["kamera canta", "fotograf makinesi canta", "camera bag", "camera case"], "camera", "bag"),
+        new("headphone-stand", "electronics", "Kulaklık Standı",
+            ["kulaklik stand", "headphone stand", "headset stand"], "headphones"),
+        new("headphone-pads", "electronics", "Kulaklık Pedi",
+            ["kulaklik pedi", "kulaklik pedleri", "headphone pads", "ear pads"], "headphones"),
+        new("keyboard-rest", "electronics", "Klavye Bilek Desteği",
+            ["klavye bilek destek", "klavye bilek desteg", "keyboard wrist rest"], "keyboard")
     ];
 
-    private static string[] Tokens(string? text) =>
-        MatchingService.Normalize(text).Split(' ', StringSplitOptions.RemoveEmptyEntries);
-
-    private static readonly string[] AccessoryTokens =
-        ["kilif", "kilifi", "kutusu", "kutum", "stand", "standi",
-         "askisi", "kabi", "case", "holder"];
-
-    private static bool HasAccessory(string[] tokens) =>
-        tokens.Any(t => AccessoryTokens.Contains(t, StringComparer.Ordinal));
-
-    private static Kind? TitleKind(string? title)
+    private sealed record Phrase(Kind Kind, string[] Words);
+    private static readonly Phrase[] AllPhrases = KnownKinds
+        .SelectMany(kind => kind.Aliases.Select(alias => new Phrase(kind, alias.Split(' ')))).ToArray();
+    private static readonly Phrase[] AccessoryCompounds = AllPhrases
+        .Where(phrase => phrase.Kind.Parents.Length > 0 && phrase.Words.Length > 1)
+        .OrderByDescending(phrase => phrase.Words.Length).ToArray();
+    private static readonly Dictionary<string, Phrase[]> Phrases = AllPhrases
+        .GroupBy(phrase => phrase.Words[0], StringComparer.Ordinal)
+        .ToDictionary(group => group.Key,
+            group => group.OrderByDescending(phrase => phrase.Words.Length).ToArray(),
+            StringComparer.Ordinal);
+    private static readonly HashSet<string> Suffixes = new(StringComparer.Ordinal)
     {
-        var tokens = Tokens(title);
-        if (HasAccessory(tokens)) return null;
-        var detected = KnownKinds
-            .Where(k => k.TitleTokens.Any(token => tokens.Contains(token, StringComparer.Ordinal)))
-            .Take(2).ToArray();
-        return detected.Length == 1 ? detected[0] : null;
+        "", "i", "u", "a", "e", "si", "su", "yi", "yu", "ya", "ye",
+        "im", "um", "m", "in", "un", "n", "ini", "unu", "ni", "nu", "ina", "una",
+        "imi", "umu", "mi", "mu", "ima", "uma", "miz", "imiz", "umuz", "imizi", "umuzu",
+        "da", "de", "ta", "te", "dan", "den", "tan", "ten", "na", "ne",
+        "sini", "sunu", "sina", "suna", "nda", "nde", "ndan", "nden", "sinda", "sinde", "sindan", "sinden", "mden", "mdan", "sim", "sum", "nin", "nun",
+        "lar", "ler", "lari", "leri", "larim", "lerim", "larimi", "lerimi", "imin", "umun", "mizin", "muzun", "s"
+    };
+    private static readonly string[] UnqualifiedAccessoryStems =
+        ["kilif", "kutu", "kapak", "kapag", "kabi", "aski", "stand", "koruyucu", "kaplama", "kablo",
+         "case", "cover", "holder", "sleeve", "pouch", "protector", "strap", "cable"];
+
+    private static bool FormOf(string word, string stem) =>
+        word.StartsWith(stem, StringComparison.Ordinal) && Suffixes.Contains(word[stem.Length..]);
+
+    private static bool PhraseAt(string[] words, int index, string[] phrase) =>
+        index + phrase.Length <= words.Length &&
+        words.AsSpan(index, phrase.Length - 1).SequenceEqual(phrase.AsSpan(0, phrase.Length - 1)) &&
+        FormOf(words[index + phrase.Length - 1], phrase[^1]);
+
+    private static bool AccessoryCompoundAt(string[] words, int index, string[] phrase)
+    {
+        if (index + phrase.Length > words.Length) return false;
+        for (int i = 0; i < phrase.Length; i++)
+            if (!FormOf(words[index + i], phrase[i])) return false;
+        return true;
     }
 
-    private static bool IsAmbiguous(string? title)
+    private sealed record Title(string[] Terms, Kind? Kind, bool Ambiguous, bool UnqualifiedAccessory);
+
+    private static Title ReadTitle(string? title)
     {
-        var tokens = Tokens(title);
-        return KnownKinds.Count(k => k.TitleTokens.Any(t => tokens.Contains(t, StringComparer.Ordinal))) > 1;
+        string[] words = MatchingService.Normalize(title).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var kinds = new HashSet<Kind>();
+        var terms = new List<string>(words.Length);
+        bool unqualifiedAccessory = false;
+        for (int i = 0; i < words.Length;)
+        {
+            // A compound consumes its qualifier before it can be classified as
+            // another item, e.g. bilgisayar faresi or tablet bilgisayar.
+            Phrase? phrase = FindPhrase(words, i);
+            if (phrase is null)
+            {
+                string word = words[i++];
+                unqualifiedAccessory |= UnqualifiedAccessoryStems.Any(stem => FormOf(word, stem));
+                terms.Add(word);
+                continue;
+            }
+            kinds.Add(phrase.Kind);
+            terms.Add("item:" + phrase.Kind.Id);
+            i += phrase.Words.Length;
+        }
+        return new(terms.ToArray(), kinds.Count == 1 ? kinds.First() : null,
+            kinds.Count > 1, unqualifiedAccessory);
     }
 
-    private static (string Group, Kind? Specific, bool Broad)? ParseCategory(string? category)
+    private static Phrase? FindPhrase(string[] words, int index)
     {
-        string label = MatchingService.Normalize(category);
-        if (label is "elektronik" or "elektronik esya" or "elektronik cihaz" or "elektronik cihazlar")
-            return ("electronics", null, true);
-        if (label is "kisisel esya" or "kisisel esyalar")
-            return ("personal", null, true);
+        if (Phrases.TryGetValue(words[index], out var phrases))
+            foreach (var phrase in phrases)
+                if (phrase.Words.Length > 1 && PhraseAt(words, index, phrase.Words))
+                    return phrase;
+
+        var accessory = AccessoryCompounds.FirstOrDefault(phrase => AccessoryCompoundAt(words, index, phrase.Words));
+        if (accessory is not null) return accessory;
+
+        if (phrases is not null)
+            foreach (var phrase in phrases)
+                if (phrase.Words.Length == 1) return phrase;
+        // Exact spellings and whole phrases beat single-word suffix interpretations.
         foreach (var kind in KnownKinds)
-            if (kind.CategoryAliases.Contains(label, StringComparer.Ordinal))
-                return (kind.Group, kind, false);
+            if (kind.Aliases.Any(alias => !alias.Contains(' ') && FormOf(words[index], alias)))
+                return new(kind, [words[index]]);
         return null;
     }
 
-    /// <summary>
-    /// No broad-to-specific match without an unambiguous explicit item-type
-    /// token in the BROAD report title. Same-category legacy reports remain
-    /// compatible, except when two explicit broad-title types conflict.
-    /// </summary>
-    public static bool AreCompatible(ItemReport left, ItemReport right) =>
-        AreCompatible(left.Category, left.Title, right.Category, right.Title);
+    private static (string? Group, Kind? Kind) ReadCategory(string? category)
+    {
+        string label = MatchingService.Normalize(category);
+        if (label is "elektronik" or "elektronik esya" or "elektronik cihaz" or "elektronik cihazlar" or "electronics")
+            return ("electronics", null);
+        if (label is "kisisel esya" or "kisisel esyalar" or "personal items" or "personal belongings")
+            return ("personal", null);
+        var title = ReadTitle(label);
+        return !title.UnqualifiedAccessory && title.Kind is { } kind && title.Terms.All(word => word == "item:" + kind.Id)
+            ? (kind.Group, kind) : (null, null);
+    }
 
-    public static bool AreCompatible(
+    internal static (Evidence Type, string[] LeftTitle, string[] RightTitle) Compare(
         string? categoryA, string? titleA, string? categoryB, string? titleB)
     {
-        string a = MatchingService.Normalize(categoryA);
-        string b = MatchingService.Normalize(categoryB);
-        if (a.Length == 0 || b.Length == 0) return false;
-        var left = ParseCategory(a);
-        var right = ParseCategory(b);
-        if (left is null || right is null)
-            return a == b; // unknown legacy labels keep exact-match behaviour
-        if (left.Value.Group != right.Value.Group) return false;
+        var a = ReadTitle(titleA);
+        var b = ReadTitle(titleB);
+        var ca = ReadCategory(categoryA);
+        var cb = ReadCategory(categoryB);
+        var ka = a.Kind ?? ca.Kind;
+        var kb = b.Kind ?? cb.Kind;
+        string? ga = ca.Group ?? ka?.Group;
+        string? gb = cb.Group ?? kb?.Group;
 
-        var lKind = left.Value.Broad ? TitleKind(titleA) : left.Value.Specific;
-        var rKind = right.Value.Broad ? TitleKind(titleB) : right.Value.Specific;
+        // A shared accessory or smartwatch can be filed under electronics or
+        // personal items. A parent category never changes the item's identity.
+        bool sharedFlexibleKind = ka is not null && ka == kb &&
+            (ka.Parents.Length > 0 || ka.Id == "smartwatch");
+        bool groupConflict = ga is not null && gb is not null && ga != gb && !sharedFlexibleKind;
+        bool unresolvedA = a.UnqualifiedAccessory && (ka is null || ka.Parents.Length == 0);
+        bool unresolvedB = b.UnqualifiedAccessory && (kb is null || kb.Parents.Length == 0);
+        bool accessoryConflict = unresolvedA != unresolvedB ||
+            (unresolvedA && (ka is not null || kb is not null));
+        bool conflict = accessoryConflict || a.Ambiguous || b.Ambiguous ||
+            ContradictsCategory(ca.Kind, a.Kind) || ContradictsCategory(cb.Kind, b.Kind) ||
+            groupConflict || (ka is null) != (kb is null) || (ka is not null && ka != kb);
+        return (conflict ? Evidence.Conflict : ka is null ? Evidence.Unknown : Evidence.Known, a.Terms, b.Terms);
+    }
 
-        if (!left.Value.Broad && !right.Value.Broad)
-            return left.Value.Specific!.Id == right.Value.Specific!.Id;
+    private static bool ContradictsCategory(Kind? category, Kind? title) =>
+        category is not null && title is not null && category != title && !title.Parents.Contains(category.Id);
 
-        // Explicit category and explicit different title type contradict each
-        // other. Do not use that report as proof for a broad-to-specific bridge.
-        if ((!left.Value.Broad && (IsAmbiguous(titleA) ||
-            TitleKind(titleA) is { } titleLeft && titleLeft.Id != left.Value.Specific!.Id)) ||
-            (!right.Value.Broad && (IsAmbiguous(titleB) ||
-            TitleKind(titleB) is { } titleRight && titleRight.Id != right.Value.Specific!.Id)))
-            return false;
-        if (left.Value.Broad && right.Value.Broad)
-        {
-            // Generic-to-generic is only possible when there is no explicit
-            // disagreement or ambiguity in the declared item types.
-            if (IsAmbiguous(titleA) || IsAmbiguous(titleB)) return false;
-            // Two vague broad categories cannot establish a meaningful
-            // object-type match; require one explicit shared item type in EACH.
-            return lKind is not null && rKind is not null && lKind.Id == rKind.Id;
-        }
+    public static bool AreCompatible(ItemReport left, ItemReport right) =>
+        MatchingService.HasItemEvidence(left, right);
 
-        if (left.Value.Broad && (IsAmbiguous(titleA) || lKind is null)) return false;
-        if (right.Value.Broad && (IsAmbiguous(titleB) || rKind is null)) return false;
-        return lKind is not null && rKind is not null && lKind.Id == rKind.Id;
+    public static bool AreCompatible(string? categoryA, string? titleA, string? categoryB, string? titleB)
+    {
+        var (type, left, right) = Compare(categoryA, titleA, categoryB, titleB);
+        return (type == Evidence.Known ||
+                (type == Evidence.Unknown && MatchingService.HasUnknownEvidence(left, right, [], []))) &&
+            !MatchingService.ConflictingModelCodes(left, right);
     }
 
     public static Suggestion SuggestFromTitle(string? title)
     {
-        if (IsAmbiguous(title))
+        var detected = ReadTitle(title);
+        if (detected.Ambiguous && !detected.UnqualifiedAccessory)
             return new("ambiguous", null, true,
                 "Birden fazla eşya türü geçiyor. Kategoriyi kendiniz belirleyin.");
-        var kind = TitleKind(title);
-        return kind is null
+        return detected.UnqualifiedAccessory || detected.Kind is null
             ? new("unknown", null, true,
                 "Başlıktan güvenilir kategori önerisi çıkarılamadı.")
-            : new("suggestion", kind.Label, true,
+            : new("suggestion", detected.Kind.Label, true,
                 "Başlıkta eşya türü bulundu. Öneri kesin değildir; uygulamadan önce kontrol edin.");
     }
 }

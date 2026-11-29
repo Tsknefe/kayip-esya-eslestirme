@@ -10,7 +10,7 @@ const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
 
 test("messages are only presented in the authenticated claim section", () => {
   assert.ok(portal.includes('function claimConversation(item, isReceived)'));
-  assert.ok(portal.includes('request(`/api/v1/claims/${encodeURIComponent(item.id)}/messages/`)'));
+  assert.ok(portal.includes('request(`/api/v1/claims/${encodeURIComponent(item.id)}/messages/`, {signal}, scope)'));
   assert.ok(portal.includes('actions.append(button("Güvenli mesajlar"'));
   assert.ok(portal.includes('if (state.page !== "claims") return;'));
 });

@@ -50,7 +50,7 @@ test("polling waits for the current read and cancels pending timers on abort", a
   const [id, job] = [...pending][0]; pending.delete(id);
   assert.equal(job.ms,3000);
   const run = job.fn();
-  assert.equal(calls,1); assert.equal(pending.size,0);
+  assert.equal(calls,1); assert.deepEqual([...pending.values()].map(job => job.ms), [8000]);
   finish(15000); await run;
   assert.equal([...pending.values()][0].ms,15000);
   controller.abort(); assert.equal(pending.size,0); stop();

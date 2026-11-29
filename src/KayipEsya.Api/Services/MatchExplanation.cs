@@ -36,12 +36,12 @@ public static class MatchExplanation
 
         if (sameCategory == 0)
             return new("no_category_candidates",
-                prefix + "İncelenen ilanlarda uyumlu eşya türü bulunamadı.",
+                prefix + "İncelenen ilanlarda uyumlu eşya türü veya yeterli ayırt edici eşya bilgisi bulunamadı.",
                 partialScan, false, threshold);
 
         if (aboveThreshold == 0)
             return new("below_threshold",
-                prefix + "Uyumlu eşya türünde adaylar var, ancak hiçbiri seçilen benzerlik eşiğine ulaşmadı.",
+                prefix + "Eşya bilgileri uyumlu adaylar var, ancak hiçbiri seçilen benzerlik eşiğine ulaşmadı.",
                 partialScan, photoComparisonUsed, threshold);
 
         return new("matches_available",

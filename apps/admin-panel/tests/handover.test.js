@@ -68,8 +68,8 @@ test("QR SVG is rendered with namespace DOM, white quiet zone and dark modules",
 });
 test("portal bundles QR locally before handover module and app under restrictive CSP", () => {
   const encoder='src="./vendor/qrcode-generator.js"';
-  const module='src="./handover.js"';
-  const main='src="./app.js?v=5.33.10"';
+  const module='src="./handover.js?v=';
+  const main='src="./app.js?v=';
   assert.ok(html.indexOf(encoder)>0 && html.indexOf(module)>html.indexOf(encoder));
   assert.ok(html.indexOf(main)>html.indexOf(module));
   assert.match(html,/script-src 'self'/);
@@ -85,8 +85,7 @@ test("UI never exports tokens to web services, storage, URLs, HTML injection or 
 });
 test("legacy bypass delivery is removed; approved participants see distinct actions", () => {
   assert.doesNotMatch(app,/async function deliverClaim/);
-  assert.match(app,/openHandover\(c, true\)/);
-  assert.match(app,/openHandover\(c, false\)/);
+  assert.match(app,/openHandover\(c, isReceived\)/);
   assert.match(app,/KayipHandover\.openRedeem/);
   assert.match(app,/KayipHandover\.openIssue/);
   // Check logout invariants independently of the exact statement ordering.

@@ -8,7 +8,13 @@
 })(typeof window !== "undefined" ? window : null, function () {
   const CATEGORIES = Object.freeze([
     "Kulaklık", "Telefon", "Bilgisayar", "Tablet",
-    "Cüzdan", "Anahtar", "Çanta"
+    "Cüzdan", "Anahtar", "Çanta", "Fare", "Klavye", "Monitör",
+    "Fotoğraf Makinesi", "Şarj Cihazı", "Powerbank", "USB Bellek", "Hoparlör",
+    "Saat", "Akıllı Saat", "Gözlük", "Şemsiye", "Matara", "Termos",
+    "Kalem", "Kitap", "Defter", "Kimlik Kartı", "Mont", "Gitar",
+    "Telefon Kılıfı", "Fare Altlığı", "Laptop Çantası", "Şarj Kablosu",
+    "Kulaklık Kutusu", "Kamera Çantası", "Kulaklık Standı", "Kulaklık Pedi",
+    "Klavye Bilek Desteği"
   ]);
   const CATEGORY_SET = new Set(CATEGORIES);
   const STATUS_TEXT = Object.freeze({

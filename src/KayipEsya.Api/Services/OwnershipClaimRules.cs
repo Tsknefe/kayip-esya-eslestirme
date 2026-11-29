@@ -15,7 +15,6 @@ public static class OwnershipClaimRules
         lost.Id != found.Id &&
         lost.OwnerId == requesterId &&
         found.OwnerId != requesterId &&
-        CategoryCompatibility.AreCompatible(lost, found) &&
         MatchingService.Similarity(lost, found) >= MinimumMatchScore;
 
     // Delegate to the shared privacy-first conversation rules.

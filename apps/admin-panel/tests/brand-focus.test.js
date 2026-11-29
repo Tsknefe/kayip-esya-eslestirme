@@ -27,7 +27,7 @@ test("portal loads focus helper before app and avoids secrets, raw OCR and inlin
   const html=fs.readFileSync(path.join(__dirname,"../user-portal/index.html"),"utf8");
   const js=fs.readFileSync(path.join(__dirname,"../user-portal/brand-focus.js"),"utf8");
   const app=fs.readFileSync(path.join(__dirname,"../user-portal/app.js"),"utf8");
-  assert.ok(html.indexOf('src="./brand-focus.js"')<html.indexOf('src="./app.js?v=5.33.10"'));
+  assert.ok(html.indexOf('src="./brand-focus.js"')<html.indexOf('src="./app.js?v='));
   assert.ok(js.includes('photo/brand-focus'));
   assert.ok(app.includes('Markayı yakından incele'));
   assert.ok(js.includes('createImageBitmap'));
