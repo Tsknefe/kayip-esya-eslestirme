@@ -32,5 +32,5 @@ test("dashboard, tables and empty states have consistent presentation", () => {
   assert.match(app,/Henüz teslim edilmedi/);
   assert.match(css,/\.app-shell \.table-wrap td \{ vertical-align: middle/);
   assert.match(css,/\.app-shell \.panel \.empty/);
-  assert.match(html,/app\.js\?v=5\.32\.22/);
+  assert.match(html,/app\.js\?v=5\.39\.0/);
 });

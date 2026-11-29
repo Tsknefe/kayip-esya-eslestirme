@@ -32,6 +32,10 @@ test("admin filter identifiers are stable, distinct and preserve protocol keys",
   assert.equal(state.filters.status, "Active");
   assert.equal(state.offset, 0);
   assert.equal(loads[0].focusSelector, "[data-filter=status]");
+  state.offset = 20;
+  status.change();
+  assert.equal(loads.length, 1);
+  assert.equal(state.offset, 20);
   state.view = "claims";
   assert.equal(create("Talep durumu", "status", []).id, "admin-filter-claims-status");
   state.view = "moderation";

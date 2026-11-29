@@ -12,6 +12,7 @@ import os
 import threading
 import time
 import unittest
+from collections import Counter
 from datetime import datetime, timezone
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -70,6 +71,15 @@ class FakeState:
         self.summary_requested = threading.Event()
         self.delay_summary_seconds = 0.0
         self.fail_users_status = 0
+        self.students = [
+            dict(id=guid(51 + index), displayName=name, studentNumber=str(110001 + index),
+                 email=f"student{index}@test.invalid", status="Pending", createdAtUtc=DATE)
+            for index, name in enumerate(("Sentetik Ada", "Sentetik Deniz"))
+        ]
+        self.student_reads = Counter()
+        self.student_hold_status = None
+        self.student_request_held = threading.Event()
+        self.release_student_request = threading.Event()
 
     def account_for(self, authorization: str) -> dict | None:
         if not authorization.startswith("Bearer "):
@@ -181,6 +191,21 @@ class Handler(SimpleHTTPRequestHandler):
                     finally:
                         state.lock.acquire()
                 return self.send_json(200, state.summary())
+            if path == "/api/v1/admin/student-applications":
+                if not account["bootstrap"]:
+                    return self.send_json(403, {})
+                status = params.get("status", "")
+                state.student_reads[status, int(params.get("offset", "0"))] += 1
+                records = [r.copy() for r in state.students if not status or r["status"].lower() == status]
+                if status == state.student_hold_status:
+                    state.student_hold_status = None
+                    state.student_request_held.set()
+                    state.lock.release()
+                    try:
+                        state.release_student_request.wait(8)
+                    finally:
+                        state.lock.acquire()
+                return self.send_json(200, self.page(records, params))
             if path == "/api/v1/admin/reports":
                 records = state.reports
                 for key in ("status", "reportType"):
@@ -269,6 +294,21 @@ class Handler(SimpleHTTPRequestHandler):
                     ))
                     user["role"] = requested
                 return self.send_json(200, {"id": target_id, "role": requested, "changed": changed})
+            if path.startswith("/api/v1/admin/student-applications/") and path.endswith("/decision"):
+                if not account["bootstrap"]:
+                    return self.send_json(403, {})
+                entry = next((r for r in state.students if r["id"] == path.split("/")[-2]), None)
+                if not entry:
+                    return self.send_json(404, {})
+                if entry["status"] != "Pending":
+                    return self.send_json(409, {})
+                if body.get("decision") == "approve" and body.get("identityVerified") and body.get("applicantControlVerified"):
+                    entry.update(status="Approved", decisionReasonCode="verified", reviewedAtUtc=DATE)
+                elif body.get("decision") == "reject" and body.get("reasonCode") == "not_eligible":
+                    entry.update(status="Rejected", decisionReasonCode="not_eligible", reviewedAtUtc=DATE)
+                else:
+                    return self.send_json(400, {})
+                return self.send_json(200, entry)
             if path.endswith("/decision"):
                 if not state.capabilities(account["role"], account["bootstrap"])["canReviewModeration"]:
                     return self.send_json(403, {})
@@ -359,6 +399,7 @@ class BrowserTests(unittest.TestCase):
         self.page.goto(self.base)
 
     def tearDown(self) -> None:
+        self.data.release_student_request.set()
         self.context.close()
         self.server.shutdown()
         self.server.server_close()
@@ -445,8 +486,130 @@ class BrowserTests(unittest.TestCase):
                 expect(control).to_have_attribute("name", field)
             ids = controls.evaluate_all("elements => elements.map(element => element.id)")
             self.assertEqual(len(ids), len(set(ids)))
+            originals = controls.element_handles()
+            self.page.get_by_role("button", name="Yenile").click()
+            expect(self.page.locator(".filter-results")).to_have_attribute("aria-busy", "false")
+            for original in originals:
+                self.assertTrue(original.evaluate("element => element.isConnected"))
         self.page.get_by_label("Şikâyet durumu").select_option("Escalated")
         expect(self.page.locator("#admin-filter-moderation-status")).to_have_value("Escalated")
+
+    def decide_student(self, name, approve):
+        self.page.get_by_role("row").filter(has_text=name).get_by_role("button", name="İncele").click()
+        dialog = self.page.get_by_role("dialog")
+        dialog.get_by_role("button", name="Onayla" if approve else "Reddet", exact=True).click()
+        if approve:
+            dialog.locator("#review-identity").select_option("yes")
+            dialog.locator("#review-control").select_option("yes")
+        else:
+            dialog.locator("#review-reason").select_option("not_eligible")
+        dialog.get_by_role("button", name="Onayı kaydet" if approve else "Ret kararını kaydet").click()
+        expect(dialog).to_be_hidden()
+
+    def test_student_filter_remains_pointer_target_during_delayed_approval_refresh(self) -> None:
+        self.login("admin@test.invalid")
+        self.go("Öğrenci başvuruları")
+        control = self.page.get_by_role("combobox", name="Başvuru durumu")
+        expect(control).to_have_value("pending")
+        original = control.element_handle()
+        original_top = original.evaluate("element => element.getBoundingClientRect().top + window.scrollY")
+        self.data.student_hold_status = "pending"
+        self.decide_student("Sentetik Ada", approve=True)
+        self.assertTrue(self.data.student_request_held.wait(3))
+        self.assertTrue(original.evaluate("element => element.isConnected"),
+                        "Approval refresh detached the native status select")
+        hit = original.evaluate("""element => {
+            const box = element.getBoundingClientRect();
+            return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === element;
+        }""")
+        self.assertTrue(hit, "Status select is not a pointer target during the refresh")
+        self.assertAlmostEqual(original_top,
+                               original.evaluate("element => element.getBoundingClientRect().top + window.scrollY"),
+                               delta=1)
+        expect(control).to_be_focused()
+        control.click()
+        self.page.keyboard.press("Escape")
+        control.select_option("approved")
+        expect(self.page.get_by_role("table")).to_contain_text("Sentetik Ada")
+        self.data.release_student_request.set()
+        expect(control).to_have_value("approved")
+
+    def test_mobile_student_filter_keys_and_focus_after_rejection(self) -> None:
+        self.page.set_viewport_size({"width": 390, "height": 844})
+        self.page.emulate_media(reduced_motion="reduce")
+        self.login("admin@test.invalid")
+        self.page.locator("#menu-toggle").click()
+        self.go("Öğrenci başvuruları")
+        control = self.page.get_by_role("combobox", name="Başvuru durumu")
+        expect(control).to_have_value("pending")
+        original = control.element_handle()
+
+        control.focus()
+        control.press("ArrowDown")
+        expect(control).to_have_value("approved")
+        expect(self.page.get_by_text("Kayıt bulunamadı")).to_be_visible()
+        expect(control).to_be_focused()
+        control.press("ArrowUp")
+        expect(self.page.get_by_role("table")).to_contain_text("Sentetik Deniz")
+        self.decide_student("Sentetik Deniz", approve=False)
+        expect(control).to_be_focused()
+        expect(control).to_have_value("pending")
+        control.press("End")
+        expect(control).to_have_value("")
+        expect(self.page.get_by_role("table")).to_contain_text("Sentetik Deniz")
+        control.press("ArrowUp")
+        expect(control).to_have_value("rejected")
+        expect(self.page.get_by_role("table")).to_contain_text("Reddedildi")
+        with self.page.expect_response(lambda response:
+                                       "/admin/student-applications?" in response.url
+                                       and "status=rejected" in response.url):
+            self.page.get_by_role("button", name="Yenile").click()
+        expect(self.page.get_by_role("table")).to_contain_text("Sentetik Deniz")
+        expect(self.page.get_by_role("button", name="Yenile")).to_be_focused()
+        self.assertTrue(original.evaluate("element => element === document.querySelector('[data-filter=status]')"))
+        self.assertEqual(self.page.evaluate("document.getAnimations().length"), 0)
+        self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+
+    def test_student_filter_coalesces_refresh_and_resets_pagination(self) -> None:
+        self.data.students.extend(
+            dict(id=guid(60 + index), displayName=f"Sentetik kayıt {index:02d}", status="Pending",
+                 studentNumber=str(110010 + index), email=f"record{index}@test.invalid", createdAtUtc=DATE)
+            for index in range(22)
+        )
+        self.login("admin@test.invalid")
+        self.go("Öğrenci başvuruları")
+        control = self.page.get_by_role("combobox", name="Başvuru durumu")
+        expect(control).to_have_value("pending")
+        self.page.get_by_role("button", name="Sonraki").click()
+        expect(self.page.get_by_role("table")).to_contain_text("Sentetik kayıt 21")
+        expect(self.page.get_by_role("button", name="Önceki")).to_be_enabled()
+
+        refresh = self.page.get_by_role("button", name="Yenile")
+        self.data.student_hold_status = "pending"
+        refresh.click()
+        self.assertTrue(self.data.student_request_held.wait(3))
+        # Multiple refreshes and a change event with the same selection cannot
+        # duplicate this read or reset the page.
+        refresh.click()
+        refresh.click()
+        control.select_option("pending")
+        self.assertEqual(self.data.student_reads["pending", 20], 2)
+        self.assertEqual(self.data.student_reads["pending", 0], 1)
+        with self.page.expect_event("requestfailed", predicate=lambda request:
+                                    "offset=20" in request.url and "status=pending" in request.url):
+            control.focus()
+            control.press("ArrowDown")
+        expect(control).to_have_value("approved")
+        expect(control).to_be_focused()
+        expect(self.page.get_by_text("Kayıt bulunamadı")).to_be_visible()
+        expect(self.page.get_by_role("button", name="Önceki")).to_be_disabled()
+        self.data.release_student_request.set()
+        control.press("ArrowDown")
+        expect(control).to_have_value("rejected")
+        expect(self.page.get_by_text("Kayıt bulunamadı")).to_be_visible()
+        self.assertEqual(self.data.student_reads["pending", 20], 2)
+        self.assertEqual(self.data.student_reads["approved", 0], 1)
+        self.assertEqual(self.data.student_reads["rejected", 0], 1)
 
     def test_permissions_for_staff_moderator_and_denied_user(self) -> None:
         self.login("staff@test.invalid")
