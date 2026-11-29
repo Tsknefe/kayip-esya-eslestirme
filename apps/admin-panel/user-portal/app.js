@@ -43,12 +43,13 @@
   const dt = v => { const n = new Date(v); return Number.isNaN(n.getTime()) ? "—" : n.toLocaleString("tr-TR", {dateStyle:"medium",timeStyle:"short"}); };
   const pct = n => typeof n === "number" && Number.isFinite(n) ? "%"+(n*100).toFixed(1) : "—";
   const scrollMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth";
-  let photoConflictReportId = null;
   let pendingPhotoDeletion, pendingReportStatus;
-  const clearNotice = () => { photoConflictReportId = null; $("notice").className=""; $("notice").textContent=""; };
+  const photoOperations = new Map();
+  const photoControlsByReport = new Map();
+  const photoBusyMessage = "Bu ilan için başka bir fotoğraf işlemi sürüyor.";
+  const clearNotice = () => { $("notice").className=""; $("notice").textContent=""; };
   const noticeTimer = core.createNoticeTimer(clearNotice);
   const message = (s, error=false, autoDismiss=false, scroll=true) => {
-    photoConflictReportId = null;
     const n=$("notice");
     n.textContent=s;
     n.className="show"+(error?" error":"");
@@ -610,7 +611,7 @@
   }
   async function changeReportStatus(report, target) {
     const scope = view.signal;
-    if (scope.aborted || pendingReportStatus || pendingPhotoDeletion ||
+    if (scope.aborted || pendingReportStatus || pendingPhotoDeletion || photoOperations.has(report.id) ||
         report.status !== "Active" || report.isHidden ||
         !["Resolved","Cancelled"].includes(target)) return;
     const resolved = target === "Resolved";
@@ -620,7 +621,7 @@
       message:`${report.title} ilanı aktif arama ve eşleştirmeden çıkarılacak. Paylaşılan fotoğraf artık sunucudan görüntülenemeyecek; ilan kaydı ve özel fotoğraf silinmez. Bu işlem geri alınamaz. Devam eden bir sahiplik talebi varsa işlem reddedilir.`,
       accept:resolved ? "İlanı kapat" : "İlanı iptal et", signal:scope
     });
-    if (approved !== true || scope.aborted || pendingReportStatus || pendingPhotoDeletion) return;
+    if (approved !== true || scope.aborted || pendingReportStatus || pendingPhotoDeletion || photoOperations.has(report.id)) return;
     // Remove stale controls and private/share panels before submitting the write.
     const content = resetView();
     const mutationScope = view.signal;
@@ -644,6 +645,54 @@
       notice:confirmed ? (resolved ? "İlan çözüldü olarak kapatıldı." : "İlan iptal edildi.") :
         conflict ? "İlan kapatılamadı. Devam eden sahiplik talebi veya değişen ilan durumu olabilir. Güncel ilanı ve sahiplik taleplerini kontrol et." :
         "İlan durum değişikliği doğrulanamadı. Yeniden denemeden önce güncel durumu kontrol et."});
+  }
+  function beginPhotoOperation(reportId) {
+    if (photoOperations.has(reportId) || pendingPhotoDeletion || pendingReportStatus) return null;
+    const operation = {};
+    photoOperations.set(reportId, operation);
+    photoControlsByReport.get(reportId)?.(true);
+    return () => {
+      if (photoOperations.get(reportId) !== operation) return;
+      photoOperations.delete(reportId);
+      photoControlsByReport.get(reportId)?.(false);
+    };
+  }
+  function bindPhotoControls(reportId, sync) {
+    const scope = view.signal;
+    photoControlsByReport.set(reportId, sync);
+    scope.addEventListener("abort", () => {
+      if (photoControlsByReport.get(reportId) === sync) photoControlsByReport.delete(reportId);
+    }, {once:true});
+    sync(photoOperations.has(reportId));
+  }
+  async function guardedPhotoRequest(reportId, send) {
+    const release = beginPhotoOperation(reportId);
+    if (!release) throw new Error(photoBusyMessage);
+    try { return await send(); }
+    finally { release(); }
+  }
+  function photoFeedback() {
+    const container = create("div", {class:"cj-photo-operation"});
+    const track = create("div", {class:"cj-photo-progress", role:"progressbar"});
+    track.hidden = true;
+    const status = create("p", {role:"status", "aria-atomic":"true", tabindex:"-1"});
+    const result = create("div");
+    attach(container, status, track, result);
+    return {
+      container, result,
+      show(text, kind = "success") {
+        container.dataset.state = kind;
+        if (kind === "pending") track.setAttribute("aria-label", text);
+        track.hidden = kind !== "pending";
+        if (status.textContent !== text) status.textContent = text;
+      },
+      focus() { status.focus({preventScroll:true}); },
+      clearConflict() {
+        if (container.dataset.state !== "conflict") return;
+        delete container.dataset.state;
+        status.textContent = "";
+      }
+    };
   }
   async function shareMutation(scopedRequest, photoControls, path, options) {
     photoControls.shareChanging?.();
@@ -669,7 +718,8 @@
     const identity = [];
     const privacy = [];
     const lifecycle = [];
-    const photoControls = {};
+    const feedback = photoFeedback();
+    const photoControls = { feedback:feedback.container };
     const host = $("content");
     const scope = view.signal;
     const scopedRequest = (path, options) => request(path, options, scope);
@@ -686,7 +736,7 @@
         }
       });
       photoControls.uploadButton = button("Fotoğraf yükle",
-        () => uploadPhoto(report, photoControls.refresh), "secondary cj-photo-action");
+        () => uploadPhoto(report, feedback, photoControls.refresh), "secondary cj-photo-action");
       photoControls.deleteButton = button("Fotoğrafı sil", () => deletePhoto(report), "danger");
       photoControls.deleteButton.disabled = true;
       attach(actions,
@@ -694,10 +744,11 @@
         button("Hibrit eşleştirme", () => matches(report,"hybrid-matches")),
         photoControls.uploadButton, photoControls.deleteButton);
       map.push(button("Harita konumunu seç / düzenle", () => editMapLocation(report)));
-      analysis.push(button("Fotoğrafı analiz et", () => analyzeExistingPhoto(report), "secondary cj-photo-action"));
+      analysis.push(button("Fotoğrafı analiz et", () => analyzeExistingPhoto(report, feedback), "secondary cj-photo-action"));
       identity.push(
         button("Markayı yakından incele", () => window.KayipBrandFocus.open({
-          report,host,request:scopedRequest,loadPhoto:loadPrivateImage,
+          report,host,request:(path, options) => guardedPhotoRequest(report.id, () => scopedRequest(path, options)),
+          loadPhoto:loadPrivateImage,
           onEdit:() => editIdentity("İlan düzeltmesi kaydedildi.")
         })),
         button("İlan bilgilerini düzelt", () => editIdentity(
@@ -705,9 +756,10 @@
       privacy.push(
         button("Fotoğraf gizliliğini denetle", () => checkExistingPhotoPrivacy(report), "secondary cj-photo-action"),
         button("Fotoğraf paylaşımı / maskeleme", () => window.KayipPhotoShare.open({
-          report,host,request:(path, options) => shareMutation(scopedRequest, photoControls, path, options),
+          report,host,request:(path, options) => guardedPhotoRequest(report.id,
+            () => shareMutation(scopedRequest, photoControls, path, options)),
           loadPhoto:loadPrivateImage,signal:scope,
-          onSuccess:() => { if (!scope.aborted && photoConflictReportId === report.id) hideMessage(); }
+          onSuccess:() => { if (!scope.aborted) feedback.clearConflict(); }
         }), "secondary cj-photo-action"));
     }
     const groups = [
@@ -715,9 +767,18 @@
       ["Marka ve ilan bilgileri", identity], ["Gizlilik ve maskeleme", privacy],
       ["İlan durumunu yönet", lifecycle]
     ];
-    if (journey) return journey.reportRow(info, actions, groups, report, loadPrivateImage, photoControls);
-    for (const [, items] of groups) actions.append(...items);
-    return attach(wrap, info, actions);
+    let row;
+    if (journey) row = journey.reportRow(info, actions, groups, report, loadPrivateImage, photoControls);
+    else {
+      for (const [, items] of groups) actions.append(...items);
+      row = attach(wrap, info, actions, feedback.container);
+    }
+    if (photoControls.uploadButton) bindPhotoControls(report.id, busy => {
+      photoControls.busy = busy;
+      photoControls.syncAvailability?.();
+      for (const control of [...analysis, ...privacy, identity[0]]) control.disabled = busy;
+    });
+    return row;
   }
   async function mine(el) {
     const scope = view.signal;
@@ -782,13 +843,13 @@
   }
   async function deletePhoto(report) {
     const scope = view.signal;
-    if (pendingPhotoDeletion || scope.aborted) return;
+    if (pendingPhotoDeletion || pendingReportStatus || photoOperations.has(report.id) || scope.aborted) return;
     const approved = await window.KayipPhotoConfirm.ask({
       title:"Fotoğrafı kalıcı olarak sil",
       message:`${report.title} ilanının fotoğrafı, küçük önizlemesi ve varsa maskelenmiş taslak ve paylaşılan kopyası silinecek. İlan silinmez. Sonradan yeni fotoğraf yükleyebilirsin. Daha önce başkalarının kaydettiği kopyalar geri alınamaz. Bu işlem geri alınamaz.`,
       accept:"Fotoğrafı sil", signal:scope
     });
-    if (approved !== true || scope.aborted || pendingPhotoDeletion) return;
+    if (approved !== true || scope.aborted || pendingPhotoDeletion || pendingReportStatus || photoOperations.has(report.id)) return;
     // Invalidate all old view callbacks and remove private image/AI/share panels before the write.
     const content = resetView();
     const deletionScope = view.signal;
@@ -812,51 +873,97 @@
       notice:deleted ? "Fotoğraf silindi. Yeni fotoğraf yükleyebilirsin." :
         "Fotoğraf silme işlemi doğrulanamadı. Güncel durumu kontrol et."});
   }
-  async function uploadPhoto(report, refreshPhoto){
+  async function uploadPhoto(report, feedback, refreshPhoto) {
     const scope = view.signal;
-    const picker=create("input",{type:"file",accept:"image/jpeg,image/png,image/webp"});
-    picker.hidden=true;document.body.append(picker);
+    const release = beginPhotoOperation(report.id);
+    if (!release) return;
+    const picker = create("input", {type:"file", accept:"image/jpeg,image/png,image/webp"});
+    picker.hidden = true;
+    document.body.append(picker);
     function discardPicker() {
-      scope.removeEventListener("abort", discardPicker);
+      scope.removeEventListener("abort", cancelPicker);
       picker.remove();
     }
-    scope.addEventListener("abort", discardPicker, {once:true});
-    picker.addEventListener("cancel", discardPicker, {once:true});
-    picker.addEventListener("change",async()=>{
-      const file=picker.files?.[0];
+    function cancelPicker() {
       discardPicker();
-      if(!file || scope.aborted)return;
-      if(!["image/jpeg","image/png","image/webp"].includes(file.type)){message("Yalnızca JPEG, PNG veya WebP kullanılabilir.",true);return;}
-      if(file.size <= 0 || file.size > 5*1024*1024){message("Fotoğraf en fazla 5 MB olabilir.",true);return;}
-      if ((await window.KayipPhotoConfirm.ask({title:"Fotoğraf güvenliği",message:"Bu sürümde fotoğraflardaki kimlik, öğrenci numarası, yüz, QR kod ve özel bilgiler otomatik maskelenmiyor. Bunları fotoğraftan kendin kaldırdın mı? Onaylarsan fotoğraf saklanır.",accept:"Kontrol ettim",signal:scope})) !== true || scope.aborted) return;
-      const wantsAi = await window.KayipPhotoConfirm.ask({title:"İsteğe bağlı yapay zekâ",message:"Fotoğrafın yalnızca yerel yapılandırılmış görsel modelle analiz edilmesini ister misin? Reddetmen fotoğraf yüklemeyi engellemez. Yapay zekâ henüz etkin olmayabilir.",accept:"Analiz et",signal:scope,decline:"Analiz etmeden devam et"});
-      if (wantsAi === null || scope.aborted) return;
-      if ((await window.KayipPhotoConfirm.ask({title:"Fotoğrafı yükle",message:`${report.title} ilanına fotoğraf yüklensin mi? Fotoğraf özel depoya kaydedilir; otomatik paylaşılmaz.`,accept:"Fotoğrafı yükle",signal:scope})) !== true || scope.aborted) return;
-      const data=new FormData();data.append("file",file,file.name);
-      try{
-        const response=await request(`/api/v1/reports/${encodeURIComponent(report.id)}/photo/?autoRecognize=${wantsAi ? "true" : "false"}`,{method:"POST",form:data});
-        if (scope.aborted) return;
-        const info=response?.aiSuggestion;
-        const suggestion=info ? ` AI önerisi (otomatik kaydedilmedi): ${val(info.category)}, ${val(info.color)}, ${val(info.brand)}. Bu değerleri kontrol et; mevcut ilan otomatik güncellenmez.` : "";
-        message("Fotoğraf yüklendi."+suggestion+(wantsAi && !info ? " Yapay zekâ yanıtı alınamadı veya model devre dışı." : ""), false, !wantsAi || Boolean(info));
-        if(info && response.aiConsistency) renderVisionComparison(report, {consistency:response.aiConsistency});
-        refreshPhoto?.();
-      }catch(e){
-        if (!scope.aborted) {
-          message(e.message,true);
-          if (e.code === "PHOTO_ALREADY_EXISTS") photoConflictReportId = report.id;
-          if (e.code === "PHOTO_ALREADY_EXISTS") refreshPhoto?.();
+      release();
+    }
+    scope.addEventListener("abort", cancelPicker, {once:true});
+    picker.addEventListener("cancel", cancelPicker, {once:true});
+    picker.addEventListener("change", async () => {
+      const file = picker.files?.[0];
+      discardPicker();
+      let uploadDeadline;
+      try {
+        if (!file || scope.aborted) return;
+        if (!["image/jpeg","image/png","image/webp"].includes(file.type)) {
+          feedback.show("Yalnızca JPEG, PNG veya WebP kullanılabilir.", "error");
+          return;
         }
-      }
-    },{once:true});
+        if (file.size <= 0 || file.size > 5*1024*1024) {
+          feedback.show("Fotoğraf en fazla 5 MB olabilir.", "error");
+          return;
+        }
+        if ((await window.KayipPhotoConfirm.ask({title:"Fotoğraf güvenliği",message:"Bu sürümde fotoğraflardaki kimlik, öğrenci numarası, yüz, QR kod ve özel bilgiler otomatik maskelenmiyor. Bunları fotoğraftan kendin kaldırdın mı? Onaylarsan fotoğraf saklanır.",accept:"Kontrol ettim",signal:scope})) !== true || scope.aborted) return;
+        const wantsAi = await window.KayipPhotoConfirm.ask({title:"İsteğe bağlı yapay zekâ",message:"Fotoğrafın yalnızca yerel yapılandırılmış görsel modelle analiz edilmesini ister misin? Reddetmen fotoğraf yüklemeyi engellemez. Yapay zekâ henüz etkin olmayabilir.",accept:"Analiz et",signal:scope,decline:"Analiz etmeden devam et"});
+        if (wantsAi === null || scope.aborted) return;
+        if ((await window.KayipPhotoConfirm.ask({title:"Fotoğrafı yükle",message:`${report.title} ilanına fotoğraf yüklensin mi? Fotoğraf özel depoya kaydedilir; otomatik paylaşılmaz.`,accept:"Fotoğrafı yükle",signal:scope})) !== true || scope.aborted) return;
+        clear(feedback.result);
+        feedback.show(wantsAi ? "Fotoğraf yükleniyor. Kaydedildikten sonra yapay zekâ analizi başlayacak." :
+          "Fotoğraf yükleniyor…", "pending");
+        feedback.focus();
+        const form = new FormData();
+        form.append("file", file, file.name);
+        uploadDeadline = AbortSignal.timeout(60000);
+        const response = await request(`/api/v1/reports/${encodeURIComponent(report.id)}/photo/?autoRecognize=false`,
+          {method:"POST", form, signal:uploadDeadline}, null);
+        if (scope.aborted) return;
+        if (response?.reportId !== report.id) throw new Error("Fotoğrafın kaydedildiği doğrulanamadı.");
+        refreshPhoto?.();
+        if (wantsAi) await runPhotoAnalysis(report, feedback, scope, true);
+        else feedback.show("Fotoğraf özel depoya kaydedildi. Yapay zekâ analizi yapılmadı.");
+      } catch (error) {
+        if (scope.aborted) return;
+        if (error.code === "PHOTO_ALREADY_EXISTS") {
+          feedback.show(error.message, "conflict");
+          refreshPhoto?.();
+        } else if (uploadDeadline?.aborted || photoTimedOut(error)) {
+          feedback.show("Yükleme yanıtı zaman aşımına uğradı. Yeniden yüklemeden önce fotoğrafın durumunu kontrol et.", "error");
+        } else {
+          feedback.show("Fotoğraf yüklemesi doğrulanamadı. Yeniden denemeden önce fotoğrafın durumunu kontrol et.", "error");
+        }
+      } finally { release(); }
+    }, {once:true});
     picker.click();
   }
-  function renderVisionComparison(report, payload) {
+  function photoTimedOut(error) {
+    return error.name === "TimeoutError" || error.status === 408 || error.status === 504;
+  }
+  async function runPhotoAnalysis(report, feedback, scope, uploaded = false) {
+    const saved = uploaded ? "Fotoğraf özel depoya kaydedildi. " : "";
+    clear(feedback.result);
+    feedback.show(saved + "Yapay zekâ analizi yanıtı bekleniyor…", "pending");
+    // The local model has a server timeout of up to three minutes.
+    const analysisDeadline = AbortSignal.timeout(190000);
+    try {
+      const payload = await request(`/api/v1/reports/${encodeURIComponent(report.id)}/photo/recognize`,
+        {method:"POST", signal:analysisDeadline}, null);
+      if (scope.aborted) return;
+      renderVisionComparison(report, payload, feedback.result);
+      feedback.show(saved + "Analiz tamamlandı. Önerileri inceleyebilirsin; ilan bilgileri değişmedi.");
+    } catch (error) {
+      if (scope.aborted) return;
+      const reason = analysisDeadline.aborted || photoTimedOut(error) ? "Yapay zekâ analizi zaman aşımına uğradı." :
+        error.status === 503 ? "Yerel yapay zekâ modeli şu anda kullanılamıyor." :
+        error.status === 404 ? "Analiz için erişilebilir fotoğraf bulunamadı." :
+        "Yapay zekâ analizi tamamlanamadı.";
+      feedback.show(saved + reason, "error");
+    }
+  }
+  function renderVisionComparison(report, payload, host) {
     // All display strings go through textContent; never interpret model output as HTML.
     const safe = window.KayipVisionCheck.summarize(payload);
-    document.getElementById("vision-review")?.remove();
-    const panel = create("section", {class:"panel vision-review", id:"vision-review"});
-    panel.setAttribute("aria-live", "polite");
+    const panel = create("section", {class:"panel vision-review"});
     const header = create("div", {class:"section-heading"});
     attach(header, node("h2", "", "Fotoğraf–ilan tutarlılık kontrolü"), button("Kapat", () => panel.remove()));
     attach(panel, header, node("p", safe.hasPotentialConflict ? "vision-alert" : "muted", safe.headline),
@@ -871,21 +978,24 @@
       list.append(item);
     }
     attach(panel,list,node("p", "warning", "Marka tespit edilemediyse, ilandaki marka doğrulanmış sayılmaz. Gerekli düzeltmeler kullanıcı tarafından ve ayrıca yapılmalıdır."));
-    $("content").prepend(panel);
-    panel.scrollIntoView({block:"nearest",behavior:scrollMotion()});
+    host.replaceChildren(panel);
   }
-  async function analyzeExistingPhoto(report) {
+  async function analyzeExistingPhoto(report, feedback) {
     const scope = view.signal;
-    if ((await window.KayipPhotoConfirm.ask({title:"Fotoğrafı yeniden analiz et",message:"Bu ilan için daha önce yüklediğin fotoğraf, yalnızca yerel Ollama modeliyle yeniden analiz edilsin mi? Sonuç otomatik kaydedilmeyecek.",accept:"Analizi başlat",signal:scope})) !== true || scope.aborted) return;
-    message("Mevcut fotoğraf yerel yapay zekâ ile inceleniyor...");
-    const result = await request(`/api/v1/reports/${encodeURIComponent(report.id)}/photo/recognize`, {method:"POST"});
-    if(scope.aborted || state.page !== "mine") return;
-    renderVisionComparison(report,result);
-    message("Analiz tamamlandı. Aşağıdaki alanları kontrol et; ilan otomatik değişmedi.", false, true);
+    const release = beginPhotoOperation(report.id);
+    if (!release) return;
+    try {
+      if ((await window.KayipPhotoConfirm.ask({title:"Fotoğrafı yeniden analiz et",message:"Bu ilan için daha önce yüklediğin fotoğraf, yalnızca yerel Ollama modeliyle yeniden analiz edilsin mi? Sonuç otomatik kaydedilmeyecek.",accept:"Analizi başlat",signal:scope})) !== true || scope.aborted) return;
+      const pending = runPhotoAnalysis(report, feedback, scope);
+      feedback.focus();
+      await pending;
+    } finally { release(); }
   }
   async function checkExistingPhotoPrivacy(report) {
     const scope = view.signal;
     if ((await window.KayipPhotoConfirm.ask({title:"Fotoğraf gizlilik denetimi",message:"Bu fotoğraf, yalnızca bilgisayarındaki Ollama görsel modeliyle olası gizlilik riskleri için incelenecek. Bu denetim kesin güvenlik garantisi vermez. Devam edilsin mi?",accept:"Denetimi başlat",signal:scope})) !== true || scope.aborted) return;
+    const release = beginPhotoOperation(report.id);
+    if (!release) return;
     message("Fotoğrafın gizlilik riskleri yerel modelle inceleniyor...");
     let safe;
     try {
@@ -895,7 +1005,7 @@
       if (scope.aborted) return;
       message("Gizlilik incelemesi tamamlanamadı. Fotoğraf güvenli sayılmıyor. " + (e.message.includes("503") || e.message.includes("unavailable") ? "Yerel model kullanılamıyor." : "Lütfen tekrar deneyin."),true);
       return;
-    }
+    } finally { release(); }
     if(scope.aborted || state.page!=="mine") return;
     document.getElementById("photo-privacy-review")?.remove();
     const panel=create("section",{class:"panel photo-privacy-review",id:"photo-privacy-review"});
@@ -1331,10 +1441,16 @@
         clear(pan);
         const title = create("h2", {tabindex:"-1"}, "İlan kaydedildi");
         const actions = create("div", {class:"actions cj-quick"});
-        attach(actions, button("Fotoğraf yükle", () => uploadPhoto(created), "primary"),
-          button("İlanlarıma git", () => goto("mine", {focus:true})));
+        const feedback = photoFeedback();
+        let stored = false;
+        const upload = button("Fotoğraf yükle", () => uploadPhoto(created, feedback, () => {
+          stored = true;
+          upload.textContent = "Fotoğraf mevcut";
+        }), "primary");
+        bindPhotoControls(created.id, busy => { upload.disabled = busy || stored; });
+        attach(actions, upload, button("İlanlarıma git", () => goto("mine", {focus:true})));
         attach(pan, title, node("p", "", created.title),
-          node("p", "muted", "Fotoğraf önce özel alanda saklanır. Paylaşımı ilan detayından yönetebilirsin."), actions);
+          node("p", "muted", "Fotoğraf önce özel alanda saklanır. Paylaşımı ilan detayından yönetebilirsin."), actions, feedback.container);
         title.focus();
       } catch (errorResponse) {
         if (errorResponse.name === "AbortError") return;

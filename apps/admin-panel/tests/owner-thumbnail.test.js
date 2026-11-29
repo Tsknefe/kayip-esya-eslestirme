@@ -112,7 +112,7 @@ test("delete is enabled only for an existing photo and stays available when hidd
 const appSource=fs.readFileSync(path.join(__dirname,"../user-portal/app.js"),"utf8");
 function deletionHarness(approval,fail=false){
   const events=[],oldView=new AbortController();
-  const ctx={view:oldView,pendingPhotoDeletion:undefined,
+  const ctx={view:oldView,pendingPhotoDeletion:undefined,pendingReportStatus:undefined,photoOperations:new Map(),
     window:{KayipPhotoConfirm:{ask:async options=>{events.push("confirm");assert.match(options.message,/İlan silinmez/);return approval;}}},
     resetView(){events.push("reset");ctx.view.abort();ctx.view=new AbortController();return {append(){}};},
     node(){return {setAttribute(){}};},
@@ -201,7 +201,7 @@ test("owner editor awaits refresh after actual share mutation, without reopening
   h.sharedPending[1].resolve("masked");await result;
   assert.equal(h.sharedPanel.hidden,false);assert.equal(h.requests.length,1);
   assert.equal(h.frame.children.length,1);assert.equal(h.shareFeedback.textContent,"");
-  assert.match(appSource,/request:\(path, options\) => shareMutation\(scopedRequest, photoControls, path, options\)/);
+  assert.match(appSource,/request:\(path, options\) => guardedPhotoRequest\(report.id,\s*\(\) => shareMutation\(scopedRequest, photoControls, path, options\)\)/);
 });
 test("publish acknowledgement with unavailable shared bytes exposes a verification message",async()=>{
   const h=harness({published:true});h.open();h.pending[0].resolve("original");await h.settle();

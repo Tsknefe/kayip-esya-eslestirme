@@ -5,13 +5,13 @@ const vm = require("node:vm");
 const fs = require("node:fs");
 const path = require("node:path");
 const app = fs.readFileSync(path.join(__dirname,"../user-portal/app.js"),"utf8");
-const code = app.slice(app.indexOf("  async function changeReportStatus("),app.indexOf("  async function shareMutation("));
+const code = app.slice(app.indexOf("  async function changeReportStatus("),app.indexOf("  function beginPhotoOperation("));
 function harness({approved=true, outcome={id:"r 1",status:"Resolved"}, hold=false}={}) {
   const events=[];
   let release, markStarted;
   const writeStarted = new Promise(resolve => { markStarted = resolve; });
   const ctx={
-    view:new AbortController(),pendingReportStatus:undefined,pendingPhotoDeletion:undefined,
+    view:new AbortController(),pendingReportStatus:undefined,pendingPhotoDeletion:undefined,photoOperations:new Map(),
     window:{KayipPhotoConfirm:{ask:async options=>{events.push("confirm");ctx.options=options;return approved;}}},
     resetView:()=>{events.push("reset");ctx.view.abort();ctx.view=new AbortController();return {append(){}};},
     node:()=>({setAttribute(){}}),

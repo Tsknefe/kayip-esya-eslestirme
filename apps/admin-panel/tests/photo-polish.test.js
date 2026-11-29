@@ -23,9 +23,9 @@ test("only a matching existing-photo conflict can be cleared by successful owner
   const a=read("app.js"),s=read("share-editor.js");
   assert.match(a,/response.status === 409 && method === "POST"/);
   assert.ok(a.includes('data.message === "Bu bildirim icin bir fotograf zaten var. Once silmelisin."'));
-  assert.match(a,/if \(e.code === "PHOTO_ALREADY_EXISTS"\) photoConflictReportId = report.id/);
-  assert.match(a,/if \(!scope.aborted && photoConflictReportId === report.id\) hideMessage\(\)/);
-  assert.match(a,/photoConflictReportId = null;\s*const n=\$\("notice"\)/);
+  assert.match(a,/if \(error.code === "PHOTO_ALREADY_EXISTS"\) \{\s*feedback.show\(error.message, "conflict"\)/);
+  assert.match(a,/onSuccess:\(\) => \{ if \(!scope.aborted\) feedback.clearConflict\(\)/);
+  assert.match(a,/clearConflict\(\) \{\s*if \(container.dataset.state !== "conflict"\) return/);
   assert.equal((s.match(/if \(panel.isConnected && !signal\?\.aborted\) onSuccess\?\.\(\);/g)||[]).length,3);
 });
 test("photo polish is scoped and loaded after existing styles without changing CSP",()=>{

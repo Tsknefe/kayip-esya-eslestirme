@@ -38,5 +38,5 @@ test("privacy gates, map opt-in and AI suggestion consent remain intact",()=>{
 test("new intro makes no claim that photos are uploaded before the record is saved",()=>{
   assert.match(create,/class:"cj-create-lead"/);
   assert.match(create,/Fotoğraf eklemek isteğe bağlıdır; ilan oluşturulduktan sonra eklenebilir/);
-  assert.match(create,/button\("Fotoğraf yükle", \(\) => uploadPhoto\(created\)/);
+  assert.match(create,/button\("Fotoğraf yükle", \(\) => uploadPhoto\(created, feedback,/);
 });
