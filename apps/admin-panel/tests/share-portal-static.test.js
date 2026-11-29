@@ -5,7 +5,7 @@ const portal=(name)=>fs.readFileSync(path.join(__dirname,'../user-portal',name),
 test('portal loads share editor before main application under restrictive CSP',()=>{
   const html=portal('index.html');
   assert.ok(html.includes('src="./share-editor.js"'));
-  assert.ok(html.indexOf('src="./share-editor.js"') < html.indexOf('src="./app.js?'));
+  assert.ok(html.indexOf('src="./share-editor.js"') < html.indexOf('src="./app.js?v='));
   assert.ok(html.includes('script-src &#39;self&#39;') || html.includes("script-src 'self'"));
 });
 test('private image fetch requires bearer token and omits credentials',()=>{

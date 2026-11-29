@@ -153,6 +153,25 @@ html[data-campus-journey] .cj-create :is(input,select,textarea) {
   font-weight: 400;
   line-height: 1.45;
 }
+html[data-campus-journey] .cj-create .cj-category-choice {
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+  margin-top: .45rem;
+  min-height: 44px;
+  width: fit-content;
+}
+html[data-campus-journey] .cj-create .cj-category-choice input {
+  width: 1.15rem;
+  height: 1.15rem;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--create-forest);
+}
+html[data-campus-journey] .cj-create #cj-category-unknown-help {
+  margin: 0;
+}
 html[data-campus-journey] .cj-create textarea {
   min-height: 112px;
   resize: vertical;

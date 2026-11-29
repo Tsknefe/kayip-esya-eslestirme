@@ -296,9 +296,7 @@ public static class ReportEndpoints
         if (source.Status != ReportStatus.Active || source.IsHidden)
             return Results.Ok(Array.Empty<HybridMatchResponse>());
 
-        var sourceImage = PhotoSimilarity.TryFingerprint(storage.FullPath(source.Id));
-        if (sourceImage is not null && !PhotoSimilarity.HasUsableTexture(sourceImage))
-            sourceImage = null;
+        var sourceImage = HybridMatchingService.UsablePhoto(storage, source.Id);
 
         var opposite = source.ReportType == ReportType.Lost
             ? ReportType.Found : ReportType.Lost;
@@ -314,21 +312,8 @@ public static class ReportEndpoints
         foreach (var candidate in candidates)
         {
             ct.ThrowIfCancellationRequested();
-            if (!CategoryCompatibility.AreCompatible(source, candidate))
-                continue;
-
-            double textScore = MatchingService.Similarity(source, candidate);
-            double? imageScore = null;
-            if (sourceImage is not null)
-            {
-                var candidateImage = PhotoSimilarity.TryFingerprint(
-                    storage.FullPath(candidate.Id));
-                if (candidateImage is not null &&
-                    PhotoSimilarity.HasUsableTexture(candidateImage))
-                    imageScore = PhotoSimilarity.Score(sourceImage, candidateImage);
-            }
-            var score = HybridMatchingService.Combine(textScore, imageScore);
-            if (score.Score >= minScore)
+            var score = HybridMatchingService.TryScore(source, candidate, storage, sourceImage);
+            if (score is not null && score.Score >= minScore)
                 results.Add(new HybridMatchResponse(score.Score, score.TextScore,
                     score.ImageScore, score.PhotoUsed, MatchPreview.From(candidate),
                     PhotoEvidenceReview.Classify(score.TextScore, score.ImageScore)));
@@ -373,43 +358,21 @@ public static class ReportEndpoints
             .ThenBy(r => r.Id)
             .Take(201).ToListAsync(ct);
         bool partial = visible.Count > 200;
-        var sample = visible.Take(200);
-
-        var inCategory = sample
-            .Where(r => CategoryCompatibility.AreCompatible(source, r))
-            .ToList();
-
-        if (inCategory.Count == 0)
-            return Results.Ok(MatchExplanation.Build(
-                true, Math.Min(visible.Count, 200), 0, 0, partial, false, minScore));
-
-        var sourcePhoto = PhotoSimilarity.TryFingerprint(storage.FullPath(source.Id));
-        if (sourcePhoto is not null && !PhotoSimilarity.HasUsableTexture(sourcePhoto))
-            sourcePhoto = null;
-
-        int passing = 0;
+        var sourcePhoto = HybridMatchingService.UsablePhoto(storage, source.Id);
+        int eligible = 0, passing = 0;
         bool photoCompared = false;
-        foreach (var candidate in inCategory)
+        foreach (var candidate in visible.Take(200))
         {
             ct.ThrowIfCancellationRequested();
-            double text = MatchingService.Similarity(source, candidate);
-            double? imageScore = null;
-            if (sourcePhoto is not null)
-            {
-                var candidatePhoto = PhotoSimilarity.TryFingerprint(storage.FullPath(candidate.Id));
-                if (candidatePhoto is not null &&
-                    PhotoSimilarity.HasUsableTexture(candidatePhoto))
-                {
-                    imageScore = PhotoSimilarity.Score(sourcePhoto, candidatePhoto);
-                    photoCompared = true;
-                }
-            }
-            if (HybridMatchingService.Combine(text, imageScore).Score >= minScore)
-                passing++;
+            var score = HybridMatchingService.TryScore(source, candidate, storage, sourcePhoto);
+            if (score is null) continue;
+            eligible++;
+            photoCompared |= score.PhotoUsed;
+            if (score.Score >= minScore) passing++;
         }
 
         return Results.Ok(MatchExplanation.Build(
-            true, Math.Min(visible.Count, 200), inCategory.Count,
+            true, Math.Min(visible.Count, 200), eligible,
             passing, partial, photoCompared, minScore));
     }
 
@@ -418,41 +381,43 @@ public static class ReportEndpoints
         CancellationToken ct, double minScore = 0.45, int limit = 10)
     {
         if (!CurrentUser.TryGetId(principal, out Guid userId)) return Results.Unauthorized();
-        if (minScore is < 0.45 or > 1 || limit is < 1 or > 50)
+        if (!double.IsFinite(minScore) || minScore is < 0.45 or > 1 || limit is < 1 or > 50)
             return Results.BadRequest(new { message = "minScore 0.45-1, limit 1-50 olmali." });
         var source = await db.Reports.AsNoTracking()
             .FirstOrDefaultAsync(r => r.Id == id && r.OwnerId == userId, ct);
         if (source is null) return Results.NotFound();
         if (source.Status != ReportStatus.Active || source.IsHidden) return Results.Ok(Array.Empty<MatchResponse>());
 
-        // Scoped by both authenticated owner and source report. TTL limits stale matches.
-        // The source ownership/status check above is always performed against the DB.
-        string key = $"matches:v2:{userId:N}:{id:N}:{minScore.ToString("R", CultureInfo.InvariantCulture)}:{limit}";
+        var opposite = source.ReportType == ReportType.Lost ? ReportType.Found : ReportType.Lost;
+        var visibleOpposite = db.Reports.AsNoTracking()
+            .Where(r => r.ReportType == opposite && r.Status == ReportStatus.Active &&
+                r.OwnerId != userId && !r.IsHidden);
+
+        // Isolate the integrated taxonomy from earlier v3 and v4 entries.
+        string key = $"matches:v3:phase5.37:{userId:N}:{id:N}:{minScore.ToString("R", CultureInfo.InvariantCulture)}:{limit}";
         var cached = await cache.TryGetAsync<List<MatchResponse>>(key, ct);
         if (cached is not null)
         {
-            // A report can be hidden or resolved after the cache entry was made.
-            // The authoritative database is checked before returning any preview.
-            var candidateIds = cached.Select(c => c.Candidate.Id).Distinct().ToArray();
-            var visibleIds = await db.Reports.AsNoTracking()
-                .Where(r => candidateIds.Contains(r.Id) &&
-                    r.Status == ReportStatus.Active && !r.IsHidden && r.OwnerId != userId)
-                .Select(r => r.Id).ToListAsync(ct);
-            var allowed = visibleIds.ToHashSet();
-            return Results.Ok(cached.Where(c => allowed.Contains(c.Candidate.Id)).ToArray());
+            var ids = cached.Select(match => match.Candidate.Id).Distinct().ToArray();
+            var current = await visibleOpposite.Where(r => ids.Contains(r.Id)).ToListAsync(ct);
+            // A cached preview can become hidden, incompatible or stale when a
+            // title changes. Refill the list if any cached entry changed.
+            if (cached.SequenceEqual(RankMatches(source, current, minScore, limit)))
+                return Results.Ok(cached);
         }
 
-        var opposite = source.ReportType == ReportType.Lost ? ReportType.Found : ReportType.Lost;
-        var candidates = await db.Reports.AsNoTracking()
-            .Where(r => r.ReportType == opposite && r.Status == ReportStatus.Active &&
-                r.OwnerId != userId && !r.IsHidden)
-            .OrderByDescending(r => r.CreatedAtUtc).Take(500).ToListAsync(ct);
-        var matches = candidates
-            .Where(c => CategoryCompatibility.AreCompatible(source, c))
-            .Select(c => new MatchResponse(MatchingService.Similarity(source, c), MatchPreview.From(c)))
-            .Where(m => m.Score >= minScore)
-            .OrderByDescending(m => m.Score).Take(limit).ToList();
+        var candidates = await visibleOpposite.OrderByDescending(r => r.CreatedAtUtc)
+            .ThenBy(r => r.Id).Take(500).ToListAsync(ct);
+        var matches = RankMatches(source, candidates, minScore, limit);
         await cache.TrySetAsync(key, matches, ct);
         return Results.Ok(matches);
     }
+
+    private static List<MatchResponse> RankMatches(
+        ItemReport source, IEnumerable<ItemReport> candidates, double minScore, int limit) =>
+        candidates.Select(candidate => (Candidate: candidate, Score: MatchingService.TrySimilarity(source, candidate)))
+            .Where(pair => pair.Score >= minScore)
+            .Select(pair => new MatchResponse(pair.Score!.Value, MatchPreview.From(pair.Candidate)))
+            .OrderByDescending(match => match.Score).ThenBy(match => match.Candidate.Id)
+            .Take(limit).ToList();
 }

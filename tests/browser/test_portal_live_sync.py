@@ -398,7 +398,13 @@ class PortalLiveSyncTests(unittest.TestCase):
         self.assertEqual(self.messages[0]["id"], posted[2]["messageId"])
 
         finder = self.login("finder")
-        self.go("claims", finder)
+        finder_thread = self.conversation(finder)
+        expect(finder_thread.locator(".conversation-message:not(.own)")).to_contain_text("Sentetik yeni gönderi")
+        reply = finder.locator(".conversation-form")
+        reply.locator("textarea").fill("Bulan kullanıcının yanıtı")
+        reply.get_by_role("checkbox").check()
+        reply.get_by_role("button", name="Mesaj gönder").click()
+        expect(thread.locator(".conversation-message:not(.own)")).to_contain_text("Bulan kullanıcının yanıtı")
         approve = finder.get_by_role("button", name="Doğrulamadan sonra onayla")
         approve.evaluate("el => window.oldApprove = el")
         finder.once("dialog", lambda dialog: dialog.accept())
@@ -436,7 +442,7 @@ class PortalLiveSyncTests(unittest.TestCase):
         expect(self.page.locator(".notification-item.read")).to_be_visible()
         expect(self.page.locator("#notification-count")).to_be_hidden()
         self.assertEqual(
-            [MESSAGES, CLAIM + "/review", CLAIM + "/handover-code", CLAIM + "/deliver",
+            [MESSAGES, MESSAGES, CLAIM + "/review", CLAIM + "/handover-code", CLAIM + "/deliver",
              f"/notifications/{guid(12)}/read"], [path for _, path, _, _ in self.writes])
 
     def test_terminal_claim_blocks_old_editor_and_send_even_with_stale_thread_response(self):

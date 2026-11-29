@@ -36,9 +36,14 @@ test("unapproved category, malicious text, invalid API response fail closed", ()
   ]) assert.throws(()=>helper.summarize(data));
 });
 
-test("only seven canonical type choices are accepted by client", () => {
-  assert.deepEqual([...helper.CATEGORIES],
-    ["Kulaklık","Telefon","Bilgisayar","Tablet","Cüzdan","Anahtar","Çanta"]);
+test("portal accepts the canonical type labels in the server taxonomy", () => {
+  const taxonomy = fs.readFileSync(path.resolve(__dirname,
+    "../../../src/KayipEsya.Api/Services/CategoryCompatibility.cs"), "utf8");
+  const labels = [...taxonomy.matchAll(/new\("[^"]+", "(?:electronics|personal)", "([^"]+)"/g)]
+    .map(match => match[1]);
+  assert.deepEqual([...helper.CATEGORIES].sort(), labels.sort());
+  for (const category of ["Telefon Kılıfı", "Fare Altlığı", "Laptop Çantası", "Şarj Kablosu"])
+    assert.equal(helper.summarize({code:"suggestion", category, requiresConfirmation:true}).category, category);
 });
 
 test("portal loads helper before app and uses explicit hint button", () => {
@@ -54,7 +59,7 @@ test("suggestion never writes to report without explicit apply", () => {
   const section=app.slice(app.indexOf("const categoryHint = create"),
     app.indexOf("f.elements.occurredAt.value",app.indexOf("const categoryHint = create")));
   assert.ok(section.includes('const apply = button("Öneriyi kategoriye uygula"'));
-  assert.ok(section.includes("f.elements.category.value = suggested"));
+  assert.ok(section.includes("categoryInput.value = suggested"));
   assert.ok(section.includes("f.elements.title.value.trim() !== requestedTitle"));
   assert.ok(section.includes('confirm('));
   assert.ok(!section.includes("innerHTML"));

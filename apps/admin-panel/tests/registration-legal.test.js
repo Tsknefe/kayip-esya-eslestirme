@@ -33,7 +33,7 @@ test("registration UI uses native separate required checkboxes and starts fail c
   assert.match(html,/id="registration-terms-check" type="checkbox" required/);
   assert.match(html,/id="registration-submit"[^>]* disabled/);
   assert.match(html,/id="registration-legal-fields"[^>]* disabled hidden/);
-  assert.ok(html.indexOf('src="./registration-legal.js"') < html.indexOf('src="./app.js?'));
+  assert.ok(html.indexOf('src="./registration-legal.js"') < html.indexOf('src="./app.js?v='));
   assert.match(app,/register = !staffMode && register/);
   assert.match(app,/studentMode \? "\/api\/v1\/auth\/student-register" : "\/api\/v1\/auth\/register"/);
   assert.match(app,/registration-privacy-text"\)\.textContent = registrationDocs\.privacyNotice\.text/);
