@@ -4,6 +4,7 @@
 (function (root) {
   const BASE = "/api/v1/pickup-conversations";
   const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const POLL_TIMEOUT = 8000;
   let sequence = 0;
 
   // API fields ending in AtUtc may lack the zone suffix when read from SQLite.
@@ -60,7 +61,7 @@
   // Schedule the next read only after the current one settles; abort removes timers.
   function startPolling(tick, {alive, signal, visible = () => !root.document.hidden,
     setTimer = setTimeout, clearTimer = clearTimeout, delay = 3000,
-    visibilityTarget = root?.document, immediate = false} = {}) {
+    visibilityTarget = root?.document, immediate = false, timeout = POLL_TIMEOUT} = {}) {
     let stopped = false, timer, active, queued = false;
     const stop = () => {
       if (stopped) return;
@@ -81,15 +82,19 @@
       if (active) { queued = true; return; }
       clearTimer(timer);
       active = new AbortController();
+      const controller = active;
+      const deadline = setTimer(() => controller.abort(), timeout);
+      controller.signal.addEventListener("abort", () => clearTimer(deadline), {once:true});
       let next = delay;
-      try { next = (await tick(active.signal)) || delay; }
-      catch { if (!active.signal.aborted) next = 15000; }
+      try { next = (await tick(controller.signal)) || delay; }
+      catch { if (!controller.signal.aborted) next = 15000; }
       finally {
-        active.abort();
+        const interrupted = controller.signal.aborted;
+        controller.abort();
         active = null;
         const refresh = queued;
         queued = false;
-        schedule(refresh ? 0 : next);
+        schedule(refresh ? 0 : interrupted ? delay : next);
       }
     }
     function onVisibility() {
@@ -253,13 +258,13 @@
         const records = conversationsOf([record]);
         if (records.length !== 1) throw new Error("Görüşme yanıtı geçersiz.");
         const current = records[0];
-        const msgs = root.KayipCampusTrust.chronological(messagesOf(rawMessages), item => item.createdAtUtc);
+        const msgs = root.KayipCampusTrust.messageSnapshot(messagesOf(rawMessages));
         area.replaceChildren();
         const top = create("div", {class:"pickup-chat-heading"});
         const title = create("h3", {tabindex:"-1"}, pointNames.get(current.pickupLocationId) || "Teslim noktası");
         const tools = create("div", {class:"cj-pickup-heading-actions"});
         attach(tools, button("Geri", () => showList(mode)),
-          button("Yenile", () => refresh()));
+          button("Yenile", () => mutationOpen ? stopPolling.refresh() : refresh(AbortSignal.timeout(POLL_TIMEOUT))));
         attach(top, title, tools);
         area.append(top);
         title.focus();
@@ -274,26 +279,54 @@
         let known = msgs, busy = false, reading = false, writeRevision = 0;
         let mutationOpen = current.status === "Open";
         let composer, closeControl;
+        const displayed = new WeakMap();
+        const noMessages = empty("Henüz mesaj yok. İlk mesajı gönderebilirsin.");
         function renderMessages(items) {
           const atBottom = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 40;
           const previousTop = thread.scrollTop;
-          thread.replaceChildren();
-          if (!items.length) thread.append(empty("Henüz mesaj yok. İlk mesajı gönderebilirsin."));
-          for (const msg of items) {
-            const line = create("div", {class:msg.isMine ? "pickup-chat-message mine" : "pickup-chat-message other"});
-            const removed = msg.deletedAtUtc != null;
-            line.tabIndex = -1;
-            attach(line, node("strong", "", msg.isMine ? "Ben" : (mode === "mine" ? "Teslim noktası görevlisi" : "Başvuran")),
-              node("p", removed ? "message-deleted-text" : "", removed ? "Bu mesaj silindi." : msg.body), create("time", {datetime:msg.createdAtUtc || ""}, msg.createdAtUtc ? dt(msg.createdAtUtc) : "Tarih belirtilmedi"));
-            root.KayipMessageMutation?.decorate(line,msg,{own:msg.isMine,open:mutationOpen,base:`${BASE}/${id}/messages`,claim:false,request,
-              alive:()=>alive(n) && line.isConnected,
-              acquire:()=>{if(busy || !mutationOpen) return false;busy=true;++writeRevision;return true;},
-              release:()=>{busy=false;},
-              onUpdated:updated=>{const normalized=messagesOf([updated])[0];if(!normalized) throw new Error("Mesaj yanıtı geçersiz.");known=known.map(x=>x.id===msg.id?normalized:x);renderMessages(known);live.textContent=normalized.deletedAtUtc != null ? "Mesaj silindi." : "Mesaj güncellendi.";thread.querySelectorAll(".pickup-chat-message")[known.findIndex(x=>x.id===msg.id)]?.focus();}
-            });
-            thread.append(line);
-          }
+          noMessages.remove();
+          root.KayipCampusTrust.reconcile(thread, items, (msg, previous) => {
+            const old = displayed.get(previous);
+            const current = old && (old.message.revision ?? 0) > (msg.revision ?? 0) ? old.message : msg;
+            if (old?.editor?.observe(current, mutationOpen && current.isMine)) return previous;
+            if (old && old.writable === mutationOpen && !old.editor?.blocked &&
+                JSON.stringify(old.message) === JSON.stringify(current)) return previous;
+            return renderMessage(current);
+          });
+          if (!items.length) thread.append(noMessages);
           thread.scrollTop = atBottom ? thread.scrollHeight : previousTop;
+        }
+        function revokeAccess() {
+          mutationOpen = false;
+          reset();
+          area.append(empty("Görüşmeye artık erişilemiyor."), button("Görüşme listesine dön", () => showList(mode)));
+        }
+        function renderMessage(msg) {
+          const line = create("div", {class:msg.isMine ? "pickup-chat-message mine" : "pickup-chat-message other"});
+          const removed = msg.deletedAtUtc != null;
+          line.tabIndex = -1;
+          attach(line, node("strong", "", msg.isMine ? "Ben" : (mode === "mine" ? "Teslim noktası görevlisi" : "Başvuran")),
+            node("p", removed ? "message-deleted-text" : "", removed ? "Bu mesaj silindi." : msg.body),
+            create("time", {datetime:msg.createdAtUtc || ""}, msg.createdAtUtc ? dt(msg.createdAtUtc) : "Tarih belirtilmedi"));
+          const editor = root.KayipMessageMutation?.decorate(line,msg,{own:msg.isMine,open:mutationOpen,
+            base:`${BASE}/${id}/messages`,claim:false,request,
+            alive:()=>alive(n) && line.isConnected && mutationOpen,
+            acquire:()=>{if(busy || !mutationOpen) return false;busy=true;++writeRevision;return true;},
+            release:()=>{busy=false;stopPolling.refresh?.({invalidate:true});},
+            onUnavailable:revokeAccess,
+            onUpdated:(updated, saved = true)=>{
+              const normalized = messagesOf([updated])[0];
+              if (!normalized) throw new Error("Mesaj yanıtı geçersiz.");
+              known = known.map(item => item.id === msg.id ? normalized : item);
+              const next = renderMessage(normalized);
+              next.dataset.syncId = msg.id;
+              line.replaceWith(next);
+              if (saved) live.textContent = normalized.deletedAtUtc != null ? "Mesaj silindi." : "Mesaj güncellendi.";
+              next.focus({preventScroll:true});
+            }
+          });
+          displayed.set(line, {message:msg, writable:mutationOpen, editor});
+          return line;
         }
         async function refresh(signal) {
           if (!alive(n) || reading || busy) return;
@@ -306,21 +339,16 @@
             if (!alive(n) || signal?.aborted || busy || epoch !== writeRevision) return;
             const next = conversationsOf([record])[0];
             if (!next || next.id !== id || !Array.isArray(rawMessages)) throw new Error("Görüşme yanıtı geçersiz.");
-            const items = root.KayipCampusTrust.chronological(messagesOf(rawMessages), item => item.createdAtUtc);
+            const items = root.KayipCampusTrust.messageSnapshot(messagesOf(rawMessages));
             const oldIds = new Set(known.map(item => item.id));
             const incoming = items.filter(item => !item.isMine && !oldIds.has(item.id)).length;
-            const nextOpen = next.status === "Open";
-            const accessChanged = mutationOpen !== nextOpen;
-            mutationOpen = nextOpen;
-            const editorActive = !!thread.querySelector(".message-mutation-form");
-            if (accessChanged || (!editorActive && JSON.stringify(known) !== JSON.stringify(items))) {
-              renderMessages(items);
-              known = items;
-            }
+            mutationOpen = mutationOpen && next.status === "Open";
+            renderMessages(items);
+            known = items;
             if (incoming) live.textContent = incoming + " yeni mesaj geldi.";
             else if (live.dataset.error) live.textContent = "Bağlantı yeniden kuruldu.";
             delete live.dataset.error;
-            if (next.status === "Closed") {
+            if (!mutationOpen) {
               stateLine.textContent = "Görüşme kapalıdır. Eski mesajlar okunabilir; yeni mesaj gönderilemez.";
               composer?.remove(); closeControl?.remove(); stopPolling();
             } else if (items.length >= 100) {
@@ -328,10 +356,9 @@
               stateLine.textContent = "Bu görüşme için 100 mesaj sınırına ulaşıldı.";
             }
           } catch (err) {
-            if (!alive(n) || err.name === "AbortError") return;
+            if (!alive(n) || signal?.aborted || err.name === "AbortError") return;
             if (err.status === 403 || err.status === 404) {
-              stopPolling(); reset();
-              area.append(empty("Görüşmeye artık erişilemiyor."), button("Görüşme listesine dön", () => showList(mode)));
+              revokeAccess();
               return;
             }
             live.dataset.error = "true";
@@ -353,7 +380,7 @@
           attach(form, label, submit, feedback);
           form.addEventListener("submit", async event => {
             event.preventDefault();
-            if (submit.disabled || busy || !alive(n)) return;
+            if (submit.disabled || busy || !alive(n) || !mutationOpen) return;
             const body = textarea.value.trim();
             if (!validText(body)) return alert(new Error("Mesaj 2–500 karakter olmalı ve tek satırlık olmalıdır."));
             busy = true; ++writeRevision;
@@ -373,7 +400,7 @@
         if (mode === "mine" && current.status === "Open") {
           const close = button("Görüşmeyi kapat", async () => {
             if (!confirm("Bu görüşme kapatıldığında yeni mesaj gönderilemez ve tekrar açılamaz. Kapatılsın mı?")) return;
-            if (close.disabled || busy || !alive(n)) return;
+            if (close.disabled || busy || !alive(n) || !mutationOpen) return;
             busy = true; ++writeRevision;
             close.disabled = true;
             try {

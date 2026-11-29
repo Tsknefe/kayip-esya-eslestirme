@@ -23,8 +23,7 @@ test("claim actions retain owner-only decisions, chat, and QR flow",()=>{
   assert.match(source,/if \(isReceived && c\.status === "Pending"\)/);
   assert.match(source,/ownershipVerified:true/);
   assert.match(source,/if \(c\.status === "Approved"\)/);
-  assert.match(source,/openHandover\(c, true\)/);
-  assert.match(source,/openHandover\(c, false\)/);
+  assert.match(source,/openHandover\(c, isReceived\)/);
 });
 test("detail hides raw technical IDs while preserving secure counterpart access",()=>{
   const detail=app.slice(app.indexOf("  async function claimDetail("),app.indexOf("  async function claimConversation("));

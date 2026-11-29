@@ -1620,7 +1620,7 @@
     if (state.page !== "claims") return;
     const host = claimPanel("Güvenli başvuru mesajları");
     if (!host) return;
-    const loading = create("p", {role:"status"}, "Mesajlar yükleniyor…");
+    const loading = create("p", {role:"status",tabindex:"-1"}, "Mesajlar yükleniyor…");
     host.append(loading);
     const scope = AbortSignal.any([view.signal, claimPanels.get(host.parentElement).signal]);
     const thread = create("div", {class:"conversation-thread",role:"log"});
@@ -1629,6 +1629,8 @@
     const mutationBase = `/api/v1/claims/${encodeURIComponent(item.id)}/messages`;
     const displayed = new WeakMap();
     let data, poll, form, submitButton, generation = 0, mutationBusy = false;
+    let terminal = false;
+    host.dataset.claimConversationId = item.id;
     const readOnly = node("p", "warning",
       "Bu başvuru için mesaj gönderme kapalıdır. Önceki kayıtlar yalnızca yetkili taraflara açıktır.");
     readOnly.hidden = true;
@@ -1647,15 +1649,17 @@
         node("strong", "", own ? "Ben" : "Karşı taraf"),
         node("p", removed ? "message-deleted-text" : "", removed ? "Bu mesaj silindi." : m.body),
         create("time", {datetime:m.createdAtUtc}, dt(m.createdAtUtc)));
-      mutation?.decorate(bubble,m,{own,open:data.canSend === true,base:mutationBase,claim:true,request,
-        alive:()=>host.isConnected && bubble.isConnected && state.page === "claims",
+      const editor = mutation?.decorate(bubble,m,{own,open:data.canSend === true,base:mutationBase,claim:true,
+        request:(path,options) => request(path,options,scope),
+        alive:()=>!scope.aborted && host.isConnected && bubble.isConnected && data?.canSend === true,
         acquire:()=>{
           if (!data?.canSend || mutationBusy || pendingClaimMessageIds.get(item.id)?.inFlight) return false;
           generation++;
           mutationBusy = true;
           return true;
         },
-        release:()=>{mutationBusy=false;poll.refresh();},
+        release:()=>{mutationBusy=false;poll.refresh({invalidate:true});},
+        onUnavailable:()=>{ if (data) paint({...data,canSend:false}); },
         onUpdated:updated=>{
           const next=renderClaimMessage(updated);
           next.dataset.syncId=updated.id;
@@ -1663,7 +1667,7 @@
           next.focus();
         }
       });
-      displayed.set(bubble, {message:m, writable: data.canSend});
+      displayed.set(bubble, {message:m, writable:data.canSend, editor});
       return bubble;
     }
     function ensureComposer() {
@@ -1687,7 +1691,7 @@
         form.addEventListener("submit", async e => {
           e.preventDefault();
           if (!confirmInput.checked) return;
-          if (!data?.canSend || send.disabled || mutationBusy) return;
+          if (scope.aborted || !form.isConnected || !data?.canSend || send.disabled || mutationBusy) return;
           const body = field.value.trim();
           if (body.length < 2 || body.length > 500 || /[\r\n]/.test(body)) {
             feedback.textContent = "Mesaj 2–500 karakterlik tek satır olmalı.";
@@ -1715,27 +1719,77 @@
             await writeOnce(`claim-message:${item.id}`, () =>
               request(`/api/v1/claims/${encodeURIComponent(item.id)}/messages/`, {
                 method:"POST",body:{body,privacyReviewed:true,messageId}
-              }));
+              }, scope));
             if (pendingClaimMessageIds.get(item.id) === attempt)
               pendingClaimMessageIds.delete(item.id);
             if (form.isConnected) {
               field.value = "";
               confirmInput.checked = false;
               feedback.textContent = "Mesaj gönderildi.";
-              poll.refresh();
             }
           } catch(err) {
-            if (form.isConnected && err.name !== "AbortError") feedback.textContent = err.message;
+            if (form.isConnected && err.name !== "AbortError") {
+              if ([403,404,409].includes(err.status) && data) paint({...data,canSend:false});
+              feedback.textContent = err.message;
+            }
           } finally {
             attempt.inFlight = false;
             field.disabled = confirmInput.disabled = refresh.disabled = false;
             send.disabled = !data?.canSend;
+            poll.refresh({invalidate:true});
           }
         });
         host.append(form);
         journey?.settle(thread);
       }
     }
+
+    function paint(next) {
+      data = {...next,canSend:next.canSend && !terminal};
+      const previousScroll = thread.scrollTop;
+      const focused = document.activeElement;
+      const focusedRow = focused?.closest("[data-sync-id]");
+      const selected = document.getSelection();
+      let restore;
+      const messages = trust.messageSnapshot(data.messages);
+      trust.reconcile(thread, messages, (m, previous) => {
+        const old = displayed.get(previous);
+        const current = old && (old.message.revision ?? 0) > (m.revision ?? 0) ? old.message : m;
+        if (old?.editor?.observe(current, data.canSend && current.senderRole === ownRole)) return previous;
+        if (old && old.writable === data.canSend && !old.editor?.blocked &&
+            (JSON.stringify(old.message) === JSON.stringify(current) ||
+             (current.senderRole !== ownRole && !current.deletedAtUtc &&
+              selected && !selected.isCollapsed && previous.contains(selected.anchorNode)))) return previous;
+        const nextRow = renderClaimMessage(current);
+        if (previous && focusedRow === previous) restore = nextRow;
+        return nextRow;
+      });
+      thread.scrollTop = previousScroll;
+      if (restore) restore.focus({preventScroll:true});
+      else if (focusedRow && !focusedRow.isConnected) refresh.focus({preventScroll:true});
+      emptyThread.hidden = messages.length !== 0;
+      readOnly.hidden = data.canSend;
+      ensureComposer();
+      if (submitButton) submitButton.disabled = !data.canSend;
+    }
+
+    function revokeAccess() {
+      const focused = document.activeElement;
+      data = null;
+      clear(thread);
+      form?.remove();
+      emptyThread.hidden = readOnly.hidden = refresh.hidden = true;
+      loading.textContent = "Bu görüşmeye artık erişilemiyor.";
+      if (focused && (!focused.isConnected || focused === refresh)) loading.focus({preventScroll:true});
+      poll();
+    }
+    function lockConversation() {
+      terminal = true;
+      if (data?.canSend) paint(data);
+    }
+    host.addEventListener("claim-read-only", lockConversation);
+    host.addEventListener("claim-unavailable", revokeAccess);
+    if (!["Pending","Approved"].includes(item.status)) lockConversation();
 
     poll = startPolling(async signal => {
       const epoch = generation;
@@ -1744,41 +1798,12 @@
         const next = await request(`/api/v1/claims/${encodeURIComponent(item.id)}/messages/`, {signal}, scope);
         if (signal.aborted || !host.isConnected || epoch !== generation) return;
         if (!Array.isArray(next?.messages) || typeof next.canSend !== "boolean") throw new Error("Geçersiz görüşme yanıtı.");
-        data = next;
         if (loading.textContent) loading.textContent = "";
-        const previousScroll = thread.scrollTop;
-        const focused = document.activeElement;
-        const focusedRow = focused?.closest("[data-sync-id]");
-        const selected = document.getSelection();
-        let restore;
-        const messages = trust.messageSnapshot(data.messages);
-        trust.reconcile(thread, messages, (m, previous) => {
-          const old = displayed.get(previous);
-          if (old && ((old.message.revision ?? 0) > (m.revision ?? 0) ||
-              (old.writable === data.canSend && JSON.stringify(old.message) === JSON.stringify(m)))) return previous;
-          if (previous && !m.deletedAtUtc && data.canSend &&
-              (previous.querySelector(".message-mutation-form") ||
-                (selected && !selected.isCollapsed && previous.contains(selected.anchorNode)))) return previous;
-          const nextRow = renderClaimMessage(m);
-          if (previous && focusedRow === previous) restore = nextRow;
-          return nextRow;
-        });
-        thread.scrollTop = previousScroll;
-        if (restore) restore.focus({preventScroll:true});
-        else if (focusedRow && !focusedRow.isConnected) refresh.focus({preventScroll:true});
-        emptyThread.hidden = messages.length !== 0;
-        readOnly.hidden = data.canSend;
-        ensureComposer();
-        if (submitButton) submitButton.disabled = !data.canSend;
+        paint(next);
       } catch (error) {
         if (signal.aborted || !host.isConnected || error.name === "AbortError") return;
         if (error.status === 403 || error.status === 404) {
-          data = null;
-          clear(thread);
-          form?.remove();
-          emptyThread.hidden = readOnly.hidden = refresh.hidden = true;
-          loading.textContent = "Bu görüşmeye artık erişilemiyor.";
-          poll();
+          revokeAccess();
           return;
         }
         loading.textContent = "Mesajlar güncellenemedi. Yeniden denenecek.";
@@ -1795,7 +1820,8 @@
     const ui = {
       request:(path, options) => request(path, options, scope), create, attach, node, button, message, dt,
       writeOnce, claimId:item.id, trigger:document.activeElement, motion:journey?.settle,
-      onDelivered:() => host.dispatchEvent(new Event("claim-delivered")),
+      onDelivered:claim => host.dispatchEvent(new CustomEvent("claim-delivered", {detail:claim})),
+      recheck:() => host.dispatchEvent(new Event("claim-recheck")),
       goto:(...args) => { if (!scope.aborted) return goto(...args); },
       isActive: () => !scope.aborted && host.isConnected
     };
@@ -1831,10 +1857,24 @@
     });
     const renderers = new WeakMap();
     let epoch = 0, writes = 0, poll;
-    details.addEventListener("claim-delivered", () => {
+    function syncConversation(claims) {
+      const panel = details.querySelector("[data-claim-conversation-id]");
+      if (!panel) return;
+      const current = claims.find(claim => claim.id === panel.dataset.claimConversationId);
+      // Claim lists are capped. Use the conversation endpoint to decide read access.
+      if (current && !["Pending","Approved"].includes(current.status))
+        panel.dispatchEvent(new Event("claim-read-only"));
+    }
+    details.addEventListener("claim-recheck", () => { epoch++; poll.refresh({invalidate:true}); });
+    details.addEventListener("claim-delivered", event => {
       epoch++;
       details.querySelector(".cj-handover")?.dispatchEvent(new CustomEvent("handover-unavailable",
         {detail:"Fiziksel teslim doğrulandı. Kod tüketildi."}));
+      const updated = event.detail;
+      if (updated?.status === "Delivered") {
+        const row = [...el.querySelectorAll(".cj-claim-row")].find(row => row.dataset.syncId === updated.id);
+        if (row) renderers.get(row)(updated);
+      }
       poll.refresh({invalidate:true});
     });
 
@@ -1874,19 +1914,37 @@
         history.lastElementChild.replaceWith(claimTimeline(c));
         function change(label, question, path, body, notice, kind) {
           const control = button(label, async () => {
-            if (control.disabled) return;
+            if (control.disabled || !control.isConnected) return;
             const controls = [...actions.querySelectorAll("button")];
             controls.forEach(item => { item.disabled = true; });
             writes++; epoch++;
             try {
               await writeOnce(`claim-decision:${c.id}`, async () => {
                 if (!confirm(question)) return;
-                await request(`/api/v1/claims/${encodeURIComponent(c.id)}/${path}`, {method:"POST", body});
-                if (row.isConnected) message(notice,false,true,false);
+                const updated = await request(`/api/v1/claims/${encodeURIComponent(c.id)}/${path}`, {method:"POST", body});
+                if (!row.isConnected) return;
+                if (updated?.id === c.id) {
+                  update(updated);
+                  const conversation = details.querySelector("[data-claim-conversation-id]");
+                  if (conversation?.dataset.claimConversationId === c.id &&
+                      !["Pending","Approved"].includes(updated.status))
+                    conversation.dispatchEvent(new Event("claim-read-only"));
+                }
+                message(notice,false,true,false);
               });
+            } catch (error) {
+              if (row.isConnected && [403,404,409].includes(error.status)) {
+                while (actions.childElementCount > fixed) actions.lastElementChild.remove();
+                signature = undefined;
+                detailsButton.focus({preventScroll:true});
+                const conversation = details.querySelector("[data-claim-conversation-id]");
+                if ([403,404].includes(error.status) && conversation?.dataset.claimConversationId === c.id)
+                  conversation.dispatchEvent(new Event("claim-unavailable"));
+                feedback.textContent = error.message;
+              } else throw error;
             } finally {
               controls.forEach(item => { item.disabled = false; });
-              writes--; poll.refresh();
+              writes--; poll.refresh({invalidate:true});
             }
           }, kind);
           actions.append(control);
@@ -1901,11 +1959,11 @@
             {decision:"Approve",ownershipVerified:true}, "Talep onaylandı. Teslim işlemi ayrı bir aşamadır.", "primary");
         }
         if (c.status === "Approved") {
-          if (isReceived) {
-            actions.append(button("QR / kod ile teslimi doğrula", () => openHandover(c, true), "primary"));
-          } else {
-            actions.append(button("Teslim kodu / QR oluştur", () => openHandover(c, false), "primary"));
-          }
+          const label = isReceived ? "QR / kod ile teslimi doğrula" : "Teslim kodu / QR oluştur";
+          const handover = button(label, () => {
+            if (handover.isConnected) openHandover(c, isReceived);
+          }, "primary");
+          actions.append(handover);
         }
         if (restore) detailsButton.focus({preventScroll:true});
       }
@@ -1922,6 +1980,7 @@
           request("/api/v1/claims/mine", {signal}), request("/api/v1/claims/received", {signal})
         ]);
         if (signal.aborted || !el.isConnected || writes || started !== epoch) return;
+        if (!Array.isArray(sent) || !Array.isArray(received)) throw new Error("Geçersiz talep yanıtı.");
         state.sent = sent; state.received = received;
         feedback.textContent = "";
         for (const {isReceived, list, blank, count} of lanes) {
@@ -1938,6 +1997,7 @@
           if (active && !active.isConnected && document.activeElement === document.body)
             refresh.focus({preventScroll:true});
         }
+        syncConversation([...sent, ...received]);
         const openDetail = details.querySelector("[data-claim-detail-id]");
         if (openDetail) {
           const current = [...sent, ...received].find(claim => claim.id === openDetail.dataset.claimDetailId);

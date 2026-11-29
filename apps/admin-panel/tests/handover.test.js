@@ -85,8 +85,7 @@ test("UI never exports tokens to web services, storage, URLs, HTML injection or 
 });
 test("legacy bypass delivery is removed; approved participants see distinct actions", () => {
   assert.doesNotMatch(app,/async function deliverClaim/);
-  assert.match(app,/openHandover\(c, true\)/);
-  assert.match(app,/openHandover\(c, false\)/);
+  assert.match(app,/openHandover\(c, isReceived\)/);
   assert.match(app,/KayipHandover\.openRedeem/);
   assert.match(app,/KayipHandover\.openIssue/);
   // Check logout invariants independently of the exact statement ordering.

@@ -15,7 +15,7 @@ test("pickup UTC timestamps with missing zone and explicit offsets agree in Ista
   assert.equal(chat.formatPickupUtc("not-a-date"), "—");
 });
 test("pickup mutation feedback distinguishes deletion from editing", () => {
-  assert.ok(read("pickup-chat.js").includes('live.textContent=normalized.deletedAtUtc != null ? "Mesaj silindi." : "Mesaj güncellendi.";'));
+  assert.ok(read("pickup-chat.js").includes('live.textContent = normalized.deletedAtUtc != null ? "Mesaj silindi." : "Mesaj güncellendi.";'));
 });
 test("mobile chat has a single scroll surface and a non-overlay launcher", () => {
   const css = read("message-visual-polish.css");

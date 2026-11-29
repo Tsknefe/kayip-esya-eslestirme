@@ -68,3 +68,36 @@ test("message snapshots deduplicate by identity and keep newer edits and deletio
     createdAtUtc:"2026-11-22T08:00:00Z"};
   assert.deepEqual(messageSnapshot([a, b, {...a,revision:0}, {...b,revision:1,body:"old"}]), [b,a]);
 });
+
+test("polling times out a slow read and waits for it to settle before recovery", async () => {
+  const timer = clock();
+  const view = new AbortController();
+  let finish;
+  const reads = [];
+  const poll = startPolling(signal => {
+    reads.push(signal);
+    return new Promise(resolve => { finish = resolve; });
+  }, {...timer, alive:() => true, visible:() => true, signal:view.signal, immediate:true,
+    timeout:100});
+
+  const first = timer.run();
+  assert.equal(timer.waiting, 100);
+  timer.run();
+  assert.equal(reads[0].aborted, true);
+  assert.equal(timer.waiting, undefined);
+  poll.refresh();
+  poll.refresh();
+  assert.equal(reads.length, 1);
+  finish(15000);
+  await first;
+  assert.equal(timer.waiting, 0);
+
+  const second = timer.run();
+  assert.equal(reads.length, 2);
+  assert.equal(reads[1].aborted, false);
+  finish();
+  await second;
+  assert.equal(timer.waiting, 3000);
+  view.abort();
+  assert.equal(timer.waiting, undefined);
+});
