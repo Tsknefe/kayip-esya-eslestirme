@@ -20,7 +20,7 @@ test("messages are rendered as text, not HTML, and no personal identifier is dis
   const b = portal.indexOf("  function openHandover(item, receive)", a);
   assert.ok(a >= 0 && b > a, "Claim chat must precede secure handover handler");
   const source = portal.slice(a, b);
-  assert.ok(source.includes('node("p", "", m.body)'));
+  assert.ok(source.includes('node("p", removed ? "message-deleted-text" : "", removed ? "Bu mesaj silindi." : m.body)'));
   assert.ok(!source.includes("innerHTML"));
   assert.ok(!source.includes("insertAdjacentHTML"));
   assert.ok(source.includes('m.senderRole === ownRole'));

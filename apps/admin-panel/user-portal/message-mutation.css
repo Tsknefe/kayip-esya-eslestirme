@@ -1,0 +1,13 @@
+/* Message mutation controls, shared by claim and pickup chats. */
+.message-mutation-actions { display:flex; flex-wrap:wrap; gap:.5rem; margin-top:.5rem; }
+.message-mutation-actions[hidden] { display:none; }
+.message-mutation-actions .btn,.message-mutation-form .btn { min-height:44px; }
+.message-mutation-form { display:flex; flex-wrap:wrap; gap:.5rem; margin-top:.6rem; }
+.message-mutation-form label { flex:1 0 100%; min-width:0; }
+.message-mutation-form textarea { display:block; width:100%; box-sizing:border-box; }
+.message-mutation-privacy { display:flex; align-items:flex-start; gap:.5rem; }
+.message-mutation-feedback { overflow-wrap:anywhere; margin:.25rem 0 0; }
+.message-mutation-feedback:empty { display:none; }
+.message-edited-label { display:block; font-size:.8rem; opacity:.85; }
+.message-deleted-text { font-style:italic; overflow-wrap:anywhere; }
+.message-mutation-actions button:focus-visible,.message-mutation-form :focus-visible { outline:2px solid currentColor; outline-offset:3px; }

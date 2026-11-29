@@ -1614,14 +1614,27 @@
       loading.remove();
       const thread = create("div", {class:"conversation-thread",role:"log"});
       const ownRole = isReceived ? "finder" : "requester";
-      for (const m of trust.chronological(data.messages, item => item.createdAtUtc)) {
+      const mutation = window.KayipMessageMutation;
+      const mutationBase = `/api/v1/claims/${encodeURIComponent(item.id)}/messages`;
+      let mutationBusy = false;
+      function renderClaimMessage(m) {
         const own = m.senderRole === ownRole;
-        const bubble = create("div", {class:"conversation-message" + (own ? " own" : "")});
+        const bubble = create("div", {class:"conversation-message" + (own ? " own" : ""),tabindex:"-1"});
+        const removed = m.deletedAtUtc != null;
         attach(bubble,
           node("strong", "", own ? "Ben" : "Karşı taraf"),
-          node("p", "", m.body),
+          node("p", removed ? "message-deleted-text" : "", removed ? "Bu mesaj silindi." : m.body),
           create("time", {datetime:m.createdAtUtc}, dt(m.createdAtUtc)));
-        thread.append(bubble);
+        mutation?.decorate(bubble,m,{own,open:data.canSend === true,base:mutationBase,claim:true,request,
+          alive:()=>host.isConnected && bubble.isConnected && state.page === "claims",
+          acquire:()=>{if(mutationBusy || pendingClaimMessageIds.get(item.id)?.inFlight) return false;mutationBusy=true;return true;},
+          release:()=>{mutationBusy=false;},
+          onUpdated:updated=>{const next=renderClaimMessage(updated);bubble.replaceWith(next);next.focus();}
+        });
+        return bubble;
+      }
+      for (const m of trust.chronological(data.messages, item => item.createdAtUtc)) {
+        thread.append(renderClaimMessage(m));
       }
       if (!data.messages.length)
         thread.append(node("p", "muted", "Bu başvuruda henüz mesaj bulunmuyor."));
@@ -1647,7 +1660,7 @@
         form.addEventListener("submit", async e => {
           e.preventDefault();
           if (!confirmInput.checked) return;
-          if (send.disabled) return;
+          if (send.disabled || mutationBusy) return;
           const body = field.value.trim();
           if (body.length < 2 || body.length > 500 || /[\r\n]/.test(body)) {
             feedback.textContent = "Mesaj 2–500 karakterlik tek satır olmalı.";

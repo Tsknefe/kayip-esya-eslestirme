@@ -16,6 +16,7 @@ public static class PickupConversationEndpoints
     private const int MaxMessagesPerConversation = 100;
     private sealed record StartConversationRequest(Guid PickupLocationId);
     private sealed record SendConversationMessageRequest(string? Body);
+    private sealed record EditConversationMessageRequest(string? Body, int? Revision);
 
     private sealed record AuthorizedConversation(
         PickupConversation Conversation,
@@ -35,6 +36,10 @@ public static class PickupConversationEndpoints
         group.MapGet("/{id:guid}", GetAsync);
         group.MapGet("/{id:guid}/messages", MessagesAsync);
         group.MapPost("/{id:guid}/messages", SendAsync)
+            .RequireRateLimiting("pickup-chat");
+        group.MapPatch("/{id:guid}/messages/{messageId:guid}", EditAsync)
+            .RequireRateLimiting("pickup-chat");
+        group.MapDelete("/{id:guid}/messages/{messageId:guid}", DeleteAsync)
             .RequireRateLimiting("pickup-chat");
         group.MapPatch("/{id:guid}/close", CloseAsync);
         return app;
@@ -207,9 +212,12 @@ public static class PickupConversationEndpoints
         return Results.Ok(latest.Select(x => new
         {
             x.Id,
-            x.Body,
+            Body = x.DeletedAtUtc.HasValue ? string.Empty : x.Body,
             x.CreatedAtUtc,
-            IsMine = x.SenderId == userId
+            IsMine = x.SenderId == userId,
+            EditedAtUtc = AsUtc(x.EditedAtUtc),
+            DeletedAtUtc = AsUtc(x.DeletedAtUtc),
+            x.Revision
         }));
     }
 
@@ -276,8 +284,103 @@ public static class PickupConversationEndpoints
             message.Id,
             message.Body,
             message.CreatedAtUtc,
-            IsMine = true
+            IsMine = true,
+            EditedAtUtc = AsUtc(message.EditedAtUtc),
+            DeletedAtUtc = AsUtc(message.DeletedAtUtc),
+            message.Revision
         }, statusCode: StatusCodes.Status201Created);
+    }
+
+    private static DateTime? AsUtc(DateTime? value) => value.HasValue
+        ? DateTime.SpecifyKind(value.Value, DateTimeKind.Utc) : null;
+
+    private static Task<IResult> EditAsync(
+        Guid id, Guid messageId, EditConversationMessageRequest request,
+        ClaimsPrincipal principal, AppDbContext db, CancellationToken ct) =>
+        MutateAsync(id, messageId, request.Revision, request.Body,
+            false, principal, db, ct);
+
+    private static Task<IResult> DeleteAsync(
+        Guid id, Guid messageId, int? revision,
+        ClaimsPrincipal principal, AppDbContext db, CancellationToken ct) =>
+        MutateAsync(id, messageId, revision, null, true, principal, db, ct);
+
+    private static async Task<IResult> MutateAsync(
+        Guid id, Guid messageId, int? revision, string? body, bool delete,
+        ClaimsPrincipal principal, AppDbContext db, CancellationToken ct)
+    {
+        if (!CurrentUser.TryGetId(principal, out Guid userId))
+            return Results.Unauthorized();
+
+        // Check current database role and assignment before taking a write lock.
+        if (await GetAuthorizedAsync(id, userId, db, ct) is null)
+            return Results.NotFound();
+
+        if (revision is null or < 0)
+            return Results.BadRequest(new { message = "Gecerli mesaj surumu gerekli." });
+        if (!delete)
+        {
+            if (!PickupConversationRules.IsValidMessage(body))
+                return Results.BadRequest(new { message = "Mesaj 2-500 karakter olmali; kontrol karakteri bulunamaz." });
+            if (SensitiveContentGuard.Analyze(null, body, null).RequiresReview)
+                return Results.BadRequest(new { message = "Mesaj olasi kisisel veya iletisim bilgileri iceriyor." });
+        }
+
+        // Same parent-row lock as SendAsync and CloseAsync; keep tombstones in quota.
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        int locked = await db.PickupConversations.Where(x => x.Id == id)
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, x => x.Status), ct);
+        if (locked != 1)
+            return Results.NotFound();
+
+        var access = await GetAuthorizedAsync(id, userId, db, ct);
+        if (access is null)
+            return Results.NotFound();
+
+        var mine = db.PickupConversationMessages.Where(x => x.Id == messageId &&
+            x.PickupConversationId == id && x.SenderId == userId);
+        var current = await mine.AsNoTracking().FirstOrDefaultAsync(ct);
+        if (current is null)
+            return Results.NotFound();
+        if (!PickupConversationRules.CanSend(access.Conversation, access.Location,
+            userId, access.Assignment, access.Role))
+            return Results.Conflict(new { message = "Bu gorusmeye mesaj gonderilemiyor." });
+        if (current.DeletedAtUtc.HasValue || current.Revision != revision.Value ||
+            current.Revision == int.MaxValue)
+            return Results.Conflict(new { message = "Mesaj degismis veya silinmis. Listeyi yenileyin." });
+
+        var writable = mine.Where(x => x.Revision == revision.Value && x.DeletedAtUtc == null);
+        DateTime now = DateTime.UtcNow;
+        int changed;
+        if (delete)
+        {
+            changed = await writable.ExecuteUpdateAsync(s => s
+                .SetProperty(x => x.Body, string.Empty)
+                .SetProperty(x => x.DeletedAtUtc, (DateTime?)now)
+                .SetProperty(x => x.Revision, x => x.Revision + 1), ct);
+        }
+        else
+        {
+            changed = await writable.ExecuteUpdateAsync(s => s
+                .SetProperty(x => x.Body, body!)
+                .SetProperty(x => x.EditedAtUtc, (DateTime?)now)
+                .SetProperty(x => x.Revision, x => x.Revision + 1), ct);
+        }
+        if (changed != 1)
+            return Results.Conflict(new { message = "Mesaj degismis. Listeyi yenileyin." });
+
+        var updated = await mine.AsNoTracking().SingleAsync(ct);
+        await tx.CommitAsync(ct);
+        return Results.Ok(new
+        {
+            updated.Id,
+            Body = updated.DeletedAtUtc.HasValue ? string.Empty : updated.Body,
+            updated.CreatedAtUtc,
+            IsMine = true,
+            EditedAtUtc = AsUtc(updated.EditedAtUtc),
+            DeletedAtUtc = AsUtc(updated.DeletedAtUtc),
+            updated.Revision
+        });
     }
 
     private static async Task<IResult> CloseAsync(

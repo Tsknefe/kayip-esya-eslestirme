@@ -36,7 +36,7 @@ test('duplicate warning codes never silently succeed',()=>{
 test('portal includes local-only privacy button and sanitizer before app',()=>{
   const html=fs.readFileSync(path.join(root,'index.html'),'utf8');
   const app=fs.readFileSync(path.join(root,'app.js'),'utf8');
-  assert.ok(html.indexOf('src="./photo-privacy.js"')<html.indexOf('src="./app.js"'));
+  assert.ok(html.indexOf('src="./photo-privacy.js"')<html.indexOf('src="./app.js?v=5.33.10"'));
   assert.match(app,/Fotoğraf gizliliğini denetle/);
   assert.match(app,/\/photo\/privacy-check/);
   assert.match(app,/yalnızca bilgisayarındaki Ollama/);

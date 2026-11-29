@@ -13,4 +13,8 @@ public sealed class ClaimMessage
     public AppUser Sender { get; set; } = null!;
     public string Body { get; set; } = "";
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+
+    public DateTime? EditedAtUtc { get; set; }
+    public DateTime? DeletedAtUtc { get; set; }
+    public int Revision { get; set; }
 }

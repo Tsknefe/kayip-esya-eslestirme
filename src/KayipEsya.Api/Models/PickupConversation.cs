@@ -28,4 +28,8 @@ public sealed class PickupConversationMessage
     public Guid SenderId { get; set; }
     public string Body { get; set; } = string.Empty;
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+
+    public DateTime? EditedAtUtc { get; set; }
+    public DateTime? DeletedAtUtc { get; set; }
+    public int Revision { get; set; }
 }
