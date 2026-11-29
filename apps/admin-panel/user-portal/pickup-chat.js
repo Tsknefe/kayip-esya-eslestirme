@@ -6,6 +6,15 @@
   const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   let sequence = 0;
 
+  // API fields ending in AtUtc may lack the zone suffix when read from SQLite.
+  function formatPickupUtc(value) {
+    if (typeof value !== "string" || !value.trim()) return "—";
+    const raw = value.trim();
+    const normalized = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(raw) ? raw + "Z" : raw;
+    const date = new Date(normalized);
+    return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString("tr-TR", {dateStyle:"medium",timeStyle:"short",timeZone:"Europe/Istanbul"});
+  }
+
   function statusOf(raw) {
     if (raw === 1 || raw === "1" || raw === "Open") return "Open";
     if (raw === 2 || raw === "2" || raw === "Closed") return "Closed";
@@ -23,13 +32,23 @@
       }));
   }
 
+  function mutationMetadata(item) {
+    const result = {};
+    if (Number.isInteger(item.revision) && item.revision >= 0 && item.revision <= 2147483647) result.revision = item.revision;
+    for (const key of ["editedAtUtc", "deletedAtUtc"]) {
+      if (item[key] === null || typeof item[key] === "string") result[key] = item[key];
+    }
+    return result;
+  }
+
   function messagesOf(payload) {
     if (!Array.isArray(payload)) return [];
     return payload.filter(item => item && GUID.test(String(item.id || "")) &&
       typeof item.body === "string" && item.body.length <= 500 &&
       typeof item.isMine === "boolean").slice(0, 100).map(item => ({
-        id: item.id, body: item.body, isMine: item.isMine,
-        createdAtUtc: item.createdAtUtc || null
+        id: item.id, body: item.deletedAtUtc != null ? "" : item.body, isMine: item.isMine,
+        createdAtUtc: item.createdAtUtc || null,
+        ...mutationMetadata(item)
       }));
   }
 
@@ -65,7 +84,8 @@
 
   // Every field from the API enters the DOM via textContent, never innerHTML.
   async function open(host, ui, initialPickupId = null) {
-    const { request, create, attach, node, button, section, empty, message, dt, writeOnce, motion } = ui;
+    const { request, create, attach, node, button, section, empty, message, writeOnce, motion } = ui;
+    const dt = formatPickupUtc;
     const panel = section("Teslim noktasıyla güvenli mesajlaşma");
     panel.classList.add("pickup-chat");
     const intro = create("div", {class:"cj-pickup-intro"});
@@ -224,6 +244,7 @@
         area.append(node("p", "cj-pickup-status", mode === "mine" ? "Başvuran görünümü" : "Görevli görünümü"));
         const thread = create("div", {class:"pickup-chat-thread", role:"log", "aria-live":"polite"});
         let known = msgs, busy = false, reading = false, writeRevision = 0;
+        let mutationOpen = current.status === "Open";
         let composer, closeControl;
         function renderMessages(items) {
           const atBottom = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 40;
@@ -232,8 +253,16 @@
           if (!items.length) thread.append(empty("Henüz mesaj yok. İlk mesajı gönderebilirsin."));
           for (const msg of items) {
             const line = create("div", {class:msg.isMine ? "pickup-chat-message mine" : "pickup-chat-message other"});
+            const removed = msg.deletedAtUtc != null;
+            line.tabIndex = -1;
             attach(line, node("strong", "", msg.isMine ? "Ben" : (mode === "mine" ? "Teslim noktası görevlisi" : "Başvuran")),
-              node("p", "", msg.body), create("time", {datetime:msg.createdAtUtc || ""}, msg.createdAtUtc ? dt(msg.createdAtUtc) : "Tarih belirtilmedi"));
+              node("p", removed ? "message-deleted-text" : "", removed ? "Bu mesaj silindi." : msg.body), create("time", {datetime:msg.createdAtUtc || ""}, msg.createdAtUtc ? dt(msg.createdAtUtc) : "Tarih belirtilmedi"));
+            root.KayipMessageMutation?.decorate(line,msg,{own:msg.isMine,open:mutationOpen,base:`${BASE}/${id}/messages`,claim:false,request,
+              alive:()=>alive(n) && line.isConnected,
+              acquire:()=>{if(busy || !mutationOpen) return false;busy=true;++writeRevision;return true;},
+              release:()=>{busy=false;},
+              onUpdated:updated=>{const normalized=messagesOf([updated])[0];if(!normalized) throw new Error("Mesaj yanıtı geçersiz.");known=known.map(x=>x.id===msg.id?normalized:x);renderMessages(known);live.textContent=normalized.deletedAtUtc != null ? "Mesaj silindi." : "Mesaj güncellendi.";thread.querySelectorAll(".pickup-chat-message")[known.findIndex(x=>x.id===msg.id)]?.focus();}
+            });
             thread.append(line);
           }
           thread.scrollTop = atBottom ? thread.scrollHeight : previousTop;
@@ -252,7 +281,11 @@
             const items = root.KayipCampusTrust.chronological(messagesOf(rawMessages), item => item.createdAtUtc);
             const oldIds = new Set(known.map(item => item.id));
             const incoming = items.filter(item => !item.isMine && !oldIds.has(item.id)).length;
-            if (JSON.stringify(known) !== JSON.stringify(items)) {
+            const nextOpen = next.status === "Open";
+            const accessChanged = mutationOpen !== nextOpen;
+            mutationOpen = nextOpen;
+            const editorActive = !!thread.querySelector(".message-mutation-form");
+            if (accessChanged || (!editorActive && JSON.stringify(known) !== JSON.stringify(items))) {
               renderMessages(items);
               known = items;
             }
@@ -340,7 +373,7 @@
     else await showList(ui.staffMode ? "assigned" : "mine");
   }
 
-  const api = Object.freeze({ statusOf, conversationsOf, messagesOf, validText, startPolling, open });
+  const api = Object.freeze({ statusOf, conversationsOf, messagesOf, validText, startPolling, open, formatPickupUtc });
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (root) root.KayipPickupChat = api;
 })(typeof window !== "undefined" ? window : null);

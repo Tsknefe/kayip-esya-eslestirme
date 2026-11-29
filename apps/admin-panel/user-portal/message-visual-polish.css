@@ -1,0 +1,189 @@
+/* Phase 5.33.12: scoped chat and notification visual polish.
+   Keep native checkbox semantics, hidden states and all API behavior. */
+html[data-campus-journey] #notification-bell.notification-bell {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 48px;
+  width: 48px;
+  min-width: 48px;
+  height: 48px;
+  padding: 0;
+  gap: 0;
+  overflow: visible;
+  border: 1px solid #b8cbbd;
+  border-radius: 12px;
+  background: var(--cj-card-bg, #fffdf8);
+  color: var(--cj-green, #174b3e);
+  transition: background-color .16s ease, border-color .16s ease;
+}
+html[data-campus-journey] #notification-bell:hover:not(:disabled) {
+  background: #e3eee5;
+  border-color: #799b86;
+}
+html[data-campus-journey] #notification-bell .notification-bell-icon {
+  width: 23px;
+  height: 23px;
+  max-width: 23px;
+  max-height: 23px;
+  flex: none;
+}
+html[data-campus-journey] #notification-count.notification-bell-count {
+  position: absolute;
+  inset-block-start: -6px;
+  inset-inline-end: -5px;
+  display: grid;
+  place-items: center;
+  min-width: 23px;
+  min-height: 23px;
+  padding: 2px 4px;
+  border: 2px solid var(--cj-card-bg, #fffdf8);
+  border-radius: 999px;
+  background: #963c2f;
+  color: #fff;
+  font-size: .72rem;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  white-space: nowrap;
+  pointer-events: none;
+}
+html[data-campus-journey] #notification-bell[hidden],
+html[data-campus-journey] #notification-count[hidden] { display: none !important; }
+html[data-campus-journey] :is(.conversation-thread, .pickup-chat-thread) {
+  background: #f0f4ed;
+  border: 1px solid #d0ded1;
+  padding: clamp(.65rem, 1.4vw, 1rem);
+  gap: .8rem;
+  border-radius: 12px;
+}
+html[data-campus-journey] :is(.conversation-message, .pickup-chat-message) {
+  border-radius: 12px;
+  padding: .85rem 1rem;
+  max-width: min(94%, 36rem);
+  min-width: 0;
+}
+html[data-campus-journey] :is(.conversation-message, .pickup-chat-message) p {
+  color: #253e34;
+  overflow-wrap: anywhere;
+}
+html[data-campus-journey] :is(.conversation-message, .pickup-chat-message) strong {
+  color: #234f3e;
+}
+html[data-campus-journey] :is(.conversation-form .conversation-confirm, .message-mutation-form .message-mutation-privacy) {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  align-items: start;
+  column-gap: .7rem;
+  flex: 1 1 100%;
+  width: 100%;
+  min-width: 0;
+  min-height: 48px;
+  box-sizing: border-box;
+  margin: .25rem 0 .5rem;
+  padding: .75rem;
+  border: 1px solid #c7d9c9;
+  border-radius: 10px;
+  background: #f8fbf5;
+  color: #294d3b;
+  font-size: .875rem;
+  font-weight: 550;
+  line-height: 1.55;
+  cursor: pointer;
+}
+html[data-campus-journey] :is(.conversation-form .conversation-confirm, .message-mutation-form .message-mutation-privacy):hover {
+  background: #f0f7ee;
+  border-color: #8cae97;
+}
+html[data-campus-journey] :is(.conversation-form .conversation-confirm, .message-mutation-form .message-mutation-privacy) > input[type="checkbox"] {
+  appearance: auto;
+  accent-color: #216046;
+  display: block;
+  width: 20px;
+  height: 20px;
+  min-width: 20px;
+  min-height: 20px;
+  max-width: 20px;
+  padding: 0;
+  margin: .12rem 0 0;
+  cursor: pointer;
+}
+html[data-campus-journey] :is(.conversation-form .conversation-confirm, .message-mutation-form .message-mutation-privacy) > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+html[data-campus-journey] :is(.conversation-confirm, .message-mutation-privacy):has(> input:checked) {
+  background: #e5f1e5;
+  border-color: #7da58b;
+}
+html[data-campus-journey] :is(.conversation-confirm, .message-mutation-privacy) > input:disabled { cursor: not-allowed; }
+html[data-campus-journey] .message-mutation-form { gap: .6rem; }
+html[data-campus-journey] .message-mutation-form > label { margin-bottom: 0; }
+html[data-campus-journey] .message-mutation-form textarea {
+  min-height: 96px;
+  font-weight: 400;
+  color: #253e34;
+  border-color: #9db6a5;
+}
+html[data-campus-journey] :is(.message-mutation-actions, .message-mutation-form) .btn {
+  min-height: 44px;
+  border-radius: 9px;
+}
+html[data-campus-journey] .message-mutation-actions .btn:not(.danger) {
+  border-color: #b3cbb9;
+  color: #174b3e;
+  background: #fffdf8;
+}
+html[data-campus-journey] .message-mutation-actions .btn.danger {
+  border-color: #e1b9b1;
+  color: #992f24;
+  background: #fff8f4;
+}
+html[data-campus-journey] .message-mutation-actions .btn:not(.danger):hover:not(:disabled) { background: #edf5eb; }
+html[data-campus-journey] .message-mutation-actions .btn.danger:hover:not(:disabled) { background: #f9e6df; }
+html[data-campus-journey] .message-edited-label { color: #4c6156; font-size: .78rem; font-style: italic; opacity: 1; }
+html[data-campus-journey] :is(#notification-bell, .conversation-confirm input, .message-mutation-privacy input, .message-mutation-actions button, .message-mutation-form button, .message-mutation-form textarea):focus-visible {
+  outline: 3px solid #277154;
+  outline-offset: 3px;
+}
+@media (max-width: 520px) {
+  html[data-campus-journey] :is(.conversation-message, .pickup-chat-message) { max-width: 100%; padding: .7rem; }
+  html[data-campus-journey] .message-mutation-form > label { max-width: 100%; }
+  html[data-campus-journey] :is(.conversation-form .conversation-confirm, .message-mutation-form .message-mutation-privacy) { padding: .65rem; }
+  html[data-campus-journey] :is(.message-mutation-form, .message-mutation-actions) .btn { flex: 1 1 auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-campus-journey] #notification-bell { transition: none; }
+}
+@media (forced-colors: active) {
+  html[data-campus-journey] #notification-count { background: Highlight; color: HighlightText; border-color: Canvas; }
+  html[data-campus-journey] :is(#notification-bell, .conversation-confirm input, .message-mutation-privacy input, .message-mutation-form textarea, .message-mutation-form button, .message-mutation-actions button):focus-visible { outline-color: Highlight; }
+}
+/* Phase 5.33.18: a single scroll surface on narrow screens. */
+@media (max-width: 520px) {
+  html[data-campus-journey] :is(.conversation-thread, .pickup-chat .pickup-chat-thread, .cj-quick-chat-shell .pickup-chat .pickup-chat-thread) {
+    max-height: none;
+    height: auto;
+    overflow: visible;
+  }
+  html[data-campus-journey] .message-mutation-form { min-width: 0; scroll-margin-block: 1rem; }
+  html[data-campus-journey] .message-mutation-form > .btn { flex: 1 1 0; min-width: 0; min-height: 44px; }
+  html[data-campus-journey] .message-mutation-form textarea { scroll-margin-block: 1rem; }
+  html[data-campus-journey] #quick-chat-launch.cj-quick-chat-launch {
+    position: static;
+    inset: auto;
+    display: block;
+    width: fit-content;
+    max-width: 100%;
+    margin: 1rem 0 0 auto;
+    min-height: 44px;
+  }
+  html[data-campus-journey] #quick-chat-launch[hidden] { display: none !important; }
+  html[data-campus-journey] .cj-quick-chat-shell {
+    bottom: max(.5rem, env(safe-area-inset-bottom));
+    max-height: calc(100vh - 1rem);
+    max-height: calc(100dvh - 1rem);
+    overflow-y: auto;
+  }
+}

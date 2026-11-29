@@ -35,7 +35,7 @@ test("message validation follows backend 2–500 character and control rules", (
 test("no HTML injection, token persistence, or geolocation introduced", () => {
   const source = fs.readFileSync(path.join(__dirname,"../user-portal/pickup-chat.js"),"utf8");
   assert.doesNotMatch(source,/\.innerHTML\s*=|\.outerHTML\s*=|localStorage\s*\.|sessionStorage\s*\.|navigator\.geolocation/);
-  assert.match(source,/node\("p", "", msg\.body\)/);
+  assert.match(source,/node\("p", removed \? "message-deleted-text" : "", removed \? "Bu mesaj silindi\." : msg\.body\)/);
 });
 
 test("polling waits for the current read and cancels pending timers on abort", async () => {

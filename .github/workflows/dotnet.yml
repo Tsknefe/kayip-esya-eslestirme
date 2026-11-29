@@ -61,3 +61,17 @@ jobs:
               }
             }
           }
+
+      - name: Verify message editing, deletion and concurrency
+        shell: powershell
+        run: |
+          python --version
+          if ($LASTEXITCODE -ne 0) {
+            throw 'Python unavailable.'
+          }
+          foreach ($name in @('Run-MessageMutationSmoke.ps1','Run-MessageMutationRaceSmoke.ps1')) {
+            powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\tests\e2e\$name" -RepoRoot "$env:GITHUB_WORKSPACE"
+            if ($LASTEXITCODE -ne 0) {
+              throw "Message security failed: $name"
+            }
+          }

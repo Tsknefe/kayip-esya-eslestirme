@@ -9,6 +9,20 @@
     ClaimMessageReceived: "Yeni özel mesaj",
     ClaimDelivered: "Eşya teslim işlemi tamamlandı"
   });
+  // Notification timestamps are UTC even when SQLite omits the zone suffix.
+  function notificationUtc(value) {
+    if (typeof value !== "string") return null;
+    const raw = value.trim();
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?$/i.test(raw)) return null;
+    const normalized = /(?:Z|[+-]\d{2}:\d{2})$/i.test(raw) ? raw : raw + "Z";
+    const date = new Date(normalized);
+    return Number.isNaN(date.getTime()) ? null : date;
+  }
+  function formatNotificationUtc(value) {
+    const date = notificationUtc(value);
+    return date ? date.toLocaleString("tr-TR", {dateStyle:"medium",timeStyle:"short",timeZone:"Europe/Istanbul"}) : "—";
+  }
+
   function unreadCountOf(payload) {
     const n = payload && payload.unreadCount;
     return Number.isSafeInteger(n) && n >= 0 ? n : 0;
@@ -102,7 +116,8 @@
             const card = create("article", {class:item.isRead ? "notification-item read" : "notification-item unread"});
             const details = create("div", {class:"notification-item-details"});
             const title = node("h3", "", KINDS[item.kind]);
-            const date = create("time", {datetime:item.createdAtUtc}, dt(item.createdAtUtc));
+            const instant = notificationUtc(item.createdAtUtc);
+            const date = create("time", instant ? {datetime:instant.toISOString()} : {}, formatNotificationUtc(item.createdAtUtc));
             const status = node("span", "notification-state", item.isRead ? "Okundu" : "Okunmadı");
             attach(details, title, date, status);
             const controls = create("div", {class:"notification-item-actions"});
@@ -140,7 +155,7 @@
     }
     await load();
   }
-  const api = Object.freeze({ unreadCountOf, notificationsOf, setBell, open });
+  const api = Object.freeze({ unreadCountOf, notificationsOf, setBell, open, notificationUtc, formatNotificationUtc });
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (root) root.KayipNotifications = api;
 })(typeof window !== "undefined" ? window : null);
