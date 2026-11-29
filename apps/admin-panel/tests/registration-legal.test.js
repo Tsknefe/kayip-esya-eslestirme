@@ -1,0 +1,43 @@
+"use strict";
+const test=require("node:test"), assert=require("node:assert/strict");
+const fs=require("node:fs"), path=require("node:path");
+const root=path.join(__dirname,"..","user-portal");
+const legal=require(path.join(root,"registration-legal.js"));
+const html=fs.readFileSync(path.join(root,"index.html"),"utf8");
+const app=fs.readFileSync(path.join(root,"app.js"),"utf8");
+const docs={isDraft:true,privacyNotice:{version:"v1",sha256:"a".repeat(64),text:"Privacy"},terms:{version:"v2",sha256:"b".repeat(64),text:"Terms"}};
+const values={studentNumber:"000123",email:"test@example.test",displayName:"Test",password:"synthetic-password",role:"Administrator"};
+test("registration documents fail closed for missing, malformed or non-draft evidence",()=>{
+  assert.throws(()=>legal.documentsOf(null));
+  assert.throws(()=>legal.documentsOf({...docs,isDraft:false}));
+  assert.throws(()=>legal.documentsOf({...docs,terms:{...docs.terms,sha256:"bad"}}));
+  assert.throws(()=>legal.documentsOf({...docs,privacyNotice:{...docs.privacyNotice,text:""}}));
+  assert.ok(Object.isFrozen(legal.documentsOf(docs).terms));
+});
+test("both separate acknowledgements are required and payload has only allowed properties",()=>{
+  const d=legal.documentsOf(docs);
+  assert.throws(()=>legal.payloadOf(values,d,true,false,true));
+  assert.throws(()=>legal.payloadOf(values,d,true,true,false));
+  assert.throws(()=>legal.payloadOf(values,null,true,true,true));
+  const s=legal.payloadOf(values,d,true,true,true);
+  assert.equal(s.studentNumber,"000123");
+  assert.equal(s.privacyNoticeSha256,docs.privacyNotice.sha256);
+  assert.equal(s.termsVersion,"v2");
+  assert.equal(s.password,values.password);
+  assert.ok(!Object.hasOwn(s,"role"));
+  assert.ok(!Object.hasOwn(legal.payloadOf(values,d,false,true,true),"studentNumber"));
+  assert.throws(()=>legal.payloadOf({...values,studentNumber:"x"},d,true,true,true));
+});
+test("registration UI uses native separate required checkboxes and starts fail closed",()=>{
+  assert.match(html,/id="registration-privacy-check" type="checkbox" required/);
+  assert.match(html,/id="registration-terms-check" type="checkbox" required/);
+  assert.match(html,/id="registration-submit"[^>]* disabled/);
+  assert.match(html,/id="registration-legal-fields"[^>]* disabled hidden/);
+  assert.ok(html.indexOf('src="./registration-legal.js"') < html.indexOf('src="./app.js"'));
+  assert.match(app,/register = !staffMode && register/);
+  assert.match(app,/studentMode \? "\/api\/v1\/auth\/student-register" : "\/api\/v1\/auth\/register"/);
+  assert.match(app,/registration-privacy-text"\)\.textContent = registrationDocs\.privacyNotice\.text/);
+  assert.match(app,/registrationLoad !== controller/);
+  assert.match(app,/registration-privacy-check"\)\.checked = false/);
+  assert.match(app,/registration-terms-check"\)\.checked = false/);
+});

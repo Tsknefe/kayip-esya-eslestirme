@@ -1,4 +1,4 @@
-# Phase 5.3 claim-message idempotency: disposable PostgreSQL, random loopback port,
+﻿# Phase 5.3 claim-message idempotency: disposable PostgreSQL, random loopback port,
 # tmpfs-only database. No real Compose services or named volumes are used.
 param([string]$RepoRoot=(Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path)
 $ErrorActionPreference='Stop'
@@ -7,7 +7,7 @@ $script:created=$false
 $script:api=$null
 $script:passed=$false
 $script:temp=Join-Path ([IO.Path]::GetTempPath()) ('KE-Pg53-'+[Guid]::NewGuid().ToString('N'))
-$keys=@('Database__Provider','Database__ApplyPostgresMigrationsOnStartup','ConnectionStrings__Postgres',
+$keys=@('StudentApplications__EnableDraftRegistration','Database__Provider','Database__ApplyPostgresMigrationsOnStartup','ConnectionStrings__Postgres',
  'Jwt__Secret','ASPNETCORE_ENVIRONMENT','DOTNET_ENVIRONMENT','Admin__UserIds',
  'Redis__Enabled','RabbitMq__Enabled','Elasticsearch__Enabled','Observability__Enabled',
  'LocalAi__Enabled','PhotoStorage__Root')
@@ -59,7 +59,11 @@ function Sql([string]$query){
  if($LASTEXITCODE -ne 0){throw ('Scratch SQL failed: '+($result | Out-String))}
  return ($result | Out-String).Trim()
 }
+. (Join-Path $PSScriptRoot 'RegistrationEvidenceFixture.ps1')
 function Api([string]$verb,[string]$path,[object]$body=$null,[string]$token=''){
+    if ($verb -eq 'POST' -and $path -ceq '/api/v1/auth/register') {
+        $body = Add-TestRegistrationEvidence $script:apiBase $body
+    }
  $headers=@{}
  if($token){$headers.Authorization='Bearer '+$token}
  $request=@{Uri=$script:apiBase+$path;Method=$verb;Headers=$headers;TimeoutSec=20;ErrorAction='Stop'}
@@ -137,6 +141,7 @@ try{
   ';Database=ketest;Username=ketest;Password='+$password+';Timeout=5;Command Timeout=20')
  $env:ASPNETCORE_ENVIRONMENT='Development'
  $env:DOTNET_ENVIRONMENT='Development'
+ $env:StudentApplications__EnableDraftRegistration = 'true'
  $env:Admin__UserIds=''
  $env:Redis__Enabled='false'
  $env:RabbitMq__Enabled='false'
@@ -162,7 +167,37 @@ try{
  $env:Database__ApplyPostgresMigrationsOnStartup='true'
  $up=Start-Api 'explicit-scratch'
  Verify 'Opt-in API started after scratch migrations' $up
- Verify 'Full scratch PostgreSQL migration chain applied' ([int](Sql 'SELECT count(*) FROM "__EFMigrationsHistory";') -ge 11)
+ $migrationDir=Join-Path $RepoRoot 'src\KayipEsya.Api\Data\PostgresMigrations'
+ $expectedIds=@(Get-ChildItem -LiteralPath $migrationDir -File -Filter '*.cs' | ForEach-Object {
+  $migrationSource=[IO.File]::ReadAllText($_.FullName)
+  $match=[regex]::Match($migrationSource,'\[Migration\("([0-9]{14}_[A-Za-z0-9_]+)"\)\]')
+  if($match.Success){
+   $id=$match.Groups[1].Value
+   if($_.Name -cne ($id+'.cs') -and $_.Name -cne ($id+'.Designer.cs')){
+    throw 'Unexpected migration identity.'
+   }
+   if(-not (Test-Path -LiteralPath (Join-Path $migrationDir ($id+'.cs')))){
+    throw 'Migration implementation missing.'
+   }
+   $id
+  }elseif($_.Name -like '*.Designer.cs'){
+   throw 'Migration designer identity missing.'
+  }
+ } | Sort-Object)
+ if($expectedIds.Count -lt 14 -or @($expectedIds|Select-Object -Unique).Count -ne $expectedIds.Count){
+  throw 'Incomplete or duplicate migration chain.'
+ }
+ if($expectedIds -cnotcontains '20261117150000_PostgresClaimMessages'){
+  throw 'ClaimMessages migration missing.'
+ }
+ if($expectedIds -cnotcontains '20261128155747_PostgresStudentApprovalPrivacy'){
+  throw 'Student approval migration missing.'
+ }
+ Write-Host "Expected migration count: $($expectedIds.Count)" -ForegroundColor Cyan
+ $expectedSql=($expectedIds|ForEach-Object {"'"+$_+"'"}) -join ','
+ $totalSql='SELECT count(*) FROM "__EFMigrationsHistory";'
+ $matchSql='SELECT count(*) FROM "__EFMigrationsHistory" WHERE "MigrationId" IN ('+$expectedSql+');'
+ Verify 'Exact source migration identities installed only in scratch DB' ([int](Sql $totalSql) -eq $expectedIds.Count -and [int](Sql $matchSql) -eq $expectedIds.Count)
  Verify 'IsHidden column exists' ((Sql "SELECT count(*) FROM information_schema.columns WHERE table_name='Reports' AND column_name='IsHidden';") -eq '1')
  Verify 'ModerationCases table exists' ((Sql "SELECT count(*) FROM information_schema.tables WHERE table_name='ModerationCases';") -eq '1')
  Verify 'ReportVisibilityAudits table exists' ((Sql "SELECT count(*) FROM information_schema.tables WHERE table_name='ReportVisibilityAudits';") -eq '1')

@@ -24,7 +24,7 @@
   <link rel="stylesheet" href="./search-polish.css">
   <link rel="stylesheet" href="./photo-confirm.css">
   <link rel="stylesheet" href="./photo-polish.css">
-  <link rel="stylesheet" href="./login-polish.css">
+  <link rel="stylesheet" href="./login-polish.css?v=5.32.44">
   <script src="../preview-session.js" defer></script>
   <script src="./guard.js" defer></script>
   <script src="./vision-check.js" defer></script>
@@ -45,6 +45,7 @@
   <script src="./campus-journey.js" defer></script>
   <script src="./campus-core.js" defer></script>
   <script src="./campus-trust.js" defer></script>
+  <script src="./registration-legal.js" defer></script>
   <script src="./app.js" defer></script>
 </head>
 <body>
@@ -115,8 +116,33 @@
   </div>
 </nav><div class="tabs"><button id="tab-login" type="button" aria-pressed="true" class="tab active">Giriş yap</button><button id="tab-register" type="button" aria-pressed="false" class="tab">Kayıt ol</button></div>
         <form id="login-form"><label><span id="login-identifier-label">E-posta</span><input id="login-identifier" name="email" type="email" autocomplete="username" required maxlength="254"></label><label>Şifre<input name="password" type="password" autocomplete="current-password" required></label><button class="btn primary wide" type="submit">Giriş yap</button></form>
-        <form id="register-form" hidden><label>Ad soyad<input name="displayName" required minlength="2" maxlength="80" autocomplete="name"></label><label>E-posta<input name="email" type="email" autocomplete="email" required maxlength="254"></label><label>Şifre (en az 8 karakter)<input name="password" type="password" autocomplete="new-password" required minlength="8" maxlength="128"></label><button class="btn primary wide" type="submit">Hesap oluştur</button></form>
-        <p class="hint"><a href="./gizlilik-taslagi.html" target="_blank" rel="noopener noreferrer">Kişisel veri işleme bilgilendirmesi (taslak)</a> · Henüz hukuki onam alınmıyor.</p><p class="hint">Şifren yalnızca API'ye gönderilir. Yerel önizlemede oturum bu sekmede en fazla 45 dakika korunur; çıkış yaptığında temizlenir. Canlı sürümde farklı bir oturum yöntemi kullanılacaktır.</p>
+        <form id="register-form" hidden>
+          <p id="registration-intro" class="registration-intro">Yeni hesap oluşturmak için bilgilerini gir. Hukuki belgeleri ayrı ayrı incele.</p>
+          <label id="registration-student-field" hidden>Öğrenci numarası<input name="studentNumber" type="text" inputmode="numeric" pattern="[0-9]{1,32}" maxlength="32" autocomplete="off" disabled></label>
+          <label>Ad soyad<input name="displayName" required minlength="2" maxlength="80" autocomplete="name"></label>
+          <label>E-posta<input name="email" type="email" autocomplete="email" required maxlength="254"></label>
+          <label>Şifre (en az 8 karakter)<input name="password" type="password" autocomplete="new-password" required minlength="8" maxlength="128"></label>
+          <p id="registration-form-status" class="registration-status" role="status" aria-live="polite"></p>
+          <button id="registration-retry" class="btn secondary" type="button" hidden>Belgeleri yeniden yükle</button>
+          <fieldset id="registration-legal-fields" class="registration-legal" disabled hidden>
+            <legend>Bilgilendirme ve üyelik koşulları</legend>
+            <p class="hint">İki teyit de zorunludur. Aydınlatma teyidi açık rıza anlamına gelmez.</p>
+            <details class="registration-document">
+              <summary>KVKK aydınlatma metni</summary>
+              <p class="registration-version" id="registration-privacy-version"></p>
+              <div id="registration-privacy-text" class="registration-document-text" tabindex="0" role="region" aria-label="KVKK aydınlatma metni"></div>
+            </details>
+            <label class="registration-check"><input id="registration-privacy-check" type="checkbox" required><span>KVKK aydınlatma metnini okudum, bilgilendirildim.</span></label>
+            <details class="registration-document">
+              <summary>Üyelik ve kullanım koşulları</summary>
+              <p class="registration-version" id="registration-terms-version"></p>
+              <div id="registration-terms-text" class="registration-document-text" tabindex="0" role="region" aria-label="Üyelik ve kullanım koşulları"></div>
+            </details>
+            <label class="registration-check"><input id="registration-terms-check" type="checkbox" required><span>Üyelik ve kullanım koşullarını okudum ve kabul ediyorum.</span></label>
+          </fieldset>
+          <button id="registration-submit" class="btn primary wide" type="submit" disabled>Hesap oluştur</button>
+        </form>
+        <p class="hint"><a href="./gizlilik-taslagi.html" target="_blank" rel="noopener noreferrer">Kişisel veri işleme bilgilendirmesi (taslak)</a> · Kayıt belgeleri, kayıt ekranında sunulur.</p><p class="hint">Şifren yalnızca API'ye gönderilir. Yerel önizlemede oturum bu sekmede en fazla 45 dakika korunur; çıkış yaptığında temizlenir. Canlı sürümde farklı bir oturum yöntemi kullanılacaktır.</p>
       </section>
       <figure class="campus journey-campus" aria-label="Çizgisel kampüs illüstrasyonu">
       <div class="campus-grid" aria-hidden="true"></div>

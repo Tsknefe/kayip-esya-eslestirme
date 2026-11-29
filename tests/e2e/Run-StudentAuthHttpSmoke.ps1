@@ -1,4 +1,4 @@
-# Phase 5.2: disposable HTTP smoke test for auth throttling (Windows PowerShell 5.1).
+﻿# Phase 5.2: disposable HTTP smoke test for auth throttling (Windows PowerShell 5.1).
 # Random loopback port, synthetic accounts, and a separate temporary SQLite DB.
 # No real PostgreSQL, user data, or existing project database is accessed.
 param([string]$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path)
@@ -9,7 +9,7 @@ $script:baseUrl = ''
 $script:temp = Join-Path $(if (Test-Path 'D:\') { 'D:\' } else { [IO.Path]::GetTempPath() }) ('KayipEsya-AuthSmoke-' + [guid]::NewGuid().ToString('N'))
 $project = Join-Path $RepoRoot 'src\KayipEsya.Api'
 $dll = Join-Path $project 'bin\Debug\net10.0\KayipEsya.Api.dll'
-$variables = @('Database__Provider','ConnectionStrings__Default','Jwt__Secret',
+$variables = @('StudentApplications__EnableDraftRegistration','Database__Provider','ConnectionStrings__Default','Jwt__Secret',
     'ASPNETCORE_ENVIRONMENT','DOTNET_ENVIRONMENT','ASPNETCORE_URLS','Redis__Enabled',
     'RabbitMq__Enabled','LocalAi__Enabled','Elasticsearch__Enabled',
     'Observability__Enabled','PhotoStorage__Root')
@@ -21,7 +21,12 @@ function Assert-Http([string]$name, [int]$actual, [int]$expected) {
     if ($actual -ne $expected) { throw "$name : expected HTTP $expected, got $actual" }
     Write-Host "[OK] $name : HTTP $actual" -ForegroundColor Green
 }
+. (Join-Path $PSScriptRoot 'RegistrationEvidenceFixture.ps1')
+
 function Post-Json([string]$path, [object]$body) {
+    if ($path -ceq '/api/v1/auth/register') {
+        $body = Add-TestRegistrationEvidence $script:baseUrl $body
+    }
     $data = ConvertTo-Json -InputObject $body -Compress -Depth 5
     try {
         $response = Invoke-WebRequest -Uri ($script:baseUrl + $path) -Method POST -ContentType 'application/json' -Body $data -UseBasicParsing -TimeoutSec 12
@@ -60,6 +65,7 @@ try {
         'Jwt__Secret' = $jwtSecret
         'ASPNETCORE_ENVIRONMENT' = 'Development'
         'DOTNET_ENVIRONMENT' = 'Development'
+        'StudentApplications__EnableDraftRegistration' = 'true'
         'ASPNETCORE_URLS' = $script:baseUrl
         'Redis__Enabled' = 'false'
         'RabbitMq__Enabled' = 'false'

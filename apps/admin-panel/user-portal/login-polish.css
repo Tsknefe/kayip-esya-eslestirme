@@ -117,3 +117,49 @@ html[data-campus-journey] a.login-mode-card:focus-visible {
         outline-offset: -3px;
     }
 }
+
+/* Registration documents and explicit acknowledgements. */
+html[data-campus-journey] #register-form [hidden],
+html[data-campus-journey] #register-form[hidden] { display: none !important; }
+html[data-campus-journey] #register-form .registration-intro,
+html[data-campus-journey] #register-form .registration-status {
+    margin: 0; color: var(--cj-muted); font-size: .89rem; line-height: 1.55;
+}
+html[data-campus-journey] #register-form .registration-legal {
+    display: grid; gap: .8rem; min-width: 0; margin: .25rem 0; padding: 1rem;
+    border: 1px solid var(--cj-card-border); border-radius: 12px;
+    background: var(--cj-card-bg);
+}
+html[data-campus-journey] #register-form .registration-legal legend {
+    color: var(--cj-green); font-size: .95rem; font-weight: 650; padding: 0 .3rem;
+}
+html[data-campus-journey] #register-form .registration-document {
+    min-width: 0; border: 1px solid var(--cj-card-border); border-radius: 8px;
+    padding: .75rem; background: var(--cj-card-bg);
+}
+html[data-campus-journey] #register-form .registration-document summary {
+    color: var(--cj-green); cursor: pointer; font-weight: 650; line-height: 1.5;
+}
+html[data-campus-journey] #register-form .registration-version {
+    color: var(--cj-muted); font-size: .78rem; margin: .65rem 0;
+}
+html[data-campus-journey] #register-form .registration-document-text {
+    white-space: pre-wrap; overflow-wrap: anywhere; font-size: .88rem; line-height: 1.65;
+    max-height: min(20rem, 45vh); overflow-y: auto; overscroll-behavior-y: contain;
+    padding: .65rem; border: 1px solid var(--cj-card-border); border-radius: 6px;
+}
+html[data-campus-journey] #register-form label.registration-check {
+    display: flex; flex-direction: row; align-items: flex-start; gap: .6rem;
+    font-size: .88rem; line-height: 1.5; cursor: pointer;
+}
+html[data-campus-journey] #register-form .registration-check input {
+    flex: 0 0 auto; width: 1.2rem; height: 1.2rem; min-height: 0;
+    margin: .12rem 0 0; accent-color: var(--cj-green); appearance: auto;
+}
+html[data-campus-journey] #register-form :is(summary,input,button,.registration-document-text):focus-visible {
+    outline: 3px solid var(--cj-focus); outline-offset: 3px;
+}
+html[data-campus-journey] #registration-submit:disabled { opacity: .65; cursor: not-allowed; }
+@media (max-width: 480px) {
+    html[data-campus-journey] #register-form .registration-legal { padding: .75rem; }
+}

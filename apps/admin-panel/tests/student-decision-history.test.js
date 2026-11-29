@@ -1,0 +1,35 @@
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+const app = fs.readFileSync(path.join(__dirname, "..", "app.js"), "utf8");
+const api = fs.readFileSync(path.join(__dirname, "..", "..", "..", "src", "KayipEsya.Api", "Endpoints", "StudentApplicationAdminEndpoints.cs"), "utf8");
+test("student decision history requires bootstrap and excludes applicant personal fields", () => {
+  const start = api.indexOf("private static async Task<IResult> DecisionHistoryAsync(");
+  const end = api.indexOf("private static async Task<IResult> ReviewAsync(");
+  assert.ok(start >= 0 && end > start);
+  const history = api.slice(start,end);
+  assert.match(history, /!CanManage\(principal, configuration, out _\)/);
+  assert.match(history, /Results\.Forbid\(\)/);
+  assert.match(history, /StudentApplicationStatus\.Approved/);
+  assert.match(history, /StudentApplicationStatus\.Rejected/);
+  assert.match(history, /Skip\(offset\)\.Take\(limit\)/);
+  assert.match(history, /CacheControl = "no-store"/);
+  assert.doesNotMatch(history, /a\.(Email|StudentNumber|DisplayName|PasswordHash)/);
+  assert.match(app, /ability\("bootstrapStudentApplications"\)\s*\? http\("GET", "\/api\/v1\/admin\/student-application-decisions"/);
+  assert.match(app, /if \(ability\("bootstrapStudentApplications"\)\) \{\s*container\.append\(makeTable\("Öğrenci başvuru kararları"/);
+});
+test("student UTC dates display in Istanbul even without SQLite timezone suffix", () => {
+  const start = app.indexOf("  function studentDate(");
+  const end = app.indexOf("  function studentStatus(");
+  assert.ok(start >= 0 && end > start);
+  const format = vm.runInNewContext(app.slice(start,end) + "\nstudentDate");
+  const expected = format("2026-11-29T07:51:00Z");
+  assert.match(expected, /10:51/);
+  assert.equal(format("2026-11-29T07:51:00"), expected);
+  assert.equal(format("2026-11-29T10:51:00+03:00"), expected);
+  assert.equal(format(null), "—");
+  assert.equal(format("invalid"), "—");
+});
