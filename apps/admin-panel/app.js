@@ -108,6 +108,11 @@
     if (failed) target.dataset.kind = feedbackKind(status);
     else delete target.dataset.kind;
   }
+  function moveToastOutsideView() {
+    const content = $("view-content");
+    const notice = $("toast");
+    if (content.contains(notice)) content.before(notice);
+  }
   function abortDetail() {
     state.detailAbort?.abort();
     state.detailAbort = null;
@@ -215,6 +220,7 @@
     $("skip-link").hidden = true;
     $("sign-in").hidden = false;
     closeDialog(false);
+    moveToastOutsideView();
     clear($("view-content")).setAttribute("aria-busy", "false");
     toast("");
     $("email").focus();
@@ -289,6 +295,7 @@
     const content = $("view-content");
     const results = filteredResults();
     const loadingRegion = results || content;
+    if (!results) moveToastOutsideView();
     loadingRegion.setAttribute("aria-busy", "true");
     document.body.dataset.view = state.view;
     const [eyebrow, title, desc] = titles[state.view];
@@ -340,6 +347,7 @@
         $("login-error").textContent = error.message;
         return;
       }
+      if (error.status === 403) moveToastOutsideView();
       clear(error.status === 403 ? content : loadingRegion).append(make("div", "empty", "Veriler yüklenemedi."));
       toast(error.message || "Bilinmeyen hata.", true, error.status);
     } finally {
@@ -432,9 +440,14 @@
   }
   function renderFilteredTable(heading, description, columns, rows, controls) {
     const results = filteredResults();
-    if (results) renderTableRows(clear(results), heading, columns, rows, {filtered:true, paged:true});
-    else clear($("view-content")).append(makeTable(heading, description, columns, rows,
-      {controls:controls(), filtered:true, paged:true}));
+    if (results) {
+      renderTableRows(clear(results), heading, columns, rows, {filtered:true, paged:true});
+      return;
+    }
+    const panel = makeTable(heading, description, columns, rows, {controls:controls(), filtered:true, paged:true});
+    // Loading and result feedback must not shift native selects above it.
+    panel.querySelector(".filter-results").before($("toast"));
+    clear($("view-content")).append(panel);
   }
   function renderTableRows(results, heading, cols, rows, options) {
     if (!rows.length) {

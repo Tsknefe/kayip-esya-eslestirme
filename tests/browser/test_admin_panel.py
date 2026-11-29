@@ -512,6 +512,7 @@ class BrowserTests(unittest.TestCase):
         control = self.page.get_by_role("combobox", name="Başvuru durumu")
         expect(control).to_have_value("pending")
         original = control.element_handle()
+        original_top = original.evaluate("element => element.getBoundingClientRect().top + window.scrollY")
         self.data.student_hold_status = "pending"
         self.decide_student("Sentetik Ada", approve=True)
         self.assertTrue(self.data.student_request_held.wait(3))
@@ -522,6 +523,9 @@ class BrowserTests(unittest.TestCase):
             return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === element;
         }""")
         self.assertTrue(hit, "Status select is not a pointer target during the refresh")
+        self.assertAlmostEqual(original_top,
+                               original.evaluate("element => element.getBoundingClientRect().top + window.scrollY"),
+                               delta=1)
         expect(control).to_be_focused()
         control.click()
         self.page.keyboard.press("Escape")
