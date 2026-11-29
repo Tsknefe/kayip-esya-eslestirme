@@ -38,7 +38,7 @@ test("new report edit UI loaded before portal and remains owner-only",()=>{
   const fs = require("node:fs"), path=require("node:path");
   const html=fs.readFileSync(path.join(__dirname,"../user-portal/index.html"),"utf8");
   const app=fs.readFileSync(path.join(__dirname,"../user-portal/app.js"),"utf8");
-  assert.ok(html.indexOf('src="./report-identity.js"') < html.indexOf('src="./app.js?v=5.33.10"'));
+  assert.ok(html.indexOf('src="./report-identity.js"') < html.indexOf('src="./app.js?v='));
   assert.ok(html.includes('script-src \'self\''));
   assert.ok(app.includes('window.KayipReportIdentity.open'));
   assert.ok(app.includes('if(report.status==="Active"&&!report.isHidden)'));

@@ -163,4 +163,45 @@ public class MatchingServiceTests
         found.Title = "Keyboard";
         Assert.Equal(0, MatchingService.Similarity(lost, found));
     }
+    [Theory]
+    [InlineData("Telefonumun kılıfını kaybettim", "Black phone case", "Telefon", "Belirtilmemiş", "Telefon")]
+    [InlineData("Fare altlığımı kaybettim", "Mause pad", "Elektronik", "Belirtilmemiş", "Kablosuz mouse")]
+    [InlineData("Dizüstü bilgisayar çantamı kaybettim", "Laptop sleeve", "Çanta", "Elektronik", "Dizüstü bilgisayar")]
+    [InlineData("Telefon şarj kablosunu buldum", "USB charging cable", "Belirtilmemiş", "Elektronik", "Telefon şarj cihazı")]
+    public void AccessoriesAreIndependentItemsRatherThanTheirParent(
+        string lostTitle, string foundTitle, string lostCategory, string foundCategory, string parentTitle)
+    {
+        var lost = Report(ReportType.Lost);
+        lost.Title = lostTitle;
+        lost.Category = lostCategory;
+        lost.Description = "Köşesinde üçgen çıkartma, kenarı çizik";
+        lost.Color = null;
+        lost.Brand = null;
+        var found = Report(ReportType.Found);
+        found.Title = foundTitle;
+        found.Category = foundCategory;
+        found.Description = "Kenarında küçük yıpranma izi var";
+        found.Color = null;
+        found.Brand = null;
+        found.OccurredAtUtc = default;
+        Assert.True(CategoryCompatibility.AreCompatible(lost, found));
+        Assert.InRange(MatchingService.Similarity(lost, found), OwnershipClaimRules.MinimumMatchScore, 0.6);
+        found.Title = parentTitle;
+        Assert.Null(MatchingService.TrySimilarity(lost, found));
+    }
+
+    [Fact]
+    public void SeparateAccessoryTypesAndUnqualifiedExtrasStayIncompatible()
+    {
+        var lost = Report(ReportType.Lost);
+        var found = Report(ReportType.Found);
+        lost.Category = found.Category = "Belirtilmemiş";
+        lost.Title = "Telefon kılıfı";
+        found.Title = "Kamera çantası";
+        Assert.Null(MatchingService.TrySimilarity(lost, found));
+
+        lost.Title = "Telefon ve kılıfı";
+        found.Title = "Telefon";
+        Assert.Null(MatchingService.TrySimilarity(lost, found));
+    }
 }

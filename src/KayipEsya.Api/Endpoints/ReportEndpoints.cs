@@ -393,8 +393,8 @@ public static class ReportEndpoints
             .Where(r => r.ReportType == opposite && r.Status == ReportStatus.Active &&
                 r.OwnerId != userId && !r.IsHidden);
 
-        // v3 isolates results from the previous taxonomy and scoring rules.
-        string key = $"matches:v3:{userId:N}:{id:N}:{minScore.ToString("R", CultureInfo.InvariantCulture)}:{limit}";
+        // v4 isolates results from the previous taxonomy and scoring rules.
+        string key = $"matches:v4:{userId:N}:{id:N}:{minScore.ToString("R", CultureInfo.InvariantCulture)}:{limit}";
         var cached = await cache.TryGetAsync<List<MatchResponse>>(key, ct);
         if (cached is not null)
         {

@@ -29,6 +29,7 @@ public sealed class CategoryCompatibilityTests
     [InlineData("Elektronik", "USB belleğimi kaybettim", "USB Bellek", "Flash drive")]
     [InlineData("Kişisel Eşyalar", "Şemsiyemi kaybettim", "Umbrella", "Umbrella")]
     [InlineData("Elektronik", "Telefon şarj cihazımı kaybettim", "Charger", "Phone charger")]
+    [InlineData("Telefon Kılıfı", "Siyah kılıfımı kaybettim", "Belirtilmemiş", "Black phone case")]
     public void SpecificItemsMatchLegacyBroadCategoriesWithExplicitTypeEvidence(
         string ca, string ta, string cb, string tb)
     {
@@ -84,6 +85,11 @@ public sealed class CategoryCompatibilityTests
     [InlineData("Çantamı kaybettim", "Çanta")]
     [InlineData("Logitech bilgisayar faresi", "Fare")]
     [InlineData("Computer mouse", "Fare")]
+    [InlineData("Telefonumun kılıfını kaybettim", "Telefon Kılıfı")]
+    [InlineData("Mause pad", "Fare Altlığı")]
+    [InlineData("Bilgisayar çantamı kaybettim", "Laptop Çantası")]
+    [InlineData("Telefon şarj kablosunu buldum", "Şarj Kablosu")]
+    [InlineData("Kulaklık kılıfı", "Kulaklık Kutusu")]
     public void ClearTitleGetsAdvisorySuggestion(string title, string expected)
     {
         var suggestion = CategoryCompatibility.SuggestFromTitle(title);
@@ -95,8 +101,8 @@ public sealed class CategoryCompatibilityTests
     [Theory]
     [InlineData("JBL siyah cihaz")]
     [InlineData("Samsung şarj kutusu")]
-    [InlineData("Kulaklık kılıfı")]
-    [InlineData("Kulaklık standı")]
+    [InlineData("Tek başına kutusu")]
+    [InlineData("Telefon ve kılıfı")]
     public void AmbiguousOrAccessoryTitlesNeverGetAutoCategory(string title)
     {
         var suggestion = CategoryCompatibility.SuggestFromTitle(title);

@@ -10,7 +10,7 @@ public static class CategoryCompatibility
 
     internal enum Evidence { Conflict, Known, Unknown }
 
-    private sealed record Kind(string Id, string Group, string Label, string[] Aliases);
+    private sealed record Kind(string Id, string Group, string Label, string[] Aliases, params string[] Parents);
     private static readonly Kind[] KnownKinds =
     [
         new("headphones", "electronics", "Kulaklık", ["kulaklik", "kulaklig", "headphone", "headphones", "earphone", "earphones", "earbud", "earbuds", "headset", "airpods"]),
@@ -39,12 +39,40 @@ public static class CategoryCompatibility
         new("notebook", "personal", "Defter", ["defter", "not defteri", "paper notebook", "notepad", "exercise book"]),
         new("badge", "personal", "Kimlik Kartı", ["kimlik karti", "ogrenci karti", "student id", "id card"]),
         new("jacket", "personal", "Mont", ["mont", "ceket", "jacket", "coat"]),
-        new("guitar", "personal", "Gitar", ["gitar", "guitar"])
+        new("guitar", "personal", "Gitar", ["gitar", "guitar"]),
+        new("phone-case", "electronics", "Telefon Kılıfı",
+            ["telefon kilif", "cep telefonu kilif", "telefon kapak", "telefon kapag",
+             "iphone kilif", "phone case", "iphone case", "phone cover", "smartphone case"], "phone"),
+        new("mousepad", "electronics", "Fare Altlığı",
+            ["fare altlik", "fare altlig", "fare pedi", "mouse pad", "mousepad",
+             "mause pad", "maus pad", "mouse mat", "mousemat"], "mouse"),
+        new("laptop-bag", "personal", "Laptop Çantası",
+            ["laptop canta", "bilgisayar canta", "dizustu bilgisayar canta", "laptop bag",
+             "laptop sleeve", "notebook bag", "computer bag"], "computer", "bag"),
+        new("charging-cable", "electronics", "Şarj Kablosu",
+            ["sarj kablo", "telefon sarj kablo", "iphone sarj kablo", "usb kablo", "charging cable",
+             "charge cable", "phone charging cable", "usb cable"], "charger", "phone"),
+        new("headphone-case", "electronics", "Kulaklık Kutusu",
+            ["kulaklik kutu", "kulaklik kilif", "kulaklig kutu", "kulaklig kilif",
+             "headphone case", "headphones case", "earbud case", "airpods case", "earbuds case",
+             "kulaklik sarj kutu", "earbud charging case"], "headphones"),
+        new("camera-bag", "personal", "Kamera Çantası",
+            ["kamera canta", "fotograf makinesi canta", "camera bag", "camera case"], "camera", "bag"),
+        new("headphone-stand", "electronics", "Kulaklık Standı",
+            ["kulaklik stand", "headphone stand", "headset stand"], "headphones"),
+        new("headphone-pads", "electronics", "Kulaklık Pedi",
+            ["kulaklik pedi", "kulaklik pedleri", "headphone pads", "ear pads"], "headphones"),
+        new("keyboard-rest", "electronics", "Klavye Bilek Desteği",
+            ["klavye bilek destek", "klavye bilek desteg", "keyboard wrist rest"], "keyboard")
     ];
 
     private sealed record Phrase(Kind Kind, string[] Words);
-    private static readonly Dictionary<string, Phrase[]> Phrases = KnownKinds
-        .SelectMany(kind => kind.Aliases.Select(alias => new Phrase(kind, alias.Split(' '))))
+    private static readonly Phrase[] AllPhrases = KnownKinds
+        .SelectMany(kind => kind.Aliases.Select(alias => new Phrase(kind, alias.Split(' ')))).ToArray();
+    private static readonly Phrase[] AccessoryCompounds = AllPhrases
+        .Where(phrase => phrase.Kind.Parents.Length > 0 && phrase.Words.Length > 1)
+        .OrderByDescending(phrase => phrase.Words.Length).ToArray();
+    private static readonly Dictionary<string, Phrase[]> Phrases = AllPhrases
         .GroupBy(phrase => phrase.Words[0], StringComparer.Ordinal)
         .ToDictionary(group => group.Key,
             group => group.OrderByDescending(phrase => phrase.Words.Length).ToArray(),
@@ -56,19 +84,11 @@ public static class CategoryCompatibility
         "imi", "umu", "mi", "mu", "ima", "uma", "miz", "imiz", "umuz", "imizi", "umuzu",
         "da", "de", "ta", "te", "dan", "den", "tan", "ten", "na", "ne",
         "sini", "sunu", "sina", "suna", "nda", "nde", "ndan", "nden", "sinda", "sinde", "sindan", "sinden", "mden", "mdan", "sim", "sum", "nin", "nun",
-        "lar", "ler", "lari", "leri", "larim", "lerim", "larimi", "lerimi", "s"
+        "lar", "ler", "lari", "leri", "larim", "lerim", "larimi", "lerimi", "imin", "umun", "mizin", "muzun", "s"
     };
-    private static readonly string[] AccessoryStems =
+    private static readonly string[] UnqualifiedAccessoryStems =
         ["kilif", "kutu", "kapak", "kapag", "kabi", "aski", "stand", "koruyucu", "kaplama", "kablo",
-         "case", "cases", "cover", "covers", "holder", "sleeve", "pouch", "protector", "strap",
-         "mousepad", "mousepads"];
-    private static readonly string[][] AccessoryPhrases =
-    [
-        ["mouse", "pad"], ["mouse", "pads"], ["fare", "altlig"], ["fare", "altlik"], ["fare", "pedi"],
-        ["laptop", "cantasi"], ["bilgisayar", "cantasi"], ["laptop", "bag"],
-        ["camera", "bag"], ["kamera", "cantasi"], ["kulaklik", "pedleri"], ["keyboard", "wrist", "rest"],
-        ["charging", "cable"], ["usb", "cable"], ["replacement", "cable"]
-    ];
+         "case", "cover", "holder", "sleeve", "pouch", "protector", "strap", "cable"];
 
     private static bool FormOf(string word, string stem) =>
         word.StartsWith(stem, StringComparison.Ordinal) && Suffixes.Contains(word[stem.Length..]);
@@ -78,22 +98,22 @@ public static class CategoryCompatibility
         words.AsSpan(index, phrase.Length - 1).SequenceEqual(phrase.AsSpan(0, phrase.Length - 1)) &&
         FormOf(words[index + phrase.Length - 1], phrase[^1]);
 
-    private static bool IsAccessory(string[] words)
+    private static bool AccessoryCompoundAt(string[] words, int index, string[] phrase)
     {
-        for (int i = 0; i < words.Length; i++)
-            if (AccessoryStems.Any(stem => FormOf(words[i], stem)) ||
-                AccessoryPhrases.Any(phrase => PhraseAt(words, i, phrase)))
-                return true;
-        return false;
+        if (index + phrase.Length > words.Length) return false;
+        for (int i = 0; i < phrase.Length; i++)
+            if (!FormOf(words[index + i], phrase[i])) return false;
+        return true;
     }
 
-    private sealed record Title(string[] Terms, Kind? Kind, bool Ambiguous, bool Accessory);
+    private sealed record Title(string[] Terms, Kind? Kind, bool Ambiguous, bool UnqualifiedAccessory);
 
     private static Title ReadTitle(string? title)
     {
         string[] words = MatchingService.Normalize(title).Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var kinds = new HashSet<Kind>();
         var terms = new List<string>(words.Length);
+        bool unqualifiedAccessory = false;
         for (int i = 0; i < words.Length;)
         {
             // A compound consumes its qualifier before it can be classified as
@@ -101,7 +121,9 @@ public static class CategoryCompatibility
             Phrase? phrase = FindPhrase(words, i);
             if (phrase is null)
             {
-                terms.Add(words[i++]);
+                string word = words[i++];
+                unqualifiedAccessory |= UnqualifiedAccessoryStems.Any(stem => FormOf(word, stem));
+                terms.Add(word);
                 continue;
             }
             kinds.Add(phrase.Kind);
@@ -109,15 +131,22 @@ public static class CategoryCompatibility
             i += phrase.Words.Length;
         }
         return new(terms.ToArray(), kinds.Count == 1 ? kinds.First() : null,
-            kinds.Count > 1, IsAccessory(words));
+            kinds.Count > 1, unqualifiedAccessory);
     }
 
     private static Phrase? FindPhrase(string[] words, int index)
     {
         if (Phrases.TryGetValue(words[index], out var phrases))
             foreach (var phrase in phrases)
-                if (PhraseAt(words, index, phrase.Words))
+                if (phrase.Words.Length > 1 && PhraseAt(words, index, phrase.Words))
                     return phrase;
+
+        var accessory = AccessoryCompounds.FirstOrDefault(phrase => AccessoryCompoundAt(words, index, phrase.Words));
+        if (accessory is not null) return accessory;
+
+        if (phrases is not null)
+            foreach (var phrase in phrases)
+                if (phrase.Words.Length == 1) return phrase;
         // Exact spellings and whole phrases beat single-word suffix interpretations.
         foreach (var kind in KnownKinds)
             if (kind.Aliases.Any(alias => !alias.Contains(' ') && FormOf(words[index], alias)))
@@ -133,7 +162,7 @@ public static class CategoryCompatibility
         if (label is "kisisel esya" or "kisisel esyalar" or "personal items" or "personal belongings")
             return ("personal", null);
         var title = ReadTitle(label);
-        return !title.Accessory && title.Kind is { } kind && title.Terms.All(word => word == "item:" + kind.Id)
+        return !title.UnqualifiedAccessory && title.Kind is { } kind && title.Terms.All(word => word == "item:" + kind.Id)
             ? (kind.Group, kind) : (null, null);
     }
 
@@ -149,15 +178,23 @@ public static class CategoryCompatibility
         string? ga = ca.Group ?? ka?.Group;
         string? gb = cb.Group ?? kb?.Group;
 
-        // Smartwatches are regularly filed under personal items as well as electronics.
-        bool groupConflict = ga is not null && gb is not null && ga != gb &&
-            (ka?.Id != "smartwatch" || kb?.Id != "smartwatch");
-        bool conflict = a.Accessory || b.Accessory || a.Ambiguous || b.Ambiguous ||
-            (ca.Kind is not null && a.Kind is not null && ca.Kind != a.Kind) ||
-            (cb.Kind is not null && b.Kind is not null && cb.Kind != b.Kind) ||
+        // A shared accessory or smartwatch can be filed under electronics or
+        // personal items. A parent category never changes the item's identity.
+        bool sharedFlexibleKind = ka is not null && ka == kb &&
+            (ka.Parents.Length > 0 || ka.Id == "smartwatch");
+        bool groupConflict = ga is not null && gb is not null && ga != gb && !sharedFlexibleKind;
+        bool unresolvedA = a.UnqualifiedAccessory && (ka is null || ka.Parents.Length == 0);
+        bool unresolvedB = b.UnqualifiedAccessory && (kb is null || kb.Parents.Length == 0);
+        bool accessoryConflict = unresolvedA != unresolvedB ||
+            (unresolvedA && (ka is not null || kb is not null));
+        bool conflict = accessoryConflict || a.Ambiguous || b.Ambiguous ||
+            ContradictsCategory(ca.Kind, a.Kind) || ContradictsCategory(cb.Kind, b.Kind) ||
             groupConflict || (ka is null) != (kb is null) || (ka is not null && ka != kb);
         return (conflict ? Evidence.Conflict : ka is null ? Evidence.Unknown : Evidence.Known, a.Terms, b.Terms);
     }
+
+    private static bool ContradictsCategory(Kind? category, Kind? title) =>
+        category is not null && title is not null && category != title && !title.Parents.Contains(category.Id);
 
     public static bool AreCompatible(ItemReport left, ItemReport right) =>
         MatchingService.HasItemEvidence(left, right);
@@ -173,10 +210,10 @@ public static class CategoryCompatibility
     public static Suggestion SuggestFromTitle(string? title)
     {
         var detected = ReadTitle(title);
-        if (detected.Ambiguous && !detected.Accessory)
+        if (detected.Ambiguous && !detected.UnqualifiedAccessory)
             return new("ambiguous", null, true,
                 "Birden fazla eşya türü geçiyor. Kategoriyi kendiniz belirleyin.");
-        return detected.Accessory || detected.Kind is null
+        return detected.UnqualifiedAccessory || detected.Kind is null
             ? new("unknown", null, true,
                 "Başlıktan güvenilir kategori önerisi çıkarılamadı.")
             : new("suggestion", detected.Kind.Label, true,

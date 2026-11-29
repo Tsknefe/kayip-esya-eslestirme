@@ -12,7 +12,7 @@ const end = app.indexOf("\n  function localDate(", start);
 const create = app.slice(start, end);
 
 test("new report CSS is the last stylesheet and scoped to the form",()=>{
-  assert.match(html,/href="\.\/new-report-polish\.css"/);
+  assert.match(html,/href="\.\/new-report-polish\.css\?v=[^"]+"/);
   assert.ok(html.indexOf("my-reports-polish.css") < html.indexOf("new-report-polish.css"));
   assert.match(css,/\.cj-create form#new-report/);
   assert.match(css,/\.cj-step\[hidden\]/);
@@ -33,7 +33,7 @@ test("privacy gates, map opt-in and AI suggestion consent remain intact",()=>{
   assert.match(create,/confirm\("Otomatik metin kontrolü tüm riskleri/);
   assert.match(create,/if\(!confirm\("Konumu seçmek için tarayıcın OpenStreetMap/);
   assert.match(create,/request\("\/api\/v1\/reports\/category-suggestion"/);
-  assert.match(create,/f\.elements\.category\.value = suggested/);
+  assert.match(create,/categoryInput\.value = suggested/);
 });
 test("new intro makes no claim that photos are uploaded before the record is saved",()=>{
   assert.match(create,/class:"cj-create-lead"/);

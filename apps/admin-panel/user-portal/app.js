@@ -1070,6 +1070,7 @@
           !confirm("Taslak önerilerinin dolu alanlara uygulanmasına izin veriyor musun?")) return;
       const updates={reportType:data.reportType,category:window.KayipPrivacyGuard.categoryForType(data.category),title:data.suggestedTitle,color:data.color,brand:data.brand,locationText:data.locationText};
       for(const [name,value] of Object.entries(updates)){
+        if (name === "category" && categoryUnknown.checked) continue;
         if(value&&f.elements[name])f.elements[name].value=value;
       }
       remember();
@@ -1091,7 +1092,14 @@
           <label class="full">İlan türü<select name="reportType" required><option value="Lost">Kayıp eşya</option><option value="Found">Bulunan eşya</option></select></label>
           <label class="full">Eşya adı<input name="title" required minlength="3" maxlength="120" placeholder="Örn. siyah kablosuz kulaklık"></label>
           <label class="full">Açıklama<textarea name="description" maxlength="2000" placeholder="Eşyayı tarif et. Kimlik veya iletişim bilgisi paylaşma."></textarea></label>
-          <label class="full">Kategori<input name="category" required minlength="2" maxlength="60" placeholder="Örn. elektronik"></label>
+          <div class="full cj-create-category">
+            <label>Kategori<input name="category" required minlength="2" maxlength="60" placeholder="Örn. elektronik"></label>
+            <label class="cj-category-choice">
+              <input name="categoryUnknown" type="checkbox" value="true" aria-describedby="cj-category-unknown-help">
+              Kategoriyi bilmiyorum
+            </label>
+            <p id="cj-category-unknown-help" class="muted">Bu seçenekle kategori “Belirtilmemiş” olarak kaydedilir.</p>
+          </div>
           <label>Renk<input name="color" maxlength="40"></label>
           <label>Marka<input name="brand" maxlength="60"></label>
         </div>
@@ -1110,6 +1118,18 @@
         <p class="warning">Kaydetmeden önce ad, telefon, öğrenci numarası veya kişisel adres paylaşmadığını kontrol et.</p>
       </fieldset>
     `;
+    const categoryInput = f.elements.category;
+    const categoryUnknown = f.elements.categoryUnknown;
+    function syncCategoryChoice() {
+      categoryInput.disabled = categoryUnknown.checked;
+      categoryInput.setCustomValidity("");
+    }
+    function reportValues() {
+      const values = formValues(f);
+      values.category = categoryUnknown.checked ? "Belirtilmemiş" : categoryInput.value;
+      return values;
+    }
+    categoryUnknown.addEventListener("change", syncCategoryChoice);
     const steps = [...f.querySelectorAll(".cj-step")];
     const overview = create("ol", {class:"cj-steps", "aria-label":"İlan oluşturma adımları"});
     for (const step of steps) overview.append(node("li", "", step.dataset.title));
@@ -1150,10 +1170,12 @@
               apply.remove();
               return;
             }
-            const existing = f.elements.category.value.trim();
+            const existing = categoryUnknown.checked ? "" : categoryInput.value.trim();
             if (existing && existing !== suggested &&
                 !confirm(`Mevcut kategori değiştirilsin mi? Yeni kategori: ${suggested}`)) return;
-            f.elements.category.value = suggested;
+            categoryUnknown.checked = false;
+            categoryInput.value = suggested;
+            syncCategoryChoice();
             remember();
             categoryHintText.textContent =
               `Kategori ${suggested} olarak forma yazıldı. İlan henüz kaydedilmedi; bilgileri kontrol et.`;
@@ -1166,7 +1188,7 @@
     const categoryHintText = node("p", "muted",
       "Öneriler kural tabanlıdır; otomatik kaydedilmez ve fotoğraftaki eşyanın doğrulandığı anlamına gelmez.");
     categoryHint.append(categoryButton, categoryHintText);
-    f.elements.category.closest("label").after(categoryHint);
+    categoryInput.closest(".cj-create-category").after(categoryHint);
     let pickedPoint = draftState.point ?? null;
     const pointBox=create("div",{class:"full report-location-choice"});
     const pointInfo=node("p","muted","İsteğe bağlı: olayın yaklaşık konumunu haritadan seç. Ev adresi, yurt odası veya kişisel bir konum seçme. Mavi nokta tam seçimini, yeşil kesikli daire yaklaşık paylaşım bölgesini gösterir. Yalnızca yaklaşık 100 metre hassasiyetindeki koordinatlar giriş yapmış kullanıcıların haritasında görünür.");
@@ -1198,8 +1220,11 @@
       categoryHintText.textContent = "Başlık değişti. Güncel öneri için butona yeniden bas.";
     });
     f.elements.occurredAt.value = localDate(new Date());
-    for (const [name, value] of Object.entries(draftState.fields ?? {})) f.elements[name].value = value;
-    const remember = () => { draftState.fields = formValues(f); };
+    const {categoryUnknown: unknown, ...savedFields} = draftState.fields ?? {};
+    for (const [name, value] of Object.entries(savedFields)) f.elements[name].value = value;
+    categoryUnknown.checked = unknown === "true";
+    syncCategoryChoice();
+    const remember = () => { draftState.fields = {...formValues(f),category:categoryInput.value}; };
     f.addEventListener("input", remember);
     f.addEventListener("change", remember);
     const error = create("p", {class:"cj-form-error",role:"alert"});
@@ -1210,7 +1235,7 @@
     let submitting = false;
     function renderReview() {
       const review = f.querySelector(".cj-review");
-      const v = formValues(f);
+      const v = reportValues();
       clear(review);
       for (const [label, value] of [
         ["İlan türü", v.reportType === "Lost" ? "Kayıp eşya" : "Bulunan eşya"],
@@ -1245,6 +1270,7 @@
       }
     }
     function valid(field) {
+      if (!field.willValidate) return true;
       field.setCustomValidity("");
       const short = field.required && field.minLength > 0 && field.value.trim().length < field.minLength;
       if (short) field.setCustomValidity(`En az ${field.minLength} karakter gir.`);
@@ -1277,7 +1303,7 @@
       submitting = true;
       back.disabled = save.disabled = true;
       error.textContent = "";
-      const v = formValues(f);
+      const v = reportValues();
       let write;
       try {
         const when = new Date(v.occurredAt);

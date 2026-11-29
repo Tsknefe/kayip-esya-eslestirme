@@ -35,3 +35,33 @@ Bu kurallar **makine öğrenimi değil**, sınırlı sözcük listesine dayalı 
 - Şarj kutusu, belirsiz bir aksesuar ve çoklu eşya gibi durumlarda kullanıcı elle kategori belirlemelidir.
 - Bu bir eğitim/demonstrasyon modülüdür; sahiplik doğrulaması, yüksek hassasiyetli nesne tanıma veya otomatik veri düzeltme değildir.
 - Veritabanı migration'ı veya gerçek kayıtlar üzerinde otomatik güncelleme yoktur.
+
+## Phase 5.36 — Güncel davranış
+
+Bu bölüm, yukarıdaki prototip kurallarının yerini alır. Yeni ilan formunda kategori
+elle yazılabilir veya **Kategoriyi bilmiyorum** seçeneğiyle mevcut kategori alanına
+`Belirtilmemiş` yazılır. Başlıktan öneri isteğe bağlıdır ve açıkça uygulanır.
+
+Birleşik ifadeler ve yaygın Türkçe ekler değerlendirilir. Telefon kılıfı, fare altlığı,
+laptop çantası veya şarj kablosu kendi türündeki başka bir aksesuarla eşleşebilir.
+Ürün kategorisi üst tür olarak girilmiş olsa bile başlıktaki aksesuar cihazla
+eşleşmez. Türü bilinmeyen ilanlar için ayırt edici ortak metin kanıtı gerekir.
+Açıklamanın katkısı mevcut puan bütçesinden en fazla 0,05'tir. Alt eşik 0,45
+olarak kalır. Sahiplik için bağımsız, manuel doğrulama gerekir.
+
+| Uç nokta | Hesaplama öncesi aday taraması | İstekle seçilebilen sonuç sayısı |
+| --- | --- | --- |
+| `GET /api/v1/reports/{id}/matches` | En yeni 500 aday | 1–50, varsayılan 10 |
+| `GET /api/v1/reports/{id}/hybrid-matches` | En yeni 200 aday | 1–20, varsayılan 10 |
+| `GET /api/v1/reports/{id}/hybrid-match-explanation` | Aynı 200 aday, artı tarama sınırını saptamak için puanlanmayan 201. kayıt | Toplu açıklama |
+
+Aday havuzu aktif, görünür, karşı ilan türündeki ve başka kullanıcılara ait
+kayıtlarla sınırlıdır. Önce kayıt tarihi azalan sırada, sonra ilan kimliğiyle
+sıralanır ve tarama sınırı uygulanır. Uygunluk ve puanlama bu örneklem içindedir.
+Daha eski bir aday, yüksek puan alabilecek olsa bile taramanın dışında kalabilir.
+Uç noktalar bu tarama için sayfalama sunmaz. Hibrit açıklamadaki `partialScan`
+yalnızca hibrit taramanın eksik olduğunu belirtir.
+
+Metin sonuçları `matches:v4` anahtar alanında 20 saniye saklanabilir. Önbellekteki
+adaylar gösterilmeden yeniden denetlenir. Yeni adayların metin listesine girmesi
+önbellek süresini bekleyebilir. Hibrit liste ve açıklama önbelleğe alınmaz.

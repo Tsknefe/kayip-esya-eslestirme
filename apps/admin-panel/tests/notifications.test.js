@@ -47,7 +47,7 @@ test("bell never embeds arbitrary markup and caps visible count at 99+", () => {
 });
 test("portal loads notifications module before app and keeps CSP", () => {
   assert.ok(html.includes('src="./notifications.js?v=5.33.24"'));
-  assert.ok(html.indexOf('src="./notifications.js?v=5.33.24"') < html.indexOf('src="./app.js?v=5.33.10"'));
+  assert.ok(html.indexOf('src="./notifications.js?v=5.33.24"') < html.indexOf('src="./app.js?v='));
   assert.ok(html.includes('href="./notifications.css"'));
   assert.match(html,/script-src 'self'/);
   assert.match(html,/id="notification-bell"/);

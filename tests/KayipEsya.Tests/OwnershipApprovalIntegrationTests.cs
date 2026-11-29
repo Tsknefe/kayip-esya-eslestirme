@@ -491,9 +491,9 @@ public sealed class OwnershipApprovalIntegrationTests
         await db.SaveChangesAsync(ct);
 
         string cacheSuffix = $"{requester.Id:N}:{lost.Id:N}:0.45:10";
-        await fixture.MatchStore.SetStringAsync("matches:v2:" + cacheSuffix, "[]", ct);
+        await fixture.MatchStore.SetStringAsync("matches:v3:" + cacheSuffix, "[]", ct);
         var text = Assert.Single(await Read<MatchResponse[]>("matches"));
-        Assert.NotNull(await fixture.MatchStore.GetStringAsync("matches:v3:" + cacheSuffix, ct));
+        Assert.NotNull(await fixture.MatchStore.GetStringAsync("matches:v4:" + cacheSuffix, ct));
         Assert.Equal(found.Id, text.Candidate.Id);
         Assert.Equal(0.885, text.Score);
         var hybrid = Assert.Single(await Read<HybridMatchResponse[]>("hybrid-matches"));
