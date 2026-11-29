@@ -8,6 +8,7 @@
   let map = null;
   let resizeObserver = null;
   let resizeTimer = null;
+  let resizeFrame = null;
   const CAMPUS_CENTER = [38.0287, 32.5093]; // Approximate campus center, never the user's position.
   function synchronizeSize(host, instance) {
     const refresh = () => {
@@ -20,7 +21,7 @@
     }
     resizeTimer = setTimeout(refresh, 90);
     if (root && typeof root.requestAnimationFrame === "function") {
-      root.requestAnimationFrame(() => root.requestAnimationFrame(refresh));
+      resizeFrame = root.requestAnimationFrame(refresh);
     }
   }
   const validCoordinate = (lat, lng) =>
@@ -76,27 +77,71 @@
     };
   }
 
-  function makePopup(titleText, descriptionText, action) {
-    const popup = document.createElement("div");
-    const title = document.createElement("strong");
-    title.textContent = titleText;
-    const description = document.createElement("p");
-    description.textContent = descriptionText;
-    popup.append(title, description);
-    if (action) {
-      const link = document.createElement("button");
-      link.type = "button";
-      link.className = "btn";
-      link.textContent = "Teslim noktasıyla mesajlaş";
-      link.addEventListener("click", action);
-      popup.append(link);
+  function groupMarkers(items, project, distance = 44) {
+    const points = items.map(project);
+    const parent = items.map((_, index) => index);
+    function rootOf(index) {
+      while (parent[index] !== index) {
+        parent[index] = parent[parent[index]];
+        index = parent[index];
+      }
+      return index;
     }
+    for (let i = 0; i < points.length; i++) {
+      for (let j = 0; j < i; j++) {
+        if (Math.hypot(points[i].x - points[j].x, points[i].y - points[j].y) <= distance)
+          parent[rootOf(i)] = rootOf(j);
+      }
+    }
+    const groups = new Map();
+    items.forEach((item, index) => {
+      const key = rootOf(index);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(item);
+    });
+    return [...groups.values()];
+  }
+
+  const typeLabels = {Lost:"Kayıp", Found:"Bulunan", pickup:"Teslim noktası"};
+  const typeSymbols = {Lost:"K", Found:"B", pickup:"T"};
+  function namedElement(tag, text) {
+    const element = document.createElement(tag);
+    element.textContent = text;
+    return element;
+  }
+  function makePopup(group, onPickup) {
+    const popup = document.createElement("div");
+    popup.className = "cj-marker-popup";
+    const heading = namedElement("strong", group.length + " konum kaydı");
+    const list = document.createElement("ul");
+    for (const item of group) {
+      const row = document.createElement("li");
+      row.dataset.kind = item.kind;
+      const description = item.kind === "pickup"
+        ? [item.buildingName, item.floorDescription, item.publicDirections, item.openingHours]
+        : [item.category, item.locationText, "Yaklaşık konum, sahiplik kanıtı değildir."];
+      const record = document.createElement("details");
+      record.open = group.length === 1;
+      record.append(namedElement("summary", typeLabels[item.kind] + ": " + (item.name || item.title)),
+        namedElement("p", description.filter(Boolean).join(" · ")));
+      row.append(record);
+      if (item.kind === "pickup" && item.id && typeof onPickup === "function") {
+        const action = namedElement("button", "Teslim noktasıyla mesajlaş");
+        action.type = "button";
+        action.className = "btn";
+        action.addEventListener("click", () => onPickup(item.id));
+        record.append(action);
+      }
+      list.append(row);
+    }
+    popup.append(heading, list);
     return popup;
   }
 
   function dispose() {
     if (resizeObserver) { resizeObserver.disconnect(); resizeObserver = null; }
     if (resizeTimer !== null) { clearTimeout(resizeTimer); resizeTimer = null; }
+    if (resizeFrame !== null) { root.cancelAnimationFrame(resizeFrame); resizeFrame = null; }
     if (map) { map.remove(); map = null; }
   }
 
@@ -105,58 +150,113 @@
     if (!host || !host.isConnected || !root || !root.L) {
       throw new Error("Harita bileşeni yüklenemedi.");
     }
-    const items = publicLocations(locations);
-    const pins = publicReportPins(reports);
-    // Zero markers: display actual campus map without inventing any points.
     const L = root.L;
-    map = L.map(host, {scrollWheelZoom:false});
+    const currentMap = map = L.map(host, {scrollWheelZoom:false});
     const tiles = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       attribution:"&copy; OpenStreetMap contributors",
       minZoom:3, maxZoom:18, noWrap:true
     });
     if (onTilesUnavailable) {
-      const currentMap = map;
       let loaded = false;
-      // Leaflet still uses the map while dispatching its tile events.
       const fallback = () => queueMicrotask(() => {
         if (!loaded && map === currentMap) onTilesUnavailable();
       });
       const timeout = setTimeout(fallback, 8000);
-      currentMap.once("unload", () => clearTimeout(timeout));
+      currentMap.once("unload", () => {
+        clearTimeout(timeout);
+        tiles.off("load", fallback);
+      });
       tiles.once("tileload", () => { loaded = true; clearTimeout(timeout); });
       tiles.on("load", fallback);
     }
     tiles.addTo(map);
-    const popupOptions = host.clientWidth <= 480 ? {
-      maxWidth: Math.max(100, Math.min(250, host.clientWidth - 72)),
-      autoPanPaddingTopLeft: [12, 80],
-      autoPanPaddingBottomRight: [12, 12]
-    } : {};
-    const bounds = [];
-    for (const item of items) {
-      const point = [item.latitude, item.longitude];
-      bounds.push(point);
-      L.circleMarker(point, {radius:9,color:"#174c87",fillColor:"#237ad0",fillOpacity:0.85})
-        .bindPopup(makePopup(item.name,
-          [item.buildingName, item.floorDescription, item.publicDirections,
-           item.openingHours].filter(Boolean).join(" · "),
-          typeof onPickup === "function" && item.id ? () => onPickup(item.id) : null), popupOptions).addTo(map);
+    const layer = L.layerGroup().addTo(map);
+    let items, lastGroups = "";
+    function setItems(points, pins) {
+      const records = [...publicLocations(points).map(item => ({...item, kind:"pickup"})),
+        ...publicReportPins(pins).map(pin => ({...pin, kind:pin.reportType}))];
+      const seen = new Set();
+      items = records.filter(item => {
+        if (!item.id) return true;
+        const key = item.kind + ":" + item.id;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
     }
-    for (const pin of pins) {
-      const point = [pin.latitude, pin.longitude];
-      bounds.push(point);
-      const lost = pin.reportType === "Lost";
-      L.circleMarker(point, {
-        radius:8,color:lost?"#a32434":"#145f43",
-        fillColor:lost?"#db4455":"#2bae79", fillOpacity:0.8
-      }).bindPopup(makePopup(
-        (lost?"Kayıp: ":"Bulunan: ")+pin.title,
-        [pin.category, pin.locationText, "Yaklaşık konum, sahiplik kanıtı değildir."].filter(Boolean).join(" · ")
-      )).addTo(map);
+    function redraw() {
+      if (map !== currentMap) return;
+      const groups = groupMarkers(items, item => currentMap.project([item.latitude, item.longitude]));
+      const maxWidth = Math.max(100, Math.min(280, host.clientWidth - 72));
+      const maxHeight = Math.max(120, Math.min(280, host.clientHeight - 110));
+      const signature = JSON.stringify([maxWidth, maxHeight, groups.map(group => group.map(item => items.indexOf(item)))]);
+      if (signature === lastGroups) return;
+      lastGroups = signature;
+      const active = document.activeElement;
+      const restoreFocus = host.contains(active) && !!active.closest(".cj-marker-icon, .leaflet-popup");
+      layer.clearLayers();
+      const popupOptions = {
+        maxWidth, maxHeight,
+        autoPanPaddingTopLeft: [12, 42],
+        autoPanPaddingBottomRight: [12, 12]
+      };
+      for (const group of groups) {
+        const anchor = group[0];
+        const kinds = [...new Set(group.map(item => item.kind))];
+        const counts = kinds.map(kind => typeLabels[kind] + " " + group.filter(item => item.kind === kind).length);
+        const markerButton = namedElement("button",
+          group.length > 1 ? String(group.length) : typeSymbols[anchor.kind]);
+        markerButton.type = "button";
+        markerButton.className = "cj-marker-button";
+        markerButton.dataset.kind = kinds.length === 1 ? kinds[0] : "mixed";
+        markerButton.setAttribute("aria-label", group.length > 1
+          ? group.length + " konum kaydı. " + counts.join(", ")
+          : typeLabels[anchor.kind] + ": " + (anchor.name || anchor.title));
+        const marker = L.marker([anchor.latitude, anchor.longitude], {keyboard:false,
+          icon:L.divIcon({html:markerButton, className:"cj-marker-icon", iconSize:[44,44]})})
+          .bindPopup(() => makePopup(group, onPickup), popupOptions);
+        markerButton.setAttribute("aria-expanded", "false");
+        marker.once("popupopen", event => {
+          const popup = event.popup.getElement();
+          popup.tabIndex = -1;
+          popup.setAttribute("role", "region");
+          popup.setAttribute("aria-label", markerButton.getAttribute("aria-label"));
+          popup.addEventListener("keydown", key => {
+            if (key.key !== "Escape") return;
+            key.stopPropagation();
+            marker.closePopup();
+            markerButton.focus({preventScroll:true});
+          });
+        });
+        marker.on("popupopen", event => {
+          markerButton.setAttribute("aria-expanded", "true");
+          if (document.activeElement === markerButton) event.popup.getElement().focus({preventScroll:true});
+        });
+        marker.on("popupclose", () => markerButton.setAttribute("aria-expanded", "false"));
+        marker.addTo(layer);
+      }
+      if (restoreFocus) host.querySelector(".cj-marker-button")?.focus({preventScroll:true});
     }
+    setItems(locations, reports);
+    const bounds = items.map(item => [item.latitude, item.longitude]);
     if (bounds.length) map.fitBounds(bounds, {padding:[35,35],maxZoom:16});
     else map.setView(CAMPUS_CENTER, 15);
+    currentMap.on("zoomend resize", redraw);
+    currentMap.once("unload", () => currentMap.off("zoomend resize", redraw));
+    redraw();
     synchronizeSize(host, map);
+    return {
+      update(points, pins) {
+        if (map !== currentMap) return;
+        setItems(points, pins);
+        lastGroups = "";
+        redraw();
+      },
+      focus(point) {
+        if (map !== currentMap || !validCoordinate(point?.latitude, point?.longitude)) return;
+        currentMap.setView([point.latitude, point.longitude], 16, {animate:false});
+      }
+    };
   }
 
   function pick(host, onChoose, initial = null) {
@@ -197,5 +297,5 @@
     synchronizeSize(host, map);
   }
 
-  return Object.freeze({publicLocations, publicReportPins, normalizeSelection, filterPoints, render, pick, dispose});
+  return Object.freeze({publicLocations, publicReportPins, normalizeSelection, filterPoints, groupMarkers, render, pick, dispose});
 });
