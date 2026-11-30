@@ -111,3 +111,30 @@ test("picker keeps exact marker local and sends only rounded coordinates",()=>{
     assert.deepEqual(selections[1],{latitude:38.028,longitude:32.51});
   } finally { picker.dispose(); }
 });
+
+test("screen-space grouping includes identical, nearby and transitive overlapping records", () => {
+  const items = [
+    {id:"lost", kind:"Lost", x:0, y:0},
+    {id:"found", kind:"Found", x:0, y:0},
+    {id:"pickup", kind:"pickup", x:32, y:0},
+    {id:"near", kind:"Lost", x:65, y:0},
+    {id:"apart", kind:"Found", x:125, y:0}
+  ];
+  const ids = groups => groups.map(group => group.map(item => item.id));
+  assert.deepEqual(ids(map.groupMarkers(items, point => point)),
+    [["lost","found","pickup","near"],["apart"]]);
+  assert.deepEqual(ids(map.groupMarkers(items, point => ({x:2*point.x,y:point.y}))),
+    [["lost","found"],["pickup"],["near"],["apart"]]);
+  assert.deepEqual(map.groupMarkers([], point => point), []);
+});
+
+test("campus directory keeps unverified buildings and historical aliases without pins", () => {
+  const directory = require("../user-portal/campus-directory.js");
+  assert.deepEqual(directory.find("ALÂEDDİN KEYKUBAT YERLEŞKESİ").point,
+    {latitude:38.024,longitude:32.505});
+  assert.equal(directory.find("Selcuk Universitesi Teknoloji Fakultesi").point, null);
+  assert.equal(directory.find("Teknik Eğitim Fakültesi").historical, true);
+  assert.equal(directory.find("Selçuk Üniversitesi Teknik Eğitim Fakültesi").point, null);
+  assert.equal(directory.find("Konya Teknik Üniversitesi Teknoloji Fakültesi"), null);
+  assert.equal(directory.find("Teknoloji Fakültesi arka kapı"), null);
+});

@@ -327,7 +327,7 @@
     return content;
   }
 
-  async function goto(page, {focus = false, notice, noticeError = false, pickupLocationId = null} = {}) {
+  async function goto(page, {focus = false, notice, noticeError = false, pickupLocationId = null, campusPlace = ""} = {}) {
     if (staffMode && page !== "privacy") page = "pickup-chat";
     const content = resetView();
     const scope = view.signal;
@@ -362,7 +362,7 @@
       else if (page === "search") await search(content);
       else if (page === "claims") await claims(content);
       else if (page === "notifications") await window.KayipNotifications.open(content,{...ui,goto:scopedGoto,refreshBadge:() => badgePoll.refresh({invalidate:true})});
-      else if (page === "map") await campusMap(content);
+      else if (page === "map") await campusMap(content, campusPlace);
       else if (page === "pickup-chat") await window.KayipPickupChat.open(content,ui,pickupLocationId);
       else if (page === "privacy") await privacy(content);
     } catch (error) {
@@ -465,7 +465,7 @@
     journey?.settle(main);
   }
 
-  async function campusMap(el) {
+  async function campusMap(el, initialPlace) {
     if (!window.KayipCampusMap) throw new Error("Harita modülü bulunamadı.");
     const panel = create("section", {class:"cj-core cj-map"});
     const intro = node("p", "muted", "Gerçek OpenStreetMap haritasında onaylı teslim noktaları ve yalnızca yaklaşık koordinatı işaretlenmiş ilanlar gösterilir.");
@@ -488,6 +488,42 @@
     const map = create("div", {id:"campus-location-map",class:"campus-map cj-campus-map",role:"region",
       "aria-label":"Kayıp, bulunan ve teslim noktaları haritası"});
     map.hidden = true;
+    let mapView;
+    const directory = window.KayipCampusDirectory;
+    const lookup = create("form", {class:"cj-campus-directory"});
+    const search = create("input", {id:"campus-directory-search", list:"campus-directory-names", maxlength:"140"});
+    const label = create("label", {for:search.id}, "Kampüs konumu veya eski adı");
+    const names = create("datalist", {id:"campus-directory-names"});
+    for (const name of directory.names) names.append(create("option",{value:name}));
+    const find = create("button", {type:"submit", class:"btn secondary"}, "Kampüs dizininde ara");
+    const directoryStatus = create("p", {role:"status",class:"muted"});
+    let directoryPoint = null;
+    const center = button("Kampüs haritasında göster", () => {
+      if (!directoryPoint) return;
+      if (map.hidden) mapButton.click();
+      mapView?.focus(directoryPoint);
+    });
+    center.hidden = true;
+    function lookupPlace() {
+      const place = directory.find(search.value);
+      directoryPoint = place?.point ?? null;
+      center.hidden = !directoryPoint;
+      directoryStatus.textContent = place
+        ? [place.name, place.historical ? "Tarihî ad. Aynı bina olduğu doğrulanmadı." : "", place.note,
+           place.point ? "" : "İşaret ekleyeceksen ilanında konumu elle seç ve doğrula."].filter(Boolean).join(" · ")
+        : "Bu ad dizinde doğrulanamadı. Konumu ilanında elle doğrula.";
+    }
+    lookup.addEventListener("submit", event => { event.preventDefault(); lookupPlace(); });
+    search.addEventListener("input", () => {
+      directoryPoint = null;
+      center.hidden = true;
+      directoryStatus.textContent = "";
+    });
+    attach(lookup, label, search, names, find, directoryStatus, center);
+    if (initialPlace) {
+      search.value = initialPlace;
+      lookupPlace();
+    }
     const filterBar = create("div", {class:"cj-map-filters"});
     const kind = create("select", {id:"campus-kind"});
     for (const [value,label] of [["all","Tüm konumlar"],["Lost","Kayıp eşyalar"],["Found","Bulunan eşyalar"],["pickup","Teslim noktaları"]])
@@ -532,12 +568,13 @@
         node("p", "muted", incomplete ? "Bu grupta gösterilebilen konum yok." : "Bu grupta henüz konum yok."));
       list.append(region);
     }
-      if (!map.hidden) renderFiltered();
+      mapView?.update(filtered.locations, filtered.pins);
     }
     const controls = create("div", {class:"actions cj-map-controls"});
     const listButton = button("Konum listesi", () => {
       map.hidden = true;
       window.KayipCampusMap.dispose();
+      mapView = undefined;
       list.hidden = false;
       listButton.setAttribute("aria-pressed", "true");
       mapButton.setAttribute("aria-pressed", "false");
@@ -551,17 +588,16 @@
       list.hidden = true;
       listButton.setAttribute("aria-pressed", "false");
       mapButton.setAttribute("aria-pressed", "true");
-      renderFiltered();
-    });
-    function renderFiltered() {
       const fallback = () => {
         if (!map.isConnected || map.hidden) return;
+        const restore = map.contains(document.activeElement);
         listButton.click();
+        if (restore) listButton.focus();
         status.textContent = "Harita altlığı yüklenemedi. Konumları listeden inceleyebilirsin.";
       };
-      try { window.KayipCampusMap.render(map, filtered.locations, filtered.pins, fallback, openPickup); }
+      try { mapView = window.KayipCampusMap.render(map, filtered.locations, filtered.pins, fallback, openPickup); }
       catch { fallback(); }
-    }
+    });
     kind.addEventListener("change",updateFilters);
     category.addEventListener("change",updateFilters);
     updateFilters();
@@ -571,8 +607,8 @@
     mapButton.setAttribute("aria-pressed", "false");
     // The real base map can display the campus even without any approved pins.
     attach(controls, listButton, mapButton);
-    attach(panel, filterBar, legend, count, controls, list, map, node("p", "campus-map-caption",
-      "Altlık © OpenStreetMap katkıda bulunanlar. İşaretler yaklaşık konumu gösterir; ana sayfadaki rota illüstratif olup gerçek bir yol tarifi değildir."));
+    attach(panel, lookup, filterBar, legend, count, controls, list, map, node("p", "campus-map-caption",
+      "Altlık © OpenStreetMap katkıda bulunanlar. Altlıktaki bina adları eski olabilir. İşaretler yaklaşık konumu gösterir."));
   }
 
   async function editMapLocation(report) {
@@ -818,6 +854,7 @@
         "İlan kartını açarak eşleşmeleri, fotoğrafı ve gizlilik araçlarını yönetebilirsin.")));
   }
   function openMap(place) {
+    if (window.KayipCampusDirectory.find(place)) return goto("map", {focus:true, campusPlace:place});
     // Deliberately no geolocation API, no background location sharing.
     if(!confirm("Konum metnin OpenStreetMap adlı HARİCİ siteye arama amacıyla gönderilecek. Kişisel konumunu içermediğini kontrol et. Devam edilsin mi?"))return;
     const url="https://www.openstreetmap.org/search?query="+encodeURIComponent(place);
