@@ -8,9 +8,9 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import secrets
 import signal
-import socket
 import subprocess
 import tempfile
 import threading
@@ -25,12 +25,32 @@ from urllib.request import Request, urlopen
 
 from playwright.sync_api import Error, expect, sync_playwright
 
+from registration_fixture import registration_evidence
+
 UI_DIR = Path(__file__).resolve().parents[2] / "apps" / "admin-panel"
 
 
 class StaticHandler(SimpleHTTPRequestHandler):
     def log_message(self, *_args):
         pass
+
+
+def wait_for_api(process, log_path):
+    for _ in range(75):
+        if process.poll() is not None:
+            raise RuntimeError("Isolated API exited during startup")
+        # This process must report its own loopback bind before the fixture sends any requests.
+        bound = re.search(r"Now listening on: (http://127\.0\.0\.1:[0-9]+)", log_path.read_text(errors="replace"))
+        if bound is not None:
+            api = bound.group(1)
+            try:
+                with urlopen(api + "/health", timeout=.3) as response:
+                    if response.status == 200:
+                        return api
+            except (URLError, TimeoutError):
+                pass
+        time.sleep(.2)
+    raise TimeoutError("Isolated API did not become healthy")
 
 
 @unittest.skipUnless(os.environ.get("ADMIN_REAL_API_DLL"), "Set ADMIN_REAL_API_DLL to run the isolated API")
@@ -44,15 +64,13 @@ class AdminRealApiTests(unittest.TestCase):
         threading.Thread(target=ui.serve_forever, daemon=True).start()
         self.addCleanup(ui.shutdown)
         self.site = f"http://127.0.0.1:{ui.server_port}"
-        with socket.socket() as listener:
-            listener.bind(("127.0.0.1", 0))
-            self.api = f"http://127.0.0.1:{listener.getsockname()[1]}"
         self.env = {
             "PATH": os.defpath,
             "HOME": temporary.name,
             "TMPDIR": temporary.name,
             "ASPNETCORE_ENVIRONMENT": "Development",
-            "ASPNETCORE_URLS": self.api,
+            "ASPNETCORE_URLS": "http://127.0.0.1:0",
+            "StudentApplications__EnableDraftRegistration": "true",
             "Database__Provider": "Sqlite",
             "ConnectionStrings__Default": f"Data Source={self.temp / 'admin-test.db'}",
             "Jwt__Secret": secrets.token_hex(48),
@@ -66,14 +84,16 @@ class AdminRealApiTests(unittest.TestCase):
             "Elasticsearch__Enabled": "false",
             "Observability__Enabled": "false",
         }
+        self.api_starts = 0
         self.start_api()
+        self.evidence = registration_evidence(self.call)
         self.accounts = {}
         for name in ("bootstrap", "administrator", "moderator", "staff", "visitor"):
             email = name + "@test.invalid"
             password = secrets.token_hex(18)
             body = {"email": email, "password": password, "displayName": f"Sentetik {name.title()}"}
-            self.call("/api/v1/auth/register", "POST", body, expected=202)
-            login = self.call("/api/v1/auth/token", "POST", body)
+            self.call("/api/v1/auth/register", "POST", {**body, **self.evidence}, expected=202)
+            login = self.call("/api/v1/auth/token", "POST", {"email": email, "password": password})
             token = login["accessToken"]
             identity = self.call("/api/v1/auth/me", token=token)
             self.accounts[name] = (email, password, token, identity["id"])
@@ -86,28 +106,25 @@ class AdminRealApiTests(unittest.TestCase):
 
     def start_api(self):
         command = [os.environ.get("ADMIN_DOTNET", "dotnet"), str(Path(os.environ["ADMIN_REAL_API_DLL"]).resolve())]
-        log = (self.temp / "api.log").open("ab")
+        self.api_starts += 1
+        log_path = self.temp / f"api-{self.api_starts}.log"
+        log = log_path.open("wb")
         self.addCleanup(log.close)
         self.process = subprocess.Popen(command, cwd=self.temp, env=self.env, stdout=log, stderr=log)
         self.addCleanup(self.stop_api, self.process)
-        for _ in range(75):
-            if self.process.poll() is not None:
-                self.fail("Isolated API exited during startup")
-            try:
-                with urlopen(self.api + "/health", timeout=.3) as response:
-                    if response.status == 200:
-                        return
-            except (URLError, TimeoutError):
-                time.sleep(.2)
-        self.fail("Isolated API did not become healthy")
+        self.api = wait_for_api(self.process, log_path)
 
     @staticmethod
     def stop_api(process):
         if process.poll() is None:
             process.send_signal(signal.SIGINT)
-            process.wait(timeout=10)
+            try:
+                process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
 
-    def call(self, path, method="GET", body=None, token=None, expected=200):
+    def call(self, path, method="GET", body=None, token=None, expected=200, rate_limited=False):
         header = {"Accept": "application/json"}
         if token:
             header["Authorization"] = "Bearer " + token
@@ -121,6 +138,8 @@ class AdminRealApiTests(unittest.TestCase):
             response = error
         with response:
             self.assertEqual(response.code, expected, f"{method} {path}")
+            if rate_limited:
+                self.assertGreater(int(response.headers["Retry-After"]), 0)
             if "application/json" in response.headers.get("Content-Type", ""):
                 return json.load(response)
             return None
@@ -194,6 +213,87 @@ class AdminRealApiTests(unittest.TestCase):
             expect(page.locator("#sign-in")).to_be_hidden()
             self.assertEqual(page.locator("#password").input_value(), "")
             page.screenshot(path=str(target / f"{name}-{width}.png"), full_page=True, animations="disabled")
+
+    def test_registration_evidence_rate_limit_and_production_gate(self):
+        # The API restarted after seeding accounts, so this process has a fresh IP quota.
+        register = "/api/v1/auth/register"
+        student_register = "/api/v1/auth/student-register"
+        candidate = {"email": "gates@test.invalid", "password": secrets.token_hex(18),
+                     "displayName": "Sentetik kapı", "studentNumber": "202611300001"}
+        for path in (register, student_register):
+            for field in ("privacyAcknowledged", "termsAccepted"):
+                self.call(path, "POST", {**candidate, **self.evidence, field: False}, expected=400)
+            field = "privacyNoticeVersion" if path == register else "termsSha256"
+            self.call(path, "POST", {**candidate, **self.evidence, field: "stale"}, expected=409)
+        # Both routes consume the same 12-request registration quota.
+        for _ in range(6):
+            self.call(register, "POST", candidate, expected=400)
+        self.call(student_register, "POST", {**candidate, **self.evidence}, expected=429, rate_limited=True)
+
+        self.stop_api(self.process)
+        self.env.pop("StudentApplications__EnableDraftRegistration")
+        self.start_api()
+        self.call("/api/v1/auth/registration-documents", expected=503)
+        self.call(register, "POST", {**candidate, **self.evidence}, expected=503)
+        self.call(student_register, "POST", {**candidate, **self.evidence}, expected=503)
+
+        self.stop_api(self.process)
+        self.env["ASPNETCORE_ENVIRONMENT"] = "Production"
+        self.env["StudentApplications__EnableDraftRegistration"] = "true"
+        self.start_api()
+        for path in ("/api/v1/auth/registration-documents", "/api/v1/auth/student-registration-documents"):
+            self.call(path, expected=503)
+        for path in (register, student_register):
+            self.call(path, "POST", {**candidate, **self.evidence}, expected=503)
+        self.call("/api/v1/auth/token", "POST",
+                  {"email": candidate["email"], "password": candidate["password"]}, expected=401)
+        self.call("/api/v1/auth/student-token", "POST",
+                  {"studentNumber": candidate["studentNumber"], "password": candidate["password"]}, expected=401)
+        self.assertEqual([], self.auth("bootstrap", "/api/v1/admin/student-applications"))
+
+    def test_student_decision_history_is_bootstrap_only_and_excludes_applicant_data(self):
+        audit = "/api/v1/admin/student-application-decisions"
+        self.call(audit, expected=401)
+        for role in ("administrator", "moderator", "staff", "visitor"):
+            self.auth(role, audit, expected=403)
+        header, payload, signature = self.accounts["bootstrap"][2].split(".")
+        corrupted_signature = ("A" if signature[0] != "A" else "B") + signature[1:]
+        self.call(audit, token=".".join((header, payload, corrupted_signature)), expected=401)
+        self.assertEqual([], self.auth("bootstrap", audit))
+
+        for index in range(3):
+            self.call("/api/v1/auth/student-register", "POST", {
+                "email": f"student-audit-{index}@test.invalid", "password": secrets.token_hex(18),
+                "displayName": f"Sentetik başvuran {index}", "studentNumber": f"20261130{index:04d}",
+                **self.evidence,
+            }, expected=202)
+        records = self.auth("bootstrap", "/api/v1/admin/student-applications?status=pending")
+        ids = {row["displayName"]: row["id"] for row in records}
+        approved, rejected, pending = (ids[f"Sentetik başvuran {index}"] for index in range(3))
+        path = f"/api/v1/admin/student-applications/{approved}/decision"
+        self.auth("administrator", path, "PUT",
+                  {"decision": "approve", "identityVerified": True, "applicantControlVerified": True}, 403)
+        self.auth("bootstrap", path, "PUT",
+                  {"decision": "approve", "identityVerified": True}, 400)
+        self.auth("bootstrap", path, "PUT",
+                  {"decision": "approve", "identityVerified": True, "applicantControlVerified": True})
+        self.auth("bootstrap", f"/api/v1/admin/student-applications/{rejected}/decision", "PUT",
+                  {"decision": "reject", "reasonCode": "not_eligible"})
+
+        rows = self.auth("bootstrap", audit)
+        self.assertEqual([rejected, approved], [row["applicationId"] for row in rows])
+        self.assertNotIn(pending, [row["applicationId"] for row in rows])
+        for row, status, reason in zip(rows, ("Rejected", "Approved"), ("not_eligible", "verified")):
+            self.assertEqual({"applicationId", "status", "reviewedAtUtc", "reviewedByUserId",
+                              "reviewerDisplayName", "decisionReasonCode"}, set(row))
+            self.assertEqual(status, row["status"])
+            self.assertEqual(reason, row["decisionReasonCode"])
+            self.assertEqual(self.accounts["bootstrap"][3], row["reviewedByUserId"])
+            self.assertEqual("Sentetik Bootstrap", row["reviewerDisplayName"])
+            self.assertTrue(row["reviewedAtUtc"])
+        self.assertEqual(rows[1:], self.auth("bootstrap", audit + "?offset=1&limit=1"))
+        self.auth("bootstrap", audit + "?limit=101", expected=400)
+        self.auth("administrator", audit, expected=403)
 
     def test_role_boundaries_operational_flows_and_viewports(self):
         report, claim, case = self.seed()
@@ -326,7 +426,7 @@ class AdminRealApiTests(unittest.TestCase):
                     self.screenshot(page, "roller", width)
                     fits()
                     self.go(page, "Denetim kayıtları")
-                    expect(page.get_by_role("table", name="Rol değişiklikleri")).to_contain_text("Rol değişikliği")
+                    expect(page.get_by_role("table", name="Hesap ve rol işlemleri")).to_contain_text("Rol değişikliği")
                     expect(page.get_by_role("table", name="İlan görünürlük geçmişi")).to_contain_text("Bağımsız inceleme")
                     expect(page.locator("table button")).to_have_count(0)
                     self.screenshot(page, "denetim", width)

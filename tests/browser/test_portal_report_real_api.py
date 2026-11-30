@@ -7,17 +7,16 @@ import socket
 import subprocess
 import tempfile
 import threading
-import time
 import unittest
 from functools import partial
 from http.server import ThreadingHTTPServer
 from pathlib import Path
-from urllib.error import URLError
 from urllib.request import Request, urlopen
 
 from playwright.sync_api import expect, sync_playwright
 
-from test_admin_panel_real_api import StaticHandler, UI_DIR
+from registration_fixture import registration_evidence
+from test_admin_panel_real_api import StaticHandler, UI_DIR, wait_for_api
 
 # The local portal's existing development API URL and CSP use this port.
 API = "http://127.0.0.1:5080"
@@ -75,23 +74,15 @@ class PortalReportRealApiTests(unittest.TestCase):
             "Elasticsearch__Enabled": "false",
             "Observability__Enabled": "false",
         }
-        log = (Path(temp.name) / "api.log").open("wb")
+        log_path = Path(temp.name) / "api.log"
+        log = log_path.open("wb")
         self.addCleanup(log.close)
         process = subprocess.Popen(
             [os.environ.get("ADMIN_DOTNET", "dotnet"), str(Path(os.environ["ADMIN_REAL_API_DLL"]).resolve())],
             cwd=temp.name, env=env, stdout=log, stderr=subprocess.STDOUT,
         )
         self.addCleanup(self.stop, process)
-        for _ in range(75):
-            if process.poll() is not None:
-                self.fail("The isolated portal API exited during startup")
-            try:
-                call("/health")
-                break
-            except (URLError, TimeoutError):
-                time.sleep(.2)
-        else:
-            self.fail("The isolated portal API did not become healthy")
+        self.assertEqual(API, wait_for_api(process, log_path))
 
     @staticmethod
     def stop(process):
@@ -104,14 +95,9 @@ class PortalReportRealApiTests(unittest.TestCase):
                 process.wait()
 
     def test_unknown_category_is_saved_without_ai_and_suggestions_remain_optional(self):
-        documents = call("/api/v1/auth/student-registration-documents")
         account = {"email": "portal-report@example.test", "password": secrets.token_hex(18)}
         call("/api/v1/auth/register", {
-            **account, "displayName": "Sentetik Portal",
-            "privacyAcknowledged": True, "termsAccepted": True,
-            "privacyNoticeVersion": documents["privacyNotice"]["version"],
-            "privacyNoticeSha256": documents["privacyNotice"]["sha256"],
-            "termsVersion": documents["terms"]["version"], "termsSha256": documents["terms"]["sha256"],
+            **account, "displayName": "Sentetik Portal", **registration_evidence(call),
         }, expected=202)
 
         with sync_playwright() as playwright:
