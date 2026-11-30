@@ -205,7 +205,13 @@ class Handler(SimpleHTTPRequestHandler):
                         state.release_student_request.wait(8)
                     finally:
                         state.lock.acquire()
-                return self.send_json(200, self.page(records, params))
+                fields = ("id", "studentNumber", "email", "displayName", "status", "createdAtUtc",
+                          "reviewedAtUtc", "reviewedByUserId", "reviewerDisplayName", "decisionReasonCode",
+                          "approvedUserId", "privacyNoticeVersion", "termsVersion",
+                          "privacyAcknowledgedAtUtc", "termsAcceptedAtUtc")
+                return self.send_json(200, [
+                    {key: row.get(key) for key in fields} for row in self.page(records, params)
+                ])
             if path == "/api/v1/admin/reports":
                 records = state.reports
                 for key in ("status", "reportType"):
@@ -249,6 +255,26 @@ class Handler(SimpleHTTPRequestHandler):
                 case_id = path.rsplit("/", 1)[-1]
                 row = next((c for c in state.moderation if c["id"] == case_id), None)
                 return self.send_json(200 if row else 404, row or {})
+            if path == "/api/v1/admin/student-application-decisions":
+                if not account["bootstrap"]:
+                    return self.send_json(403, {})
+                try:
+                    offset, limit = int(params.get("offset", "0")), int(params.get("limit", "20"))
+                except ValueError:
+                    return self.send_json(400, {})
+                if not 0 <= offset <= 10000 or not 1 <= limit <= 100:
+                    return self.send_json(400, {})
+                decisions = [row for row in state.students
+                             if row["status"] in ("Approved", "Rejected") and row.get("reviewedAtUtc")]
+                decisions.sort(key=lambda row: row["id"])
+                decisions.sort(key=lambda row: row["reviewedAtUtc"], reverse=True)
+                rows = [
+                    dict(applicationId=row["id"], status=row["status"],
+                         reviewedAtUtc=row["reviewedAtUtc"], reviewedByUserId=row["reviewedByUserId"],
+                         reviewerDisplayName=row["reviewerDisplayName"], decisionReasonCode=row["decisionReasonCode"])
+                    for row in decisions[offset:offset + limit]
+                ]
+                return self.send_json(200, rows)
             if path in ("/api/v1/admin/audit", "/api/v1/admin/visibility-audit"):
                 if not state.capabilities(account["role"], account["bootstrap"])["canViewAudit"]:
                     return self.send_json(403, {})
@@ -302,13 +328,21 @@ class Handler(SimpleHTTPRequestHandler):
                     return self.send_json(404, {})
                 if entry["status"] != "Pending":
                     return self.send_json(409, {})
-                if body.get("decision") == "approve" and body.get("identityVerified") and body.get("applicantControlVerified"):
-                    entry.update(status="Approved", decisionReasonCode="verified", reviewedAtUtc=DATE)
-                elif body.get("decision") == "reject" and body.get("reasonCode") == "not_eligible":
-                    entry.update(status="Rejected", decisionReasonCode="not_eligible", reviewedAtUtc=DATE)
+                if (body.get("decision") == "approve" and body.get("identityVerified") is True
+                        and body.get("applicantControlVerified") is True):
+                    entry.update(status="Approved", decisionReasonCode="verified", approvedUserId=entry["id"])
+                elif body.get("decision") == "reject" and body.get("reasonCode") in (
+                    "identity_not_verified", "applicant_control_not_verified", "not_eligible",
+                    "duplicate_account", "invalid_application",
+                ):
+                    entry.update(status="Rejected", decisionReasonCode=body["reasonCode"], approvedUserId=None)
                 else:
                     return self.send_json(400, {})
-                return self.send_json(200, entry)
+                entry.update(reviewedAtUtc=datetime.now(timezone.utc).isoformat(),
+                             reviewedByUserId=account["id"], reviewerDisplayName=account["displayName"])
+                return self.send_json(200, {key: entry[key] for key in (
+                    "id", "status", "reviewedAtUtc", "approvedUserId", "decisionReasonCode",
+                )})
             if path.endswith("/decision"):
                 if not state.capabilities(account["role"], account["bootstrap"])["canReviewModeration"]:
                     return self.send_json(403, {})
@@ -643,8 +677,36 @@ class BrowserTests(unittest.TestCase):
             "Moderatör"
         )
         self.go("Denetim kayıtları")
-        expect(self.page.get_by_role("table", name="Rol değişiklikleri")).to_contain_text("Moderatör")
+        expect(self.page.get_by_role("table", name="Hesap ve rol işlemleri")).to_contain_text("Moderatör")
         self.assertEqual(len(self.data.role_audit), 1)
+
+    def test_student_audit_displays_decisions_only_to_bootstrap(self) -> None:
+        path = self.base + "/api/v1/admin/student-application-decisions"
+        self.assertEqual(401, self.page.request.get(path).status)
+        self.data.accounts["moderator@test.invalid"]["role"] = "Administrator"
+        self.login("moderator@test.invalid")
+        self.go("Denetim kayıtları")
+        expect(self.page.locator("#view-content")).to_have_attribute("aria-busy", "false")
+        expect(self.page.get_by_role("heading", name="Hesap ve rol işlemleri")).to_be_visible()
+        expect(self.page.get_by_role("heading", name="Öğrenci başvuru kararları")).to_have_count(0)
+        token = next(token for token, email in self.data.tokens.items() if email == "moderator@test.invalid")
+        self.assertEqual(403, self.page.request.get(path, headers={"Authorization": "Bearer " + token}).status)
+        self.page.get_by_role("button", name="Çıkış").click()
+
+        self.login("admin@test.invalid")
+        self.go("Öğrenci başvuruları")
+        self.decide_student("Sentetik Ada", approve=True)
+        self.decide_student("Sentetik Deniz", approve=False)
+        self.go("Denetim kayıtları")
+        audit = self.page.get_by_role("table", name="Öğrenci başvuru kararları")
+        expect(audit.get_by_role("row").filter(has_text=guid(51))).to_contain_text("Onaylandı")
+        expect(audit.get_by_role("row").filter(has_text=guid(52))).to_contain_text("Reddedildi")
+        expect(audit).to_contain_text("Demo Admin")
+        expect(audit).to_contain_text("Başvuru koşulları karşılanmıyor")
+        expect(audit).not_to_contain_text("Sentetik Ada")
+        expect(audit).not_to_contain_text("student0@test.invalid")
+        expect(audit).not_to_contain_text("110001")
+        expect(audit.get_by_role("button")).to_have_count(0)
 
     def test_moderation_visibility_and_audit_workflow(self) -> None:
         self.login("admin@test.invalid")
