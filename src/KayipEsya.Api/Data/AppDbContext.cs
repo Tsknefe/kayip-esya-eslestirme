@@ -17,6 +17,7 @@ public class AppDbContext : DbContext
 
     public DbSet<RegistrationLegalAcceptance> RegistrationLegalAcceptances
         => Set<RegistrationLegalAcceptance>();
+    public DbSet<PrivacyConsentEvent> PrivacyConsentEvents => Set<PrivacyConsentEvent>();
     public DbSet<AdminAuditLog> AdminAuditLogs => Set<AdminAuditLog>();
     public DbSet<PickupLocationAuditLog> PickupLocationAuditLogs
         => Set<PickupLocationAuditLog>();
@@ -119,6 +120,25 @@ public class AppDbContext : DbContext
                 .WithMany()
                 .HasForeignKey(x => x.UserId)
                 .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<PrivacyConsentEvent>(e =>
+        {
+            e.ToTable("PrivacyConsentEvents", t =>
+            {
+                t.HasCheckConstraint("CK_PrivacyConsentEvents_Purpose", "\"Purpose\" IN (1, 2, 3)");
+                t.HasCheckConstraint("CK_PrivacyConsentEvents_Action", "\"Action\" IN (1, 2)");
+                t.HasCheckConstraint("CK_PrivacyConsentEvents_Revision", "\"Revision\" >= 1");
+                t.HasCheckConstraint("CK_PrivacyConsentEvents_DocumentVersion", "length(\"DocumentVersion\") BETWEEN 1 AND 64");
+                t.HasCheckConstraint("CK_PrivacyConsentEvents_DocumentSha256", "length(\"DocumentSha256\") = 64");
+            });
+            e.HasKey(x => x.Id);
+            e.Property(x => x.DocumentVersion).HasMaxLength(64).IsRequired();
+            e.Property(x => x.DocumentSha256).HasMaxLength(64).IsRequired();
+            e.HasIndex(x => new { x.UserId, x.Purpose, x.Revision }).IsUnique();
+            // Prevent implicit evidence loss. Explicit retention/deletion policy is a later step.
+            e.HasOne<AppUser>().WithMany().HasForeignKey(x => x.UserId)
+                .OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<AppUser>(e =>
