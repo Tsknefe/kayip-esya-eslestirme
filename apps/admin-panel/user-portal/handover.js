@@ -1,5 +1,6 @@
 "use strict";
-// 35.4.6: QR and one-use handover workflow, all local to the authenticated portal.
+// One-use handover workflow, local to the authenticated portal.
+// Phase 5.45: QR rendering helpers retained for future scanning support; UI is code-only.
 // The opaque code is rendered only after an explicit click; it is never sent to
 // external services, URLs, browser storage, analytics, or logs.
 (function (root) {
@@ -110,10 +111,10 @@
   function openIssue(host, claim, ui) {
     if (!validClaim(claim)) throw new Error("Yalnızca onaylı sahiplik talebi için kod oluşturulur.");
     const {request, node, button, attach, message, create, dt, isActive, writeOnce} = ui;
-    const content = mount(host, "Teslim kodu ve QR", ui, 1);
+    const content = mount(host, "Güvenli teslim kodu", ui, 1);
     attach(content,
       node("p", "muted", "Eşyanı bulduğunu belirten kişinin onayı alındıktan sonra fiziksel teslim sırasında kod oluştur."),
-      node("p", "warning", "Bu QR sahiplik kanıtı değildir. Kodunu yalnızca gerçek teslim sırasında yetkili bulan kişiye göster. Başka birine iletme."));
+      node("p", "warning", "Bu teslim kodu sahiplik kanıtı değildir. Kodunu yalnızca gerçek teslim sırasında yetkili bulan kişiye göster. Başka birine iletme."));
     const secret = create("div", {class:"handover-code-output"});
     const status = create("p", {role:"status",tabindex:"-1"}, "Kod henüz oluşturulmadı.");
     const generate = button("Tek kullanımlık kod oluştur", async () => {
@@ -129,10 +130,9 @@
           {method:"POST"})));
         if (!secret.isConnected || !isActive()) return;
         const codeText = node("code", "handover-code-text", result.code);
-        const codeLabel = node("p", "muted", "QR okunmazsa bu kodu karşı tarafın ekranına elle gir:");
-        const qr = renderQrSvg(host.ownerDocument, result.code, root && root.qrcode);
+        const codeLabel = node("p", "muted", "Bu kodu yalnızca fiziksel teslim sırasında yetkili bulan kişinin ekranına gir:");
         const expiry = node("p", "handover-expiry", "Geçerlilik bitişi: " + dt(result.expiresAtUtc));
-        secret.replaceChildren(codeLabel, codeText, qr, expiry,
+        secret.replaceChildren(codeLabel, codeText, expiry,
           node("p", "warning", "Kod 10 dakika sonra sona erer. Yeni kod üretmek önceki kodu geçersiz kılar."));
         status.textContent = "Tek kullanımlık kod hazır.";
         generate.textContent = "Yeni kod üret (öncekini iptal et)";
@@ -160,7 +160,7 @@
     attach(content, node("p", "warning",
       "Bu işlem kalıcı teslim kaydı oluşturur. Önce eşyanın ayırt edici özelliklerini bağımsız doğrula ve fiziksel teslimin gerçekten tamamlandığından emin ol."));
     const form = create("form", {class:"handover-form",autocomplete:"off"});
-    const codeLabel = node("label", "", "Başvuru sahibinin QR kodundaki 43 karakterlik teslim kodu");
+    const codeLabel = node("label", "", "Başvuru sahibinin 43 karakterlik teslim kodu");
     const codeField = create("input", {
       type:"text",required:"required",minlength:"43",maxlength:"43",
       autocomplete:"off",autocapitalize:"off",spellcheck:"false",

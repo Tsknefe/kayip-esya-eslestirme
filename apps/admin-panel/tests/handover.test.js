@@ -66,11 +66,12 @@ test("QR SVG is rendered with namespace DOM, white quiet zone and dark modules",
   assert.ok(svg.children[1].attrs.d.length > 500);
   assert.equal(made.length,3);
 });
-test("portal bundles QR locally before handover module and app under restrictive CSP", () => {
+test("code-only portal does not load the retained QR encoder and keeps restrictive CSP", () => {
   const encoder='src="./vendor/qrcode-generator.js"';
   const module='src="./handover.js?v=';
   const main='src="./app.js?v=';
-  assert.ok(html.indexOf(encoder)>0 && html.indexOf(module)>html.indexOf(encoder));
+  assert.equal(html.indexOf(encoder), -1);
+  assert.ok(html.indexOf(module)>0);
   assert.ok(html.indexOf(main)>html.indexOf(module));
   assert.match(html,/script-src 'self'/);
   assert.match(html,/href="\.\/handover.css"/);
@@ -79,7 +80,10 @@ test("portal bundles QR locally before handover module and app under restrictive
 test("UI never exports tokens to web services, storage, URLs, HTML injection or logging", () => {
   assert.doesNotMatch(code,/localStorage|sessionStorage|document\.cookie|innerHTML|insertAdjacentHTML|console\.|fetch\s*\(/);
   assert.doesNotMatch(code,/navigator\.clipboard|window\.open|location\.|iframe|sendBeacon/);
-  assert.match(code,/renderQrSvg\(host\.ownerDocument, result\.code, root && root\.qrcode\)/);
+  const activeUi = code.slice(code.indexOf("function openIssue("), code.indexOf("const api = Object.freeze"));
+  assert.doesNotMatch(activeUi,/QR|renderQrSvg|qrcode/);
+  assert.match(activeUi,/secret\.replaceChildren\(codeLabel, codeText, expiry,/);
+  assert.match(app,/isReceived \? "Teslim kodu ile doğrula" : "Güvenli teslim kodu oluştur"/);
   assert.match(code,/codeField\.value = ""/);
   assert.match(code,/physicalHandoverConfirmed: true/);
 });
