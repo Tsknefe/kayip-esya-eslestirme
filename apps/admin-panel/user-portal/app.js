@@ -2138,7 +2138,7 @@
             {decision:"Approve",ownershipVerified:true}, "Talep onaylandı. Teslim işlemi ayrı bir aşamadır.", "primary");
         }
         if (c.status === "Approved") {
-          const label = isReceived ? "QR / kod ile teslimi doğrula" : "Teslim kodu / QR oluştur";
+          const label = isReceived ? "Teslim kodu ile doğrula" : "Güvenli teslim kodu oluştur";
           const handover = button(label, () => {
             if (handover.isConnected) openHandover(c, isReceived);
           }, "primary");

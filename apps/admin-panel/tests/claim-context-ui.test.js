@@ -16,7 +16,7 @@ test("claim list uses own report titles and never exposes truncated IDs",()=>{
   assert.doesNotMatch(source,/c\.id\.slice\(0,8\)/);
   assert.doesNotMatch(source,/(?:c\.lostReportId|c\.foundReportId)\.slice/);
 });
-test("claim actions retain owner-only decisions, chat, and QR flow",()=>{
+test("claim actions retain owner-only decisions, chat, and secure code flow",()=>{
   assert.match(source,/claimDetail\(c, isReceived\)/);
   assert.match(source,/claimConversation\(c, isReceived\)/);
   assert.match(source,/if \(!isReceived && c\.status === "Pending"\)/);

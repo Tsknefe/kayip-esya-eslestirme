@@ -257,7 +257,7 @@ class PortalLiveSyncTests(unittest.TestCase):
         summary = self.page.locator(".cj-claim-history summary")
         summary.click()
         self.status = "Approved"
-        start_handover = self.page.get_by_role("button", name="Teslim kodu / QR oluştur")
+        start_handover = self.page.get_by_role("button", name="Güvenli teslim kodu oluştur")
         expect(start_handover).to_be_visible()
         self.assertTrue(summary.evaluate("el => el.parentElement.open"))
         expect(summary).to_be_focused()
@@ -324,7 +324,7 @@ class PortalLiveSyncTests(unittest.TestCase):
             Object.defineProperty(document, "hidden", {configurable:true, value:false});
             document.dispatchEvent(new Event("visibilitychange"));
         }""")
-        expect(self.page.get_by_role("button", name="Teslim kodu / QR oluştur")).to_be_visible()
+        expect(self.page.get_by_role("button", name="Güvenli teslim kodu oluştur")).to_be_visible()
         self.page.locator("#logout").click()
         expect(self.page.locator("#workspace")).to_be_hidden()
         previous = self.counts.copy()
@@ -418,13 +418,15 @@ class PortalLiveSyncTests(unittest.TestCase):
             window.confirm = original;
             return calls;
         }"""))
-        issue = self.page.get_by_role("button", name="Teslim kodu / QR oluştur")
+        issue = self.page.get_by_role("button", name="Güvenli teslim kodu oluştur")
         expect(issue).to_be_visible()
         issue.click()
         self.page.get_by_role("button", name="Tek kullanımlık kod oluştur").click()
         expect(self.page.locator(".handover-code-text")).to_have_text(CODE)
+        expect(self.page.locator(".cj-handover .handover-qr")).to_have_count(0)
+        expect(self.page.locator('script[src*="qrcode-generator"]')).to_have_count(0)
 
-        finder.get_by_role("button", name="QR / kod ile teslimi doğrula").click()
+        finder.get_by_role("button", name="Teslim kodu ile doğrula").click()
         redeem = finder.locator(".handover-form")
         redeem.get_by_role("textbox").fill(CODE)
         redeem.get_by_role("checkbox").check()
