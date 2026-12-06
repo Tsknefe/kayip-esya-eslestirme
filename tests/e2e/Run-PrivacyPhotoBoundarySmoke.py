@@ -53,7 +53,7 @@ def http(base, route, method, expected, token=None, payload=None, upload=False):
 
 
 @contextlib.contextmanager
-def fake_model():
+def fake_model(privacy_scan=False):
     calls = []
     class Handler(BaseHTTPRequestHandler):
         def log_message(self,*args):
@@ -83,7 +83,10 @@ def fake_model():
                 raw = self.rfile.read(size)
             body = json.loads(raw)
             calls.append((self.path, any(m.get("images") for m in body["messages"])))
-            reply = json.dumps({"message":{"content":json.dumps({"category":"Çanta","color":"Mavi","brand":None})}}).encode()
+            content = (dict.fromkeys(("identityDocument","studentCard","personFace","qrCode",
+                                      "barcode","personalText","paymentCard","licensePlate"), False)
+                       if privacy_scan else {"category":"Çanta","color":"Mavi","brand":None})
+            reply = json.dumps({"message":{"content":json.dumps(content)}}).encode()
             self.send_response(200)
             self.send_header("Content-Type","application/json")
             self.send_header("Content-Length",str(len(reply)))

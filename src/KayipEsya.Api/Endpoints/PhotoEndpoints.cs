@@ -471,9 +471,14 @@ public static class PhotoEndpoints
     // on every request; unapproved drafts and hidden/resolved reports return 404.
     private static async Task<IResult> GetSharedAsync(
         Guid id, ClaimsPrincipal principal, AppDbContext db,
-        PhotoShareService shares, HttpContext context, CancellationToken ct)
+        PhotoShareService shares, HttpContext context, IConfiguration configuration, CancellationToken ct)
     {
+        context.Response.Headers.CacheControl = "no-store, private";
         if (!CurrentUser.TryGetId(principal, out _)) return Results.Unauthorized();
+        // No approved publication evidence exists yet. Do not reveal whether a
+        // legacy shared file exists, including to the owner via this public route.
+        if (PrivacyPhotoProcessingBoundary.Blocks(configuration))
+            return Results.NotFound();
         bool visible = await db.Reports.AsNoTracking().AnyAsync(
             r => r.Id == id && r.Status == ReportStatus.Active && !r.IsHidden, ct);
         if (!visible) return Results.NotFound();
