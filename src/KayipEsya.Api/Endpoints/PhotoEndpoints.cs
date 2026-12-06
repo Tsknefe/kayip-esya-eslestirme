@@ -94,8 +94,8 @@ public static class PhotoEndpoints
         string aiStatus = "not_requested";
         if (autoRecognize)
         {
-            aiStatus = ai.Enabled ? "unavailable" : "disabled";
-            if (ai.Enabled)
+            aiStatus = ai.Enabled && !ai.PhotoProcessingBlocked ? "unavailable" : "disabled";
+            if (ai.Enabled && !ai.PhotoProcessingBlocked)
             {
                 try
                 {
@@ -160,6 +160,9 @@ public static class PhotoEndpoints
             r => r.Id == id && r.OwnerId == userId, ct);
         if (report is null)
             return Results.NotFound();
+        if (ai.PhotoProcessingBlocked)
+            return Results.Problem(statusCode: StatusCodes.Status403Forbidden,
+                title: "Approved photo processing authorization is unavailable.");
         if (!ai.Enabled)
             return Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable,
                 title: "Local AI is disabled.");
@@ -213,6 +216,9 @@ public static class PhotoEndpoints
             request.X, request.Y, request.Width, request.Height);
         if (!PhotoBrandFocus.IsValid(region))
             return Results.BadRequest(new { message = "Marka bolgesi gecersiz." });
+        if (ai.PhotoProcessingBlocked)
+            return Results.Problem(statusCode: StatusCodes.Status403Forbidden,
+                title: "Approved photo processing authorization is unavailable.");
         if (!ai.Enabled)
             return Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable,
                 title: "Local brand vision model is unavailable.");
@@ -244,6 +250,9 @@ public static class PhotoEndpoints
         if (!await db.Reports.AsNoTracking().AnyAsync(
                 r => r.Id == id && r.OwnerId == userId, ct))
             return Results.NotFound();
+        if (ai.PhotoProcessingBlocked)
+            return Results.Problem(statusCode: StatusCodes.Status403Forbidden,
+                title: "Approved photo processing authorization is unavailable.");
         if (!ai.Enabled)
             return Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable,
                 title: "Local privacy vision check is unavailable.");
@@ -410,6 +419,9 @@ public static class PhotoEndpoints
         if (!request.ConfirmManualReview)
             return Results.BadRequest(new
             { message = "Fotograf sahibi manuel inceleme onayi vermeli." });
+        if (ai.PhotoProcessingBlocked)
+            return Results.Problem(statusCode: StatusCodes.Status403Forbidden,
+                title: "Approved photo processing authorization is unavailable.");
         if (!ai.Enabled)
             return Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable,
                 title: "Fotograf paylasimi icin gizlilik modeli gerekli.");

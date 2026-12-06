@@ -176,6 +176,36 @@ public sealed class LocalAiServiceTests
         Assert.True(firstResponse.AiUsed);
     }
 
+    [Theory]
+    [InlineData("PrivacyConsent:EnableDraftApi", "true")]
+    [InlineData("PrivacyConsent:EnableDraftWrites", "true")]
+    [InlineData("PrivacyConsent:RequireApprovedProcessing", "true")]
+    [InlineData("PrivacyConsent:RequireApprovedProcessing", "invalid")]
+    public async Task RestrictedPhotoModeNeverContactsVisionModel(string key, string value)
+    {
+        var settings = Settings(true);
+        settings[key] = value;
+        var handler = new FakeHandler("{}");
+        using var client = new HttpClient(handler);
+        var service = new LocalAiService(client, settings);
+        Assert.True(service.PhotoProcessingBlocked);
+        var ct = TestContext.Current.CancellationToken;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.RecognizeAsync(new byte[100], ct));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.InspectBrandFocusAsync(new byte[100], ct));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.ScanPrivacyAsync(new byte[100], ct));
+        Assert.Equal(0, handler.CallCount);
+    }
+
+    [Fact]
+    public void ExplicitlyDisabledPrivacyFlagsRetainLegacyPreview()
+    {
+        var settings = Settings(true);
+        settings["PrivacyConsent:EnableDraftApi"] = "false";
+        settings["PrivacyConsent:EnableDraftWrites"] = "false";
+        settings["PrivacyConsent:RequireApprovedProcessing"] = "false";
+        Assert.False(PrivacyPhotoProcessingBoundary.Blocks(settings));
+    }
+
     private sealed class BlockingHandler : HttpMessageHandler
     {
         public TaskCompletionSource<bool> Started { get; } =
