@@ -85,8 +85,12 @@ def main(headed=False):
                                 return panel
 
                             def card(panel, title):
-                                return panel.locator("section.panel").filter(
-                                    has=panel.get_by_role("heading", name=title, exact=True))
+                                # Playwright evaluates has relative to each candidate card.
+                                # The inner locator must not start at the outer privacy region.
+                                result = panel.locator("section.panel").filter(
+                                    has=page.get_by_role("heading", name=title, exact=True))
+                                expect(result).to_have_count(1)
+                                return result
 
                             panel = login(email_a)
                             titles = ["Yapay zekâ ile fotoğraf analizi", "Maskelenmiş fotoğraf paylaşımı",
