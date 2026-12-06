@@ -59,7 +59,29 @@ def fake_model():
         def log_message(self,*args):
             pass
         def do_POST(self):
-            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            # HttpClient JsonContent may use HTTP/1.1 chunked transfer.
+            if self.headers.get("Transfer-Encoding", "").lower() == "chunked":
+                parts = []
+                total = 0
+                while True:
+                    size = int(self.rfile.readline(128).split(b";", 1)[0].strip(), 16)
+                    if size == 0:
+                        while self.rfile.readline(8192) not in (b"\r\n", b""):
+                            pass
+                        break
+                    total += size
+                    if total > 2_000_000:
+                        raise ValueError("Unexpected fake model request size")
+                    parts.append(self.rfile.read(size))
+                    if self.rfile.read(2) != b"\r\n":
+                        raise ValueError("Invalid chunk")
+                raw = b"".join(parts)
+            else:
+                size = int(self.headers["Content-Length"])
+                if not 0 < size <= 2_000_000:
+                    raise ValueError("Unexpected fake model request size")
+                raw = self.rfile.read(size)
+            body = json.loads(raw)
             calls.append((self.path, any(m.get("images") for m in body["messages"])))
             reply = json.dumps({"message":{"content":json.dumps({"category":"Çanta","color":"Mavi","brand":None})}}).encode()
             self.send_response(200)
