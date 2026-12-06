@@ -236,8 +236,10 @@ with sqlite3.connect(str(p),timeout=10) as db:
     $convId = [string]$conv.Data.id
     $pickup = "/api/v1/pickup-conversations/$convId/messages"
     $raceCode = @'
-import concurrent.futures, datetime, json, pathlib, sqlite3, sys, threading, urllib.error, urllib.parse, urllib.request, uuid
-cfg=json.load(sys.stdin)
+import concurrent.futures, datetime, json, os, pathlib, sqlite3, threading, urllib.error, urllib.parse, urllib.request, uuid
+# Read the ephemeral configuration from the child process environment.
+# Avoid native PowerShell pipeline stdin behavior on hosted Windows runners.
+cfg=json.loads(os.environ.pop('KAYIPESYA_RACE_SMOKE_CONFIG'))
 base=cfg['base']
 u=urllib.parse.urlparse(base)
 assert u.scheme=='http' and u.hostname=='127.0.0.1' and u.port and u.port not in (5080,5173,5183,5184,5185,5186,5187,5188)
@@ -325,8 +327,18 @@ print('SUCCESS: 21 race/quota HTTP and database checks passed.',flush=True)
     $racePath = Join-Path $script:tempDirectory 'race.py'
     [IO.File]::WriteAllText($racePath,$raceCode,[Text.UTF8Encoding]::new($false))
     $cfg = @{base=$script:baseUrl;db=$databaseFile;token=$a;claim=$chat;pickup=$pickup} | ConvertTo-Json -Compress
-    $cfg | & $python.Source $racePath
-    if ($LASTEXITCODE -ne 0) { throw 'Message race/quota checks failed.' }
+    # Pass only the temporary test configuration, without logging it or
+    # storing the bearer token in a file or process command line.
+    $configName = 'KAYIPESYA_RACE_SMOKE_CONFIG'
+    $previousConfig = [Environment]::GetEnvironmentVariable($configName, 'Process')
+    try {
+        [Environment]::SetEnvironmentVariable($configName, $cfg, 'Process')
+        & $python.Source $racePath
+        if ($LASTEXITCODE -ne 0) { throw 'Message race/quota checks failed.' }
+    }
+    finally {
+        [Environment]::SetEnvironmentVariable($configName, $previousConfig, 'Process')
+    }
     $script:checks += 21
     Write-Host 'MESSAGE MUTATION RACE AND QUOTA SQLITE PASSED' -ForegroundColor Green
     Write-Host "SUCCESS: $script:checks automated HTTP/database checks passed." -ForegroundColor Green
