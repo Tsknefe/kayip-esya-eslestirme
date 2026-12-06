@@ -44,13 +44,13 @@ def request(base, route, expected, token=None, payload=None):
         status = response.code
         raw = response.read()
         cache = response.headers.get("Cache-Control", "")
-    if status != expected:
+    if status not in (expected if isinstance(expected, tuple) else (expected,)):
         raise RuntimeError(f"{route}: expected HTTP {expected}, got {status}")
     return (json.loads(raw) if raw and status in (200, 202) else None), cache
 
 
 @contextlib.contextmanager
-def server(temp, db, secret, environment, flag):
+def server(temp, db, secret, environment, flag, write_flag="false"):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -69,6 +69,7 @@ def server(temp, db, secret, environment, flag):
         "ASPNETCORE_URLS": base,
         "StudentApplications__EnableDraftRegistration": "true",
         "PrivacyConsent__EnableDraftApi": flag,
+        "PrivacyConsent__EnableDraftWrites": write_flag,
         "Redis__Enabled": "false",
         "RabbitMq__Enabled": "false",
         "LocalAi__Enabled": "false",

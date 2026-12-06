@@ -16,6 +16,8 @@ jobs:
       - run: dotnet test --solution KayipEsya.slnx --no-build --configuration Release
       - name: Verify isolated draft consent read HTTP gates
         run: python3 tests/e2e/Run-PrivacyConsentReadSmoke.py
+      - name: Verify isolated draft consent write HTTP gates
+        run: python3 tests/e2e/Run-PrivacyConsentWriteSmoke.py
       - name: Build opt-in offline benchmark
         run: dotnet build tools/PhotoMatchBenchmark/PhotoMatchBenchmark.csproj --configuration Release
       - name: Verify synthetic benchmark, data isolation and path safety
