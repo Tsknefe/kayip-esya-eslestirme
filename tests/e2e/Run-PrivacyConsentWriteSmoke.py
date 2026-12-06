@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 import runpy
+import re
 import secrets
 import sqlite3
 import tempfile
@@ -89,7 +90,10 @@ def main():
             require([(i["revision"], i["action"]) for i in history["items"]] ==
                     [(3, "Grant"), (2, "Withdraw"), (1, "Grant")], "own history retains all transitions once")
             for item in history["items"]:
-                recorded = datetime.fromisoformat(item["recordedAtUtc"].replace("Z", "+00:00"))
+                stamp = item["recordedAtUtc"].replace("Z", "+00:00")
+                # .NET emits up to seven fractional digits; Python 3.9 needs six.
+                stamp = re.sub(r"\.(\d+)(?=[+-])", lambda m: "." + (m.group(1) + "000000")[:6], stamp)
+                recorded = datetime.fromisoformat(stamp)
                 require(item["documentVersion"] == doc["version"] and item["documentSha256"] == doc["sha256"]
                         and started <= recorded <= datetime.now(timezone.utc), "server UTC and document evidence")
             other, _ = request(base, ROUTE + "/1/history", 200, b)
