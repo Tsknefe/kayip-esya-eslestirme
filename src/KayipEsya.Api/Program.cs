@@ -365,7 +365,9 @@ app.MapClaimMessageEndpoints();
 app.MapUserNotificationEndpoints();
 if (PrivacyConsentDraftCatalogue.IsEnabled(app.Environment.EnvironmentName,
     app.Configuration["PrivacyConsent:EnableDraftApi"]))
-    app.MapPrivacyConsentReadEndpoints();
+    app.MapPrivacyConsentReadEndpoints(PrivacyConsentDraftCatalogue.IsWriteEnabled(
+        app.Environment.EnvironmentName, app.Configuration["PrivacyConsent:EnableDraftApi"],
+        app.Configuration["PrivacyConsent:EnableDraftWrites"]));
 app.MapSearchEndpoints();
 app.MapPhotoEndpoints();
 app.MapAssistantEndpoints();
