@@ -18,6 +18,7 @@ public class AppDbContext : DbContext
     public DbSet<RegistrationLegalAcceptance> RegistrationLegalAcceptances
         => Set<RegistrationLegalAcceptance>();
     public DbSet<PrivacyConsentEvent> PrivacyConsentEvents => Set<PrivacyConsentEvent>();
+    public DbSet<PrivacyPhotoRevocation> PrivacyPhotoRevocations => Set<PrivacyPhotoRevocation>();
     public DbSet<AdminAuditLog> AdminAuditLogs => Set<AdminAuditLog>();
     public DbSet<PickupLocationAuditLog> PickupLocationAuditLogs
         => Set<PickupLocationAuditLog>();
@@ -120,6 +121,23 @@ public class AppDbContext : DbContext
                 .WithMany()
                 .HasForeignKey(x => x.UserId)
                 .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<PrivacyPhotoRevocation>(e =>
+        {
+            e.ToTable("PrivacyPhotoRevocations", t =>
+            {
+                t.HasCheckConstraint("CK_PrivacyPhotoRevocations_Completion",
+                    "\"CleanupCompletedAtUtc\" IS NULL OR \"CleanupCompletedAtUtc\" >= \"RevokedAtUtc\"");
+            });
+            e.HasKey(x => new { x.ReportId, x.GenerationId });
+            e.Property(x => x.ReportId).ValueGeneratedNever();
+            e.Property(x => x.GenerationId).ValueGeneratedNever();
+            e.HasIndex(x => new { x.CleanupCompletedAtUtc, x.RevokedAtUtc });
+            // Keep the tombstone until an explicit, approved retention workflow.
+            // Report removal must not accidentally lose a pending cleanup record.
+            e.HasOne<ItemReport>().WithMany().HasForeignKey(x => x.ReportId)
+                .OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<PrivacyConsentEvent>(e =>
