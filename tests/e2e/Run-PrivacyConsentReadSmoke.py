@@ -50,7 +50,7 @@ def request(base, route, expected, token=None, payload=None):
 
 
 @contextlib.contextmanager
-def server(temp, db, secret, environment, flag, write_flag="false"):
+def server(temp, db, secret, environment, flag, write_flag="false", postgres=None):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -78,6 +78,12 @@ def server(temp, db, secret, environment, flag, write_flag="false"):
         "Admin__UserIds": str(uuid.uuid4()),
         "PhotoStorage__Root": str(temp / "photos"),
     })
+    if postgres is not None:
+        env.update({
+            "Database__Provider": "Postgres",
+            "ConnectionStrings__Postgres": postgres,
+            "Database__ApplyPostgresMigrationsOnStartup": str(environment == "Development").lower(),
+        })
     with (temp / "server.log").open("wb") as log:
         process = subprocess.Popen(["dotnet", str(DLL), "--urls", base],
                                    cwd=PROJECT, env=env, stdout=log, stderr=subprocess.STDOUT)
