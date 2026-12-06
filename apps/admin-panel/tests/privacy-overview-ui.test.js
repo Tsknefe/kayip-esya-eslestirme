@@ -8,12 +8,35 @@ const html=fs.readFileSync(path.join(dir,"index.html"),"utf8");
 const start=app.indexOf("  async function privacy(el)");
 const end=app.indexOf('  $("tab-login").addEventListener',start);
 const privacy=app.slice(start,end);
-test("privacy overview clearly labels itself as a draft and never claims saved consent",()=>{
+const consent=fs.readFileSync(path.join(dir,"privacy-consent.js"),"utf8");
+test("privacy overview distinguishes legal information from synthetic draft preference records",()=>{
   assert.ok(start>0 && end>start);
-  assert.match(privacy,/Henüz kayıtlı onam alınmıyor/);
-  assert.match(privacy,/Onam tercihlerini kaydeden backend henüz eklenmedi/);
-  assert.match(privacy,/Bu ekranda rıza alınmaz/);
+  assert.match(privacy,/Gerçek hukuki açık rıza alınmıyor/);
+  assert.match(privacy,/Henüz hukuki onam alınmıyor/);
+  assert.match(privacy,/Yalnızca özel olarak etkinleştirilmiş geliştirme ortamında sentetik tercih kayıtları denenebilir/);
   assert.doesNotMatch(privacy,/method:"POST"|checkbox|type:"submit"|localStorage|sessionStorage/);
+  assert.match(privacy,/const scope = view\.signal/);
+  assert.match(privacy,/KayipPrivacyConsent\.mount\(sectionOne,/);
+  assert.match(privacy,/request\(path, options, scope\), scope\)/);
+  assert.ok(html.indexOf('src="./privacy-consent.js?v=')>=0);
+  assert.ok(html.indexOf('src="./privacy-consent.js?v=')<html.indexOf('src="./app.js?v='));
+});
+test("synthetic consent panel retains explicit confirmation and does not claim processing authorization",()=>{
+  assert.match(consent,/Yalnızca sentetik hesaplarla deneyin/);
+  assert.match(consent,/Bu kayıtlar gerçek açık rıza veya özellik kullanım yetkisi sağlamaz/);
+  assert.match(consent,/Geri çekme henüz ilgili veri işleme işlemlerini durdurmaz/);
+  assert.match(consent,/Temel hizmetler bu tercihlere bağlı değildir/);
+  assert.match(consent,/documents\?\.isDraft !== true/);
+  assert.match(consent,/documents\.canRecord !== states\.canRecord/);
+  assert.match(consent,/if \(canRecord\)/);
+  assert.match(consent,/confirm\.checked = false/);
+  assert.match(consent,/grant\.disabled = true/);
+  assert.match(consent,/if \(!confirm\.checked \|\| busy\) return/);
+  assert.match(consent,/if \(!live\(\) \|\| busy\) return/);
+  assert.match(consent,/method:"POST",body:data/);
+  assert.match(consent,/await load\(true,resultText\)/);
+  assert.match(consent,/!signal\.aborted && panel\.isConnected/);
+  assert.doesNotMatch(consent,/localStorage|sessionStorage|innerHTML|insertAdjacentHTML/);
 });
 test("privacy screen preserves all original information categories",()=>{
   for(const name of ["Hesap verileri","İlan verileri","Fotoğraflar","Başvuru mesajları",
