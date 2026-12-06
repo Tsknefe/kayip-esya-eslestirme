@@ -212,6 +212,18 @@ builder.Services.AddRateLimiter(options =>
                 QueueLimit = 0,
                 AutoReplenishment = true
             }));
+    options.AddPolicy("privacy-consent-draft", context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: context.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ??
+                context.User.FindFirst("sub")?.Value ??
+                context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 60,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            }));
     options.AddPolicy("notification-center", context =>
         RateLimitPartition.GetFixedWindowLimiter(
             partitionKey: context.User.FindFirst("sub")?.Value ??
@@ -351,6 +363,9 @@ app.MapReportEndpoints();
 app.MapOwnershipClaimEndpoints();
 app.MapClaimMessageEndpoints();
 app.MapUserNotificationEndpoints();
+if (PrivacyConsentDraftCatalogue.IsEnabled(app.Environment.EnvironmentName,
+    app.Configuration["PrivacyConsent:EnableDraftApi"]))
+    app.MapPrivacyConsentReadEndpoints();
 app.MapSearchEndpoints();
 app.MapPhotoEndpoints();
 app.MapAssistantEndpoints();
