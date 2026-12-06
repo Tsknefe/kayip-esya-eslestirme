@@ -472,3 +472,74 @@ html[data-campus-journey] .cj-privacy .cj-privacy-warning p {
     animation: none !important;
   }
 }
+
+/* Phase 6 - Scoped privacy consent presentation polish */
+
+html[data-campus-journey] .cj-privacy-document[aria-label="Taslak açık rıza tercihleri"] > div {
+    display: grid;
+    gap: 16px;
+    margin-top: 16px;
+    min-width: 0;
+}
+
+html[data-campus-journey] .cj-privacy-document[aria-label="Taslak açık rıza tercihleri"] .panel {
+    width: 100%;
+    max-width: none;
+    min-width: 0;
+    box-sizing: border-box;
+    margin: 0;
+    padding: 20px;
+}
+
+html[data-campus-journey] .cj-privacy-document[aria-label="Taslak açık rıza tercihleri"] label.registration-check {
+    display: flex;
+    flex-direction: row;
+    align-items: flex-start;
+    justify-content: flex-start;
+    gap: 12px;
+    width: 100%;
+    margin: 16px 0;
+    line-height: 1.6;
+    cursor: pointer;
+}
+
+html[data-campus-journey] .cj-privacy-document[aria-label="Taslak açık rıza tercihleri"] .registration-check input[type="checkbox"] {
+    appearance: auto;
+    flex: 0 0 20px;
+    width: 20px;
+    height: 20px;
+    min-height: 0;
+    max-width: 20px;
+    margin: 3px 0 0;
+    padding: 0;
+    accent-color: var(--cj-green, #174c3c);
+}
+
+html[data-campus-journey] .cj-privacy-document[aria-label="Taslak açık rıza tercihleri"] .registration-check span {
+    flex: 1;
+    min-width: 0;
+}
+
+html[data-campus-journey] .cj-privacy-document[aria-label="Taslak açık rıza tercihleri"] .panel > button {
+    margin: 8px 10px 4px 0;
+    min-height: 44px;
+    max-width: 100%;
+    white-space: normal;
+}
+
+html[data-campus-journey] .cj-privacy-document[aria-label="Taslak açık rıza tercihleri"] :is(input, button, summary):focus-visible {
+    outline: 3px solid var(--cj-focus, #174c3c);
+    outline-offset: 3px;
+}
+
+@media (max-width: 600px) {
+    html[data-campus-journey] .cj-privacy-document[aria-label="Taslak açık rıza tercihleri"] .panel {
+        padding: 16px;
+    }
+
+    html[data-campus-journey] .cj-privacy-document[aria-label="Taslak açık rıza tercihleri"] .panel > button {
+        display: block;
+        width: 100%;
+        margin: 8px 0;
+    }
+}
