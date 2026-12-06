@@ -2206,7 +2206,7 @@
     el.append(node("p", "warning", "Sahiplik yalnızca gerçek ve bağımsız doğrulama sonrası onaylanmalıdır. Teslim kaydı sadece fiziksel teslim gerçekleştikten sonra oluşturulmalıdır."));
   }
   async function privacy(el) {
-    // Informational preview only. Do not display or persist fake consent state.
+    // Preserve informational content; draft preferences are loaded only from the API.
     const sectionOne = create("section", {class:"cj-privacy",
       "aria-label":"Kişisel veri işleme ve izinler hakkında bilgi"});
     const intro = create("header", {class:"cj-privacy-intro"});
@@ -2216,7 +2216,7 @@
       node("p", "cj-privacy-lead",
         "Hesap bilgileri, ilanlar, konum ve iletişim özellikleri hakkında bilgilendirme."),
       node("p", "cj-privacy-preview-state",
-        "Taslak bilgilendirme · Henüz kayıtlı onam alınmıyor"));
+        "Taslak bilgilendirme · Gerçek hukuki açık rıza alınmıyor"));
     const info = create("section", {class:"cj-privacy-data", "aria-label":"Veri kategorileri"});
     const details = create("div", {class:"details-grid"});
     attach(details,
@@ -2247,9 +2247,13 @@
     attach(notice,
       node("strong", "", "Henüz hukuki onam alınmıyor"),
       node("p", "",
-        "Onam tercihlerini kaydeden backend henüz eklenmedi. Bu ekranda rıza alınmaz; canlı kullanıcı verisi toplamadan önce gerçek veri sorumlusu, saklama süreleri ve hak başvurusu kanalları belirlenmelidir."));
+        "Yalnızca özel olarak etkinleştirilmiş geliştirme ortamında sentetik tercih kayıtları denenebilir. Gerçek veri sorumlusu, saklama süreleri ve hak başvurusu kanalları henüz onaylanmamıştır."));
     attach(sectionOne, intro, info, documentPanel, notice);
     el.append(sectionOne);
+    const scope = view.signal;
+    if (window.KayipPrivacyConsent && !scope.aborted)
+      await window.KayipPrivacyConsent.mount(sectionOne,
+        (path, options) => request(path, options, scope), scope);
   }
   $("tab-login").addEventListener("click",()=>setAuth(false));$("tab-register").addEventListener("click",()=>setAuth(true));
   $("login-form").addEventListener("submit",async e=>{e.preventDefault();const f=e.currentTarget;const b=f.querySelector("button[type=submit]");b.disabled=true;try{const v=formValues(f);await signin(studentMode ? v.studentNumber : v.email,v.password);}catch(err){message(err.message,true);}finally{b.disabled=false;}});
