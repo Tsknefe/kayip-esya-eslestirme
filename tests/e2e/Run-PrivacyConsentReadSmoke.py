@@ -50,7 +50,7 @@ def request(base, route, expected, token=None, payload=None):
 
 
 @contextlib.contextmanager
-def server(temp, db, secret, environment, flag, write_flag="false", postgres=None, frontend_origin=None):
+def server(temp, db, secret, environment, flag, write_flag="false", postgres=None, frontend_origin=None, fake_model_origin=None):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -70,6 +70,7 @@ def server(temp, db, secret, environment, flag, write_flag="false", postgres=Non
         "StudentApplications__EnableDraftRegistration": "true",
         "PrivacyConsent__EnableDraftApi": flag,
         "PrivacyConsent__EnableDraftWrites": write_flag,
+        "PrivacyConsent__RequireApprovedProcessing": "false",
         "Redis__Enabled": "false",
         "RabbitMq__Enabled": "false",
         "LocalAi__Enabled": "false",
@@ -78,6 +79,12 @@ def server(temp, db, secret, environment, flag, write_flag="false", postgres=Non
         "Admin__UserIds": str(uuid.uuid4()),
         "PhotoStorage__Root": str(temp / "photos"),
     })
+    if fake_model_origin is not None:
+        import re
+        if not re.fullmatch(r"http://127\.0\.0\.1:[0-9]+/", fake_model_origin):
+            raise ValueError("Expected a disposable loopback model")
+        env.update({"LocalAi__Enabled": "true", "LocalAi__BaseUrl": fake_model_origin,
+                    "LocalAi__VisionModel": "synthetic-test"})
     if frontend_origin is not None:
         env["Cors__AllowedOrigins__0"] = frontend_origin
     if postgres is not None:
