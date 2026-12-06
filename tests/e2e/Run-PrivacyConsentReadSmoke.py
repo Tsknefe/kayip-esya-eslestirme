@@ -50,7 +50,7 @@ def request(base, route, expected, token=None, payload=None):
 
 
 @contextlib.contextmanager
-def server(temp, db, secret, environment, flag, write_flag="false", postgres=None):
+def server(temp, db, secret, environment, flag, write_flag="false", postgres=None, frontend_origin=None):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -78,6 +78,8 @@ def server(temp, db, secret, environment, flag, write_flag="false", postgres=Non
         "Admin__UserIds": str(uuid.uuid4()),
         "PhotoStorage__Root": str(temp / "photos"),
     })
+    if frontend_origin is not None:
+        env["Cors__AllowedOrigins__0"] = frontend_origin
     if postgres is not None:
         env.update({
             "Database__Provider": "Postgres",
