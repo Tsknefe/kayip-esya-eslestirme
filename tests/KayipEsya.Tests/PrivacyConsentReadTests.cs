@@ -62,7 +62,7 @@ public sealed class PrivacyConsentReadTests
         await db.SaveChangesAsync(ct);
         db.ChangeTracker.Clear();
         var states = await PrivacyConsentReadService.ReadStatesAsync(db,a.Id,ct);
-        var state = Assert.Single(states.Where(x => x.Purpose == doc.Purpose));
+        var state = Assert.Single(states, x => x.Purpose == doc.Purpose);
         Assert.Equal(52,state.Revision);
         Assert.Equal(PrivacyConsentAction.Withdraw,state.LastAction);
         Assert.All(states.Where(x => x.Purpose != doc.Purpose),x => Assert.Equal(0,x.Revision));
