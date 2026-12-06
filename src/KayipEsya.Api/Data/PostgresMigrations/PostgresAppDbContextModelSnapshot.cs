@@ -577,6 +577,30 @@ namespace KayipEsya.Api.Data.PostgresMigrations
                         });
                 });
 
+            modelBuilder.Entity("KayipEsya.Api.Models.PrivacyPhotoRevocation", b =>
+                {
+                    b.Property<Guid>("ReportId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("GenerationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("CleanupCompletedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("RevokedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("ReportId", "GenerationId");
+
+                    b.HasIndex("CleanupCompletedAtUtc", "RevokedAtUtc");
+
+                    b.ToTable("PrivacyPhotoRevocations", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_PrivacyPhotoRevocations_Completion", "\"CleanupCompletedAtUtc\" IS NULL OR \"CleanupCompletedAtUtc\" >= \"RevokedAtUtc\"");
+                        });
+                });
+
             modelBuilder.Entity("KayipEsya.Api.Models.RegistrationLegalAcceptance", b =>
                 {
                     b.Property<Guid>("Id")
@@ -917,6 +941,15 @@ namespace KayipEsya.Api.Data.PostgresMigrations
                     b.HasOne("KayipEsya.Api.Models.AppUser", null)
                         .WithMany()
                         .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("KayipEsya.Api.Models.PrivacyPhotoRevocation", b =>
+                {
+                    b.HasOne("KayipEsya.Api.Models.ItemReport", null)
+                        .WithMany()
+                        .HasForeignKey("ReportId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
