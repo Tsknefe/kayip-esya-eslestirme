@@ -522,6 +522,56 @@ namespace KayipEsya.Api.Data.Migrations
                     b.ToTable("PickupLocationStaff", (string)null);
                 });
 
+            modelBuilder.Entity("KayipEsya.Api.Models.PrivacyConsentEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Action")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("DocumentSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DocumentVersion")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Purpose")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("RecordedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Revision")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "Purpose", "Revision")
+                        .IsUnique();
+
+                    b.ToTable("PrivacyConsentEvents", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_PrivacyConsentEvents_Action", "\"Action\" IN (1, 2)");
+
+                            t.HasCheckConstraint("CK_PrivacyConsentEvents_DocumentSha256", "length(\"DocumentSha256\") = 64");
+
+                            t.HasCheckConstraint("CK_PrivacyConsentEvents_DocumentVersion", "length(\"DocumentVersion\") BETWEEN 1 AND 64");
+
+                            t.HasCheckConstraint("CK_PrivacyConsentEvents_Purpose", "\"Purpose\" IN (1, 2, 3)");
+
+                            t.HasCheckConstraint("CK_PrivacyConsentEvents_Revision", "\"Revision\" >= 1");
+                        });
+                });
+
             modelBuilder.Entity("KayipEsya.Api.Models.RegistrationLegalAcceptance", b =>
                 {
                     b.Property<Guid>("Id")
@@ -850,6 +900,15 @@ namespace KayipEsya.Api.Data.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("KayipEsya.Api.Models.AppUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("KayipEsya.Api.Models.PrivacyConsentEvent", b =>
+                {
                     b.HasOne("KayipEsya.Api.Models.AppUser", null)
                         .WithMany()
                         .HasForeignKey("UserId")
