@@ -279,9 +279,12 @@ public static class PhotoEndpoints
 
     private static async Task<IResult> AnalyzeAsync(
         Guid id, ClaimsPrincipal principal, AppDbContext db,
-        PhotoStorage storage, CancellationToken ct)
+        PhotoStorage storage, IConfiguration configuration, CancellationToken ct)
     {
         if (!await IsOwnerAsync(id, principal, db, ct)) return Results.NotFound();
+        if (PrivacyPhotoProcessingBoundary.Blocks(configuration))
+            return Results.Problem(statusCode: StatusCodes.Status403Forbidden,
+                title: "Approved photo processing authorization is unavailable.");
         string path = storage.FullPath(id);
         if (!File.Exists(path)) return Results.NotFound();
         return Results.Ok(PhotoColorAnalyzer.Analyze(path));
@@ -293,7 +296,7 @@ public static class PhotoEndpoints
 
     private static async Task<IResult> SimilarAsync(
         Guid id, ClaimsPrincipal principal, AppDbContext db,
-        PhotoStorage storage, CancellationToken ct,
+        PhotoStorage storage, IConfiguration configuration, CancellationToken ct,
         double minSimilarity = 0.75, int limit = 10)
     {
         if (double.IsNaN(minSimilarity) || double.IsInfinity(minSimilarity) ||
@@ -310,6 +313,10 @@ public static class PhotoEndpoints
         if (source.Status != ReportStatus.Active || source.IsHidden)
             return Results.Ok(new { matches = Array.Empty<PhotoMatchCandidate>(),
                 note = "Yalnizca aktif bildirimler karsilastirilabilir." });
+
+        if (PrivacyPhotoProcessingBoundary.Blocks(configuration))
+            return Results.Problem(statusCode: StatusCodes.Status403Forbidden,
+                title: "Approved photo processing authorization is unavailable.");
 
         var sourcePath = storage.FullPath(id);
         var sourceHash = PhotoSimilarity.TryFingerprint(sourcePath);

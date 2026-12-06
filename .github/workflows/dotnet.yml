@@ -22,6 +22,8 @@ jobs:
         run: python3 tests/e2e/Run-PrivacyPhotoBoundarySmoke.py
       - name: Verify existing published photo access boundary
         run: python3 tests/e2e/Run-PrivacySharedPhotoBoundarySmoke.py
+      - name: Verify visual matching processing boundary
+        run: python3 tests/e2e/Run-PrivacyVisualBoundarySmoke.py
       - name: Verify isolated PostgreSQL consent write HTTP gates
         run: |
           docker pull postgres:17-alpine

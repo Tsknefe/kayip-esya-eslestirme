@@ -281,7 +281,7 @@ public static class ReportEndpoints
     /// </summary>
     private static async Task<IResult> HybridMatchesAsync(
         Guid id, ClaimsPrincipal principal, AppDbContext db, PhotoStorage storage,
-        CancellationToken ct, double minScore = 0.45, int limit = 10)
+        IConfiguration configuration, CancellationToken ct, double minScore = 0.45, int limit = 10)
     {
         if (!CurrentUser.TryGetId(principal, out Guid userId))
             return Results.Unauthorized();
@@ -296,7 +296,9 @@ public static class ReportEndpoints
         if (source.Status != ReportStatus.Active || source.IsHidden)
             return Results.Ok(Array.Empty<HybridMatchResponse>());
 
-        var sourceImage = HybridMatchingService.UsablePhoto(storage, source.Id);
+        // A null source fingerprint also prevents TryScore from opening candidate images.
+        var sourceImage = PrivacyPhotoProcessingBoundary.Blocks(configuration)
+            ? null : HybridMatchingService.UsablePhoto(storage, source.Id);
 
         var opposite = source.ReportType == ReportType.Lost
             ? ReportType.Found : ReportType.Lost;
@@ -331,7 +333,7 @@ public static class ReportEndpoints
     /// </summary>
     private static async Task<IResult> HybridMatchExplanationAsync(
         Guid id, ClaimsPrincipal principal, AppDbContext db,
-        PhotoStorage storage, CancellationToken ct, double minScore = 0.45)
+        PhotoStorage storage, IConfiguration configuration, CancellationToken ct, double minScore = 0.45)
     {
         if (!CurrentUser.TryGetId(principal, out Guid userId))
             return Results.Unauthorized();
@@ -358,7 +360,8 @@ public static class ReportEndpoints
             .ThenBy(r => r.Id)
             .Take(201).ToListAsync(ct);
         bool partial = visible.Count > 200;
-        var sourcePhoto = HybridMatchingService.UsablePhoto(storage, source.Id);
+        var sourcePhoto = PrivacyPhotoProcessingBoundary.Blocks(configuration)
+            ? null : HybridMatchingService.UsablePhoto(storage, source.Id);
         int eligible = 0, passing = 0;
         bool photoCompared = false;
         foreach (var candidate in visible.Take(200))

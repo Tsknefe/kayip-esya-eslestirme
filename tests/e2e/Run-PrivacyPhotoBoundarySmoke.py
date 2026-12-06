@@ -19,10 +19,12 @@ ROUTE = helper["ROUTE"]
 opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
-def png():
+def png(textured=False):
     def chunk(tag, data):
         return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data))
-    pixels = b"".join(b"\0" + bytes([30,70,140])*32 for _ in range(32))
+    pixels = b"".join(b"\0" + (b"".join(
+        bytes([20,30,40] if (x//4+y//4)%2 else [220,230,240]) for x in range(32))
+        if textured else bytes([30,70,140])*32) for y in range(32))
     return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR",struct.pack(">IIBBBBB",32,32,8,2,0,0,0))
             + chunk(b"IDAT",zlib.compress(pixels)) + chunk(b"IEND",b""))
 
@@ -34,7 +36,7 @@ def http(base, route, method, expected, token=None, payload=None, upload=False):
         boundary = "synthetic-" + secrets.token_hex(12)
         headers["Content-Type"] = "multipart/form-data; boundary="+boundary
         data = (("--"+boundary+'\r\nContent-Disposition: form-data; name="file"; filename="synthetic.png"\r\n'
-                 +"Content-Type: image/png\r\n\r\n").encode() + png() + ("\r\n--"+boundary+"--\r\n").encode())
+                 +"Content-Type: image/png\r\n\r\n").encode() + png(textured=(upload == "textured")) + ("\r\n--"+boundary+"--\r\n").encode())
     elif payload is not None:
         headers["Content-Type"] = "application/json"
         data = json.dumps(payload).encode()
