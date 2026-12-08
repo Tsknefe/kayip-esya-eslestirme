@@ -77,6 +77,7 @@ void main() {
         home: HomePage(
           session: testSession(const Duration(minutes: 10)),
           onLogout: () => logoutCount++,
+          loadReports: () async => [],
         ),
       ),
     );
@@ -104,6 +105,7 @@ void main() {
         home: HomePage(
           session: testSession(const Duration(seconds: 2)),
           onLogout: () => logoutCount++,
+          loadReports: () async => [],
         ),
       ),
     );
