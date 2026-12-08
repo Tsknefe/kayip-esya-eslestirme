@@ -1,5 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'api/auth_api.dart';
+import 'home_page.dart';
+
 const paper = Color(0xFFF7F5ED);
 const ink = Color(0xFF192923);
 const green = Color(0xFF174B3E);
@@ -53,6 +56,89 @@ class LoginPage extends StatefulWidget {
 }
 
 class _LoginPageState extends State<LoginPage> {
+  final identifierController = TextEditingController();
+  final passwordController = TextEditingController();
+
+  bool busy = false;
+
+  @override
+  void dispose() {
+    identifierController.dispose();
+    passwordController.dispose();
+    super.dispose();
+  }
+
+  void clearCredentials() {
+    identifierController.clear();
+    passwordController.clear();
+  }
+
+  Future<void> submitLogin() async {
+    if (busy) return;
+
+    if (register || mode > 1) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Bu işlem henüz etkin değil.')),
+      );
+      return;
+    }
+
+    final identifier = identifierController.text.trim();
+    final password = passwordController.text;
+
+    if (identifier.isEmpty ||
+        password.isEmpty ||
+        (mode == 1 && !RegExp(r'^[0-9]{1,32}$').hasMatch(identifier))) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Giriş bilgilerinizi kontrol edin.')),
+      );
+      return;
+    }
+
+    FocusScope.of(context).unfocus();
+    setState(() => busy = true);
+
+    try {
+      final session = await AuthApi().login(
+        student: mode == 1,
+        identifier: identifier,
+        password: password,
+      );
+
+      if (!mounted) return;
+
+      clearCredentials();
+
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute<void>(
+          builder: (context) => HomePage(
+            session: session,
+            onLogout: () {
+              Navigator.of(context).pushAndRemoveUntil(
+                MaterialPageRoute<void>(builder: (_) => const LoginPage()),
+                (_) => false,
+              );
+            },
+          ),
+        ),
+      );
+    } on AuthException catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(error.message)));
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Sunucu bağlantısı kurulamadı.')),
+      );
+    } finally {
+      if (mounted) {
+        passwordController.clear();
+        setState(() => busy = false);
+      }
+    }
+  }
+
   int mode = 0;
   bool register = false;
 
@@ -104,10 +190,13 @@ class _LoginPageState extends State<LoginPage> {
         child: InkWell(
           key: ValueKey('mode-$index'),
           borderRadius: BorderRadius.circular(10),
-          onTap: () => setState(() {
-            mode = index;
-            register = false;
-          }),
+          onTap: busy
+              ? null
+              : () => setState(() {
+                  clearCredentials();
+                  mode = index;
+                  register = false;
+                }),
           child: Padding(
             padding: const EdgeInsets.all(12),
             child: Column(
@@ -189,6 +278,12 @@ class _LoginPageState extends State<LoginPage> {
           Semantics(
             label: label,
             child: TextField(
+              enabled: !busy,
+              controller: register
+                  ? null
+                  : password
+                  ? passwordController
+                  : identifierController,
               obscureText: password,
               autocorrect: false,
               enableSuggestions: !password,
@@ -217,9 +312,12 @@ class _LoginPageState extends State<LoginPage> {
           side: BorderSide.none,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
         ),
-        onPressed: () => setState(() {
-          register = registration;
-        }),
+        onPressed: busy
+            ? null
+            : () => setState(() {
+                clearCredentials();
+                register = registration;
+              }),
         child: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
       ),
     );
@@ -406,15 +504,7 @@ class _LoginPageState extends State<LoginPage> {
                               borderRadius: BorderRadius.circular(4),
                             ),
                           ),
-                          onPressed: () {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text(
-                                  'API bağlantısı henüz etkin değil.',
-                                ),
-                              ),
-                            );
-                          },
+                          onPressed: busy ? null : submitLogin,
                           child: Text(
                             register ? 'Hesap oluştur' : 'Giriş yap',
                             style: const TextStyle(fontWeight: FontWeight.bold),
