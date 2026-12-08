@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart' as material;
 import 'package:image_picker/image_picker.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 
@@ -87,9 +88,55 @@ class _PortalWebViewState extends State<PortalWebView> {
               return <String>[];
             }
 
-            final file = await ImagePicker().pickImage(
-              source: ImageSource.gallery,
+            if (!mounted) return <String>[];
+
+            final source = await material.showDialog<ImageSource>(
+              context: context,
+              builder: (dialogContext) => material.SimpleDialog(
+                title: const material.Text("Foto\u011fraf ekle"),
+                children: [
+                  material.SimpleDialogOption(
+                    onPressed: () =>
+                        material.Navigator.of(dialogContext)
+                            .pop(ImageSource.camera),
+                    child: const material.ListTile(
+                      leading: material.Icon(
+                        material.Icons.camera_alt_outlined,
+                      ),
+                      title: material.Text("Foto\u011fraf \u00e7ek"),
+                      subtitle: material.Text(
+                        "Cihaz\u0131n kameras\u0131n\u0131 kullan",
+                      ),
+                    ),
+                  ),
+                  material.SimpleDialogOption(
+                    onPressed: () =>
+                        material.Navigator.of(dialogContext)
+                            .pop(ImageSource.gallery),
+                    child: const material.ListTile(
+                      leading: material.Icon(
+                        material.Icons.photo_library_outlined,
+                      ),
+                      title: material.Text("Galeriden se\u00e7"),
+                      subtitle: material.Text(
+                        "Mevcut bir foto\u011fraf\u0131 kullan",
+                      ),
+                    ),
+                  ),
+                  material.SimpleDialogOption(
+                    onPressed: () => material.Navigator.of(dialogContext).pop(),
+                    child: const material.Text("Vazge\u00e7"),
+                  ),
+                ],
+              ),
             );
+
+            if (source == null || !mounted) return <String>[];
+
+            final file = await ImagePicker().pickImage(source: source);
+
+            final latest = Uri.tryParse(await web.currentUrl() ?? "");
+            if (latest != current) return <String>[];
 
             if (file == null || !mounted) {
               return <String>[];
