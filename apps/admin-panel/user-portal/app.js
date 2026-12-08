@@ -67,6 +67,44 @@
     return b;
   }
   const badge = (value) => node("span","badge "+String(value).toLowerCase(),statusNames[value] || (value==="Lost"?"Kayıp":value==="Found"?"Bulunan":String(value)));
+
+  // Compatibility for Android WebView versions below 116.
+  function combineAbortSignals(signals) {
+    if (typeof AbortSignal.any === "function") {
+      return AbortSignal.any(signals);
+    }
+
+    const controller = new AbortController();
+    const listeners = [];
+
+    const cleanup = () => {
+      for (const [signal, listener] of listeners) {
+        signal.removeEventListener("abort", listener);
+      }
+      listeners.length = 0;
+    };
+
+    const abortFrom = (signal) => {
+      cleanup();
+      controller.abort(signal.reason);
+    };
+
+    for (const signal of signals) {
+      if (signal.aborted) {
+        abortFrom(signal);
+        return controller.signal;
+      }
+    }
+
+    for (const signal of signals) {
+      const listener = () => abortFrom(signal);
+      listeners.push([signal, listener]);
+      signal.addEventListener("abort", listener, {once:true});
+    }
+
+    return controller.signal;
+  }
+
   async function request(path, {method="GET",body,form,signal}={},
     scope = state.token && !path.startsWith("/api/v1/auth/") ? view.signal : null) {
     const token = state.token;
@@ -78,7 +116,7 @@
     checkCurrent();
     // Navigation cancels reads. A submitted write can still finish on the server.
     const readScope = method === "GET" && scope;
-    const fetchSignal = readScope && signal ? AbortSignal.any([readScope, signal]) : (readScope || signal || undefined);
+    const fetchSignal = readScope && signal ? combineAbortSignals([readScope, signal]) : (readScope || signal || undefined);
     const headers = {"Accept":"application/json"};
     if (state.token) headers.Authorization = "Bearer " + state.token;
     if (body !== undefined) headers["Content-Type"]="application/json; charset=utf-8";
@@ -1801,7 +1839,7 @@
     if (!host) return;
     const loading = create("p", {role:"status",tabindex:"-1"}, "Mesajlar yükleniyor…");
     host.append(loading);
-    const scope = AbortSignal.any([view.signal, claimPanels.get(host.parentElement).signal]);
+    const scope = combineAbortSignals([view.signal, claimPanels.get(host.parentElement).signal]);
     const thread = create("div", {class:"conversation-thread",role:"log"});
     const ownRole = isReceived ? "finder" : "requester";
     const mutation = window.KayipMessageMutation;
