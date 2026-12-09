@@ -15,6 +15,7 @@ android {
     }
 
     defaultConfig {
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "com.tsknefe.kayip_esya_mobile"
         // You can update the following values to match your application needs.
@@ -31,9 +32,10 @@ android {
 
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            // Production signing must be configured separately.
+            // Never fall back to development signing keys.
+            isDebuggable = false
+            signingConfig = null
         }
     }
 }
@@ -46,6 +48,9 @@ kotlin {
 
 dependencies {
     implementation("androidx.webkit:webkit:1.15.0")
+    testImplementation("junit:junit:4.13.2")
+    androidTestImplementation("androidx.test:runner:1.7.0")
+    androidTestImplementation("androidx.test.ext:junit:1.3.0")
 }
 
 flutter {

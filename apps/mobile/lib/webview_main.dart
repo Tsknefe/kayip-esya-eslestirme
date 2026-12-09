@@ -7,6 +7,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'photo_transfer_cache.dart';
+import 'portal_navigation_policy.dart';
+import 'portal_document_epoch.dart';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:webview_flutter/webview_flutter.dart';
@@ -18,7 +20,7 @@ void main() {
     const MaterialApp(
       debugShowCheckedModeBanner: false,
       home: kDebugMode
-          ? PopScope<Object?>(canPop: false, child: PortalWebView())
+          ? PortalWebView()
           : Scaffold(body: Center(child: Text('Development preview only.'))),
     ),
   );
@@ -35,10 +37,14 @@ class _PortalWebViewState extends State<PortalWebView> {
   WebViewController? controller;
   bool failed = false;
   bool selectingPhoto = false;
+  final _documentEpoch = PortalDocumentEpoch();
+  String? _lastPortalUrl;
+  bool _returningToPortal = false;
   static const _releaseBridge = MethodChannel('kayip_esya/photo_release');
 
   @override
   void dispose() {
+    _documentEpoch.invalidate();
     _releaseBridge.setMethodCallHandler(null);
     super.dispose();
   }
@@ -87,12 +93,8 @@ class _PortalWebViewState extends State<PortalWebView> {
             return;
           }
           try {
-            final uri = Uri.tryParse(await web.currentUrl() ?? '');
-            if (!mounted ||
-                uri == null ||
-                uri.origin != portal.origin ||
-                uri.userInfo.isNotEmpty ||
-                !uri.path.startsWith('/user-portal/')) {
+            final url = await web.currentUrl();
+            if (!mounted || !PortalNavigationPolicy.allowsPhotoAccess(url)) {
               return;
             }
             await photoCache.release(call.arguments as String);
@@ -112,18 +114,19 @@ class _PortalWebViewState extends State<PortalWebView> {
         await platform.setOnShowFileSelector((params) async {
           if (selectingPhoto) return <String>[];
           selectingPhoto = true;
+          final selectedEpoch = _documentEpoch.capture();
           XFile? selected;
           File? staged;
           bool handedOver = false;
           try {
-            final current = Uri.tryParse(await web.currentUrl() ?? '');
+            final currentUrl = await web.currentUrl();
 
-            if (current == null ||
-                current.scheme != 'http' ||
-                current.host != '127.0.0.1' ||
-                current.port != 5173 ||
-                current.userInfo.isNotEmpty ||
-                !current.path.startsWith('/user-portal/')) {
+            if (!mounted ||
+                !_documentEpoch.allowsSelection(
+                  selectedEpoch,
+                  originalUrl: currentUrl,
+                  currentUrl: currentUrl,
+                )) {
               return <String>[];
             }
 
@@ -150,7 +153,9 @@ class _PortalWebViewState extends State<PortalWebView> {
               return <String>[];
             }
 
-            if (!mounted) return <String>[];
+            if (!mounted || !_documentEpoch.isCurrent(selectedEpoch)) {
+              return <String>[];
+            }
 
             final source = await showDialog<ImageSource>(
               context: context,
@@ -187,11 +192,30 @@ class _PortalWebViewState extends State<PortalWebView> {
 
             if (source == null || !mounted) return <String>[];
 
+            final beforePickerUrl = await web.currentUrl();
+
+            if (!mounted ||
+                !_documentEpoch.allowsSelection(
+                  selectedEpoch,
+                  originalUrl: currentUrl,
+                  currentUrl: beforePickerUrl,
+                )) {
+              return <String>[];
+            }
+
             final file = await picker.pickImage(source: source);
             selected = file;
 
-            final latest = Uri.tryParse(await web.currentUrl() ?? "");
-            if (latest != current) return <String>[];
+            final latestUrl = await web.currentUrl();
+
+            if (!mounted ||
+                !_documentEpoch.allowsSelection(
+                  selectedEpoch,
+                  originalUrl: currentUrl,
+                  currentUrl: latestUrl,
+                )) {
+              return <String>[];
+            }
 
             if (file == null || !mounted) {
               return <String>[];
@@ -207,9 +231,16 @@ class _PortalWebViewState extends State<PortalWebView> {
             }
 
             staged = await photoCache.stage(file.path);
-            if (staged == null ||
-                !mounted ||
-                Uri.tryParse(await web.currentUrl() ?? '') != current) {
+            if (staged == null || !mounted) return <String>[];
+
+            final handoverUrl = await web.currentUrl();
+
+            if (!mounted ||
+                !_documentEpoch.allowsSelection(
+                  selectedEpoch,
+                  originalUrl: currentUrl,
+                  currentUrl: handoverUrl,
+                )) {
               return <String>[];
             }
             handedOver = true;
@@ -240,15 +271,17 @@ class _PortalWebViewState extends State<PortalWebView> {
 
       await web.setNavigationDelegate(
         NavigationDelegate(
+          onPageStarted: _onPortalDocumentChanged,
+          onUrlChange: (change) => _onPortalDocumentChanged(change.url),
           onNavigationRequest: (request) {
-            final uri = Uri.tryParse(request.url);
+            final allowed = PortalNavigationPolicy.allowsNavigation(
+              request.url,
+              isMainFrame: request.isMainFrame,
+            );
 
-            final allowed =
-                uri != null &&
-                uri.scheme == 'http' &&
-                uri.host == '127.0.0.1' &&
-                uri.port == 5173 &&
-                uri.userInfo.isEmpty;
+            if (allowed) {
+              _documentEpoch.invalidate();
+            }
 
             return allowed
                 ? NavigationDecision.navigate
@@ -256,6 +289,7 @@ class _PortalWebViewState extends State<PortalWebView> {
           },
           onWebResourceError: (error) {
             if (mounted && error.isForMainFrame == true) {
+              _documentEpoch.invalidate();
               setState(() => failed = true);
             }
           },
@@ -272,16 +306,75 @@ class _PortalWebViewState extends State<PortalWebView> {
     }
   }
 
+  void _onPortalDocumentChanged(String? url) {
+    _documentEpoch.invalidate();
+
+    if (PortalNavigationPolicy.allowsPhotoAccess(url)) {
+      _lastPortalUrl = url;
+    }
+  }
+
+  Future<void> _returnFromPrivacy() async {
+    if (!mounted || selectingPhoto || _returningToPortal) {
+      return;
+    }
+
+    final web = controller;
+
+    if (web == null) {
+      return;
+    }
+
+    _returningToPortal = true;
+
+    try {
+      final currentUrl = await web.currentUrl();
+
+      if (!mounted || !identical(controller, web)) {
+        return;
+      }
+
+      final destination = PortalNavigationPolicy.privacyReturnUrl(
+        currentUrl,
+        _lastPortalUrl,
+      );
+
+      if (destination == null) {
+        return;
+      }
+
+      _documentEpoch.invalidate();
+
+      await web.loadRequest(Uri.parse(destination));
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Portala donulemedi. Tekrar deneyin.')),
+        );
+      }
+    } finally {
+      _returningToPortal = false;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: const Color(0xFFF7F5ED),
-      body: SafeArea(
-        child: failed
-            ? const Center(child: Text('Web portal unavailable.'))
-            : controller == null
-            ? const Center(child: CircularProgressIndicator())
-            : WebViewWidget(controller: controller!),
+    return PopScope<Object?>(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (!didPop) {
+          await _returnFromPrivacy();
+        }
+      },
+      child: Scaffold(
+        backgroundColor: const Color(0xFFF7F5ED),
+        body: SafeArea(
+          child: failed
+              ? const Center(child: Text('Web portal unavailable.'))
+              : controller == null
+              ? const Center(child: CircularProgressIndicator())
+              : WebViewWidget(controller: controller!),
+        ),
       ),
     );
   }

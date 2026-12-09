@@ -1,7 +1,6 @@
 package com.tsknefe.kayip_esya_mobile
 
 import android.content.pm.ApplicationInfo
-import android.net.Uri
 import android.webkit.WebView
 import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebViewCompat
@@ -15,6 +14,14 @@ import io.flutter.plugins.webviewflutter.WebViewFlutterAndroidExternalApi
 class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+
+        // Development-only photo channels must not exist in release.
+        val debuggable = (
+            applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE
+        ) != 0
+
+        if (!debuggable) return
+
         flutterEngine.plugins.add(PhotoReleaseBridge())
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "kayip_esya/photo_cache")
             .setMethodCallHandler { call, result ->
@@ -35,18 +42,8 @@ class MainActivity : FlutterActivity() {
 private class PhotoReleaseBridge : FlutterPlugin {
     private var channel: MethodChannel? = null
     private var installedView: WebView? = null
-    private val origin = "http://127.0.0.1:5173"
+    private val origin = PhotoReleasePolicy.trustedOrigin
     private val objectName = "KayipMobilePhotoRelease"
-    private val token = Regex("ke-[0-9a-f]{32}\\.(jpg|jpeg|png|webp)")
-
-    private fun allowedOrigin(uri: Uri): Boolean =
-        uri.scheme == "http" && uri.host == "127.0.0.1" &&
-            uri.port == 5173 && uri.userInfo == null
-
-    private fun allowedPage(url: String?): Boolean {
-        val uri = url?.let { Uri.parse(it) } ?: return false
-        return allowedOrigin(uri) && uri.path?.startsWith("/user-portal/") == true
-    }
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         val messenger = MethodChannel(binding.binaryMessenger, "kayip_esya/photo_release")
@@ -70,13 +67,19 @@ private class PhotoReleaseBridge : FlutterPlugin {
                             removeListener()
                             WebViewCompat.addWebMessageListener(web, objectName, setOf(origin)) {
                                     view, message, sourceOrigin, isMainFrame, _ ->
-                                if (view === installedView && isMainFrame &&
-                                    allowedOrigin(sourceOrigin) && allowedPage(view.url) &&
-                                    message.type == WebMessageCompat.TYPE_STRING) {
-                                    val name = message.data
-                                    if (name != null && name.length <= 40 && token.matches(name)) {
-                                        channel?.invokeMethod("releasePhoto", name)
-                                    }
+                                val isString =
+                                    message.type == WebMessageCompat.TYPE_STRING
+                                val name = if (isString) message.data else null
+
+                                if (PhotoReleasePolicy.accepts(
+                                        installedView = view === installedView,
+                                        isMainFrame = isMainFrame,
+                                        sourceOrigin = sourceOrigin.toString(),
+                                        currentPage = view.url,
+                                        isStringMessage = isString,
+                                        name = name
+                                    )) {
+                                    channel?.invokeMethod("releasePhoto", name)
                                 }
                             }
                             installedView = web

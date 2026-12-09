@@ -118,8 +118,15 @@ class PhotoTransferCache {
 
   /// JS can release a known opaque name, never specify a filesystem path.
   Future<void> release(String name) async {
-    if (!_token.hasMatch(name) || !_issued.contains(name)) return;
-    await _deleteStaged(name);
-    _issued.remove(name);
+    // Consume the capability before the first asynchronous operation.
+    if (!_token.hasMatch(name) || !_issued.remove(name)) return;
+
+    try {
+      await _deleteStaged(name);
+    } catch (_) {
+      // Preserve retry capability if filesystem cleanup fails.
+      _issued.add(name);
+      rethrow;
+    }
   }
 }
