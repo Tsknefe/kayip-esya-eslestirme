@@ -1,10 +1,13 @@
-import 'package:flutter/material.dart' as material;
 import 'package:image_picker/image_picker.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+
+import 'photo_transfer_cache.dart';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
@@ -31,6 +34,7 @@ class PortalWebView extends StatefulWidget {
 class _PortalWebViewState extends State<PortalWebView> {
   WebViewController? controller;
   bool failed = false;
+  bool selectingPhoto = false;
 
   static final portal = Uri.parse('http://127.0.0.1:5173/user-portal/');
 
@@ -47,12 +51,50 @@ class _PortalWebViewState extends State<PortalWebView> {
     }
 
     try {
+      final cachePath = await const MethodChannel('kayip_esya/photo_cache')
+          .invokeMethod<String>('getCacheDirectory');
+      if (cachePath == null) throw StateError('Cache unavailable.');
+      final photoCache = await PhotoTransferCache.open(Directory(cachePath));
+      final picker = ImagePicker();
+      // A lost result cannot be associated safely with the old WebView report.
+      // Discard only validated picker copies; never silently upload a lost result.
+      try {
+        final lost = await picker.retrieveLostData();
+        for (final file in lost.files ?? <XFile>[]) {
+          await photoCache.discardPickerResult(file.path);
+        }
+      } catch (_) {
+        debugPrint('Lost photo recovery could not be completed.');
+      }
+      if (!mounted) return;
       final web = WebViewController();
+      await web.addJavaScriptChannel(
+        'KayipMobilePhotoRelease',
+        onMessageReceived: (message) async {
+          try {
+            final uri = Uri.tryParse(await web.currentUrl() ?? '');
+            if (uri == null ||
+                uri.origin != portal.origin ||
+                uri.userInfo.isNotEmpty ||
+                !uri.path.startsWith('/user-portal/')) {
+              return;
+            }
+            await photoCache.release(message.message);
+          } catch (_) {
+            debugPrint('Photo release deferred until restart.');
+          }
+        },
+      );
 
       final platform = web.platform;
 
       if (platform is AndroidWebViewController) {
         await platform.setOnShowFileSelector((params) async {
+          if (selectingPhoto) return <String>[];
+          selectingPhoto = true;
+          XFile? selected;
+          File? staged;
+          bool handedOver = false;
           try {
             final current = Uri.tryParse(await web.currentUrl() ?? '');
 
@@ -90,42 +132,34 @@ class _PortalWebViewState extends State<PortalWebView> {
 
             if (!mounted) return <String>[];
 
-            final source = await material.showDialog<ImageSource>(
+            final source = await showDialog<ImageSource>(
               context: context,
-              builder: (dialogContext) => material.SimpleDialog(
-                title: const material.Text("Foto\u011fraf ekle"),
+              builder: (dialogContext) => SimpleDialog(
+                title: const Text("Foto\u011fraf ekle"),
                 children: [
-                  material.SimpleDialogOption(
+                  SimpleDialogOption(
                     onPressed: () =>
-                        material.Navigator.of(dialogContext)
-                            .pop(ImageSource.camera),
-                    child: const material.ListTile(
-                      leading: material.Icon(
-                        material.Icons.camera_alt_outlined,
-                      ),
-                      title: material.Text("Foto\u011fraf \u00e7ek"),
-                      subtitle: material.Text(
+                        Navigator.of(dialogContext).pop(ImageSource.camera),
+                    child: const ListTile(
+                      leading: Icon(Icons.camera_alt_outlined),
+                      title: Text("Foto\u011fraf \u00e7ek"),
+                      subtitle: Text(
                         "Cihaz\u0131n kameras\u0131n\u0131 kullan",
                       ),
                     ),
                   ),
-                  material.SimpleDialogOption(
+                  SimpleDialogOption(
                     onPressed: () =>
-                        material.Navigator.of(dialogContext)
-                            .pop(ImageSource.gallery),
-                    child: const material.ListTile(
-                      leading: material.Icon(
-                        material.Icons.photo_library_outlined,
-                      ),
-                      title: material.Text("Galeriden se\u00e7"),
-                      subtitle: material.Text(
-                        "Mevcut bir foto\u011fraf\u0131 kullan",
-                      ),
+                        Navigator.of(dialogContext).pop(ImageSource.gallery),
+                    child: const ListTile(
+                      leading: Icon(Icons.photo_library_outlined),
+                      title: Text("Galeriden se\u00e7"),
+                      subtitle: Text("Mevcut bir foto\u011fraf\u0131 kullan"),
                     ),
                   ),
-                  material.SimpleDialogOption(
-                    onPressed: () => material.Navigator.of(dialogContext).pop(),
-                    child: const material.Text("Vazge\u00e7"),
+                  SimpleDialogOption(
+                    onPressed: () => Navigator.of(dialogContext).pop(),
+                    child: const Text("Vazge\u00e7"),
                   ),
                 ],
               ),
@@ -133,7 +167,8 @@ class _PortalWebViewState extends State<PortalWebView> {
 
             if (source == null || !mounted) return <String>[];
 
-            final file = await ImagePicker().pickImage(source: source);
+            final file = await picker.pickImage(source: source);
+            selected = file;
 
             final latest = Uri.tryParse(await web.currentUrl() ?? "");
             if (latest != current) return <String>[];
@@ -151,10 +186,30 @@ class _PortalWebViewState extends State<PortalWebView> {
               return <String>[];
             }
 
-            return <String>[Uri.file(file.path).toString()];
+            staged = await photoCache.stage(file.path);
+            if (staged == null ||
+                !mounted ||
+                Uri.tryParse(await web.currentUrl() ?? '') != current) {
+              return <String>[];
+            }
+            handedOver = true;
+            return <String>[staged.uri.toString()];
           } catch (_) {
             debugPrint('Photo selection failed.');
             return <String>[];
+          } finally {
+            try {
+              if (!handedOver && staged != null) {
+                await photoCache.release(staged.uri.pathSegments.last);
+              }
+              if (selected != null) {
+                await photoCache.discardPickerResult(selected.path);
+              }
+            } catch (_) {
+              debugPrint('Photo cleanup could not be completed.');
+            } finally {
+              selectingPhoto = false;
+            }
           }
         });
       }

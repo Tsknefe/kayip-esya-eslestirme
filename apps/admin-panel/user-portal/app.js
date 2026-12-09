@@ -949,6 +949,12 @@
         "Fotoğraf silme işlemi doğrulanamadı. Güncel durumu kontrol et."});
   }
   async function uploadPhoto(report, feedback, refreshPhoto) {
+    function releaseMobilePhoto(file) {
+      // The native side only accepts opaque names it issued for this WebView.
+      if (!file || !/^ke-[0-9a-f]{32}\.(jpg|jpeg|png|webp)$/.test(file.name)) return;
+      try { window.KayipMobilePhotoRelease?.postMessage(file.name); } catch { /* restart fallback */ }
+    }
+
     const scope = view.signal;
     const release = beginPhotoOperation(report.id);
     if (!release) return;
@@ -1007,7 +1013,10 @@
         } else {
           feedback.show("Fotoğraf yüklemesi doğrulanamadı. Yeniden denemeden önce fotoğrafın durumunu kontrol et.", "error");
         }
-      } finally { release(); }
+      } finally {
+        releaseMobilePhoto(file);
+        release();
+      }
     }, {once:true});
     picker.click();
   }
