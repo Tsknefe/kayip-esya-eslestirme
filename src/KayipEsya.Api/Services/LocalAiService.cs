@@ -35,6 +35,17 @@ public sealed class LocalAiService(HttpClient http, IConfiguration configuration
 
     public bool Enabled => configuration.GetValue<bool>("LocalAi:Enabled");
 
+    // Draft records never authorize photo processing. Until approved evidence exists,
+    // the new privacy mode denies image inference even when the model is enabled.
+    // Legacy preview remains separate; this is not a production release gate.
+    public bool PhotoProcessingBlocked => PrivacyPhotoProcessingBoundary.Blocks(configuration);
+
+    private void RequirePhotoProcessing()
+    {
+        if (PhotoProcessingBlocked)
+            throw new InvalidOperationException("Approved photo processing authorization is unavailable.");
+    }
+
     public sealed record VisionSuggestion(
         string? Category, string? Color, string? Brand,
         bool RequiresReview, string Method, string Note);
@@ -148,6 +159,7 @@ public sealed class LocalAiService(HttpClient http, IConfiguration configuration
     public async Task<VisionSuggestion> RecognizeAsync(
         byte[] sanitizedJpeg, CancellationToken ct)
     {
+        RequirePhotoProcessing();
         if (sanitizedJpeg.Length is < 10 or > 6 * 1024 * 1024)
             throw new InvalidDataException("Photo size outside accepted range.");
 
@@ -188,6 +200,7 @@ public sealed class LocalAiService(HttpClient http, IConfiguration configuration
     public async Task<BrandFocusSuggestion> InspectBrandFocusAsync(
         byte[] focusJpeg, CancellationToken ct)
     {
+        RequirePhotoProcessing();
         if (focusJpeg.Length is < 10 or > 6 * 1024 * 1024)
             throw new InvalidDataException("Cropped image length outside accepted range.");
         object[] messages =
@@ -243,6 +256,7 @@ public sealed class LocalAiService(HttpClient http, IConfiguration configuration
     public async Task<PhotoPrivacySafety.Assessment> ScanPrivacyAsync(
         byte[] sanitizedJpeg, CancellationToken ct)
     {
+        RequirePhotoProcessing();
         if (sanitizedJpeg.Length is < 10 or > 6 * 1024 * 1024)
             throw new InvalidDataException("Photo size outside accepted range.");
 

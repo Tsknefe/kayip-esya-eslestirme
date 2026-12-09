@@ -30,7 +30,7 @@ public static class ReportEndpoints
 
     private static async Task<IResult> CreateAsync(
         CreateReportRequest req, ClaimsPrincipal principal, AppDbContext db,
-        RabbitMqReportPublisher events, CancellationToken ct)
+        RabbitMqReportPublisher events, IConfiguration configuration, CancellationToken ct)
     {
         if (!CurrentUser.TryGetId(principal, out Guid userId)) return Results.Unauthorized();
         string category = (req.Category ?? "").Trim();
@@ -48,6 +48,8 @@ public static class ReportEndpoints
         if (!ReportMapCoordinateRules.TryNormalize(req.Latitude, req.Longitude,
             out var latitude, out var longitude))
             return Results.BadRequest(new { message = "Harita koordinatlari gecersiz." });
+        if (latitude.HasValue && PrivacyProcessingBoundary.Blocks(configuration))
+            return LocationPublicationUnavailable();
 
         // Defense in depth: never trust a browser-only preflight.
         var safety = SensitiveContentGuard.Analyze(title, description, location);
@@ -73,9 +75,13 @@ public static class ReportEndpoints
 
     // Authenticated, bounded public map overview. Never send owner/contact or hidden reports.
     private static async Task<IResult> MapPinsAsync(
-        ClaimsPrincipal principal, AppDbContext db, CancellationToken ct)
+        ClaimsPrincipal principal, AppDbContext db, IConfiguration configuration,
+        HttpContext http, CancellationToken ct)
     {
+        http.Response.Headers.CacheControl = "no-store, private";
         if (!CurrentUser.TryGetId(principal, out _)) return Results.Unauthorized();
+        if (PrivacyProcessingBoundary.Blocks(configuration))
+            return Results.Ok(Array.Empty<ReportMapPin>());
         var visible = await db.Reports.AsNoTracking()
             .Where(r => r.Status == ReportStatus.Active && !r.IsHidden &&
                         r.Latitude != null && r.Longitude != null)
@@ -88,7 +94,7 @@ public static class ReportEndpoints
     private static async Task<IResult> UpdateMapLocationAsync(
         Guid id, UpdateReportMapLocationRequest req,
         ClaimsPrincipal principal, AppDbContext db,
-        RabbitMqReportPublisher events, CancellationToken ct)
+        RabbitMqReportPublisher events, IConfiguration configuration, CancellationToken ct)
     {
         if (!CurrentUser.TryGetId(principal, out Guid ownerId))
             return Results.Unauthorized();
@@ -98,10 +104,16 @@ public static class ReportEndpoints
         if (!ReportMapCoordinateRules.TryNormalize(req.Latitude, req.Longitude,
             out var latitude, out var longitude))
             return Results.BadRequest(new { message = "Harita koordinatlari gecersiz." });
+        bool restricted = PrivacyProcessingBoundary.Blocks(configuration);
+        if (restricted && latitude.HasValue)
+            return LocationPublicationUnavailable();
 
+        // Allow owner removal even on closed or hidden reports in restricted mode.
+        // Never relax the lifecycle restrictions for coordinate publication.
+        bool privacyRemoval = restricted && latitude is null && longitude is null;
         int changed = await db.Reports
             .Where(r => r.Id == id && r.OwnerId == ownerId &&
-                r.Status == ReportStatus.Active && !r.IsHidden)
+                (privacyRemoval || (r.Status == ReportStatus.Active && !r.IsHidden)))
             .ExecuteUpdateAsync(setters => setters
                 .SetProperty(r => r.Latitude, latitude)
                 .SetProperty(r => r.Longitude, longitude), ct);
@@ -112,6 +124,10 @@ public static class ReportEndpoints
         await events.PublishChangedAsync(id, ct);
         return Results.Ok(ReportResponse.From(updated));
     }
+
+    private static IResult LocationPublicationUnavailable() =>
+        Results.Problem(statusCode: StatusCodes.Status403Forbidden,
+            title: "Approved location publication authorization is unavailable.");
 
     // Read-only advisory suggestion. Does not persist or mutate report fields.
     private sealed record CategorySuggestionRequest(string? Title);
@@ -281,7 +297,7 @@ public static class ReportEndpoints
     /// </summary>
     private static async Task<IResult> HybridMatchesAsync(
         Guid id, ClaimsPrincipal principal, AppDbContext db, PhotoStorage storage,
-        CancellationToken ct, double minScore = 0.45, int limit = 10)
+        IConfiguration configuration, CancellationToken ct, double minScore = 0.45, int limit = 10)
     {
         if (!CurrentUser.TryGetId(principal, out Guid userId))
             return Results.Unauthorized();
@@ -296,7 +312,9 @@ public static class ReportEndpoints
         if (source.Status != ReportStatus.Active || source.IsHidden)
             return Results.Ok(Array.Empty<HybridMatchResponse>());
 
-        var sourceImage = HybridMatchingService.UsablePhoto(storage, source.Id);
+        // A null source fingerprint also prevents TryScore from opening candidate images.
+        var sourceImage = PrivacyPhotoProcessingBoundary.Blocks(configuration)
+            ? null : HybridMatchingService.UsablePhoto(storage, source.Id);
 
         var opposite = source.ReportType == ReportType.Lost
             ? ReportType.Found : ReportType.Lost;
@@ -331,7 +349,7 @@ public static class ReportEndpoints
     /// </summary>
     private static async Task<IResult> HybridMatchExplanationAsync(
         Guid id, ClaimsPrincipal principal, AppDbContext db,
-        PhotoStorage storage, CancellationToken ct, double minScore = 0.45)
+        PhotoStorage storage, IConfiguration configuration, CancellationToken ct, double minScore = 0.45)
     {
         if (!CurrentUser.TryGetId(principal, out Guid userId))
             return Results.Unauthorized();
@@ -358,7 +376,8 @@ public static class ReportEndpoints
             .ThenBy(r => r.Id)
             .Take(201).ToListAsync(ct);
         bool partial = visible.Count > 200;
-        var sourcePhoto = HybridMatchingService.UsablePhoto(storage, source.Id);
+        var sourcePhoto = PrivacyPhotoProcessingBoundary.Blocks(configuration)
+            ? null : HybridMatchingService.UsablePhoto(storage, source.Id);
         int eligible = 0, passing = 0;
         bool photoCompared = false;
         foreach (var candidate in visible.Take(200))
