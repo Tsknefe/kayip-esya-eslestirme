@@ -35,6 +35,13 @@ class _PortalWebViewState extends State<PortalWebView> {
   WebViewController? controller;
   bool failed = false;
   bool selectingPhoto = false;
+  static const _releaseBridge = MethodChannel('kayip_esya/photo_release');
+
+  @override
+  void dispose() {
+    _releaseBridge.setMethodCallHandler(null);
+    super.dispose();
+  }
 
   static final portal = Uri.parse('http://127.0.0.1:5173/user-portal/');
 
@@ -68,27 +75,40 @@ class _PortalWebViewState extends State<PortalWebView> {
       }
       if (!mounted) return;
       final web = WebViewController();
-      await web.addJavaScriptChannel(
-        'KayipMobilePhotoRelease',
-        onMessageReceived: (message) async {
+      // Complete native WebView initialization before resolving its identifier.
+      await web.setJavaScriptMode(JavaScriptMode.unrestricted);
+      if (!mounted) return;
+      final platform = web.platform;
+      if (platform is AndroidWebViewController) {
+        _releaseBridge.setMethodCallHandler((call) async {
+          if (!mounted ||
+              call.method != 'releasePhoto' ||
+              call.arguments is! String) {
+            return;
+          }
           try {
             final uri = Uri.tryParse(await web.currentUrl() ?? '');
-            if (uri == null ||
+            if (!mounted ||
+                uri == null ||
                 uri.origin != portal.origin ||
                 uri.userInfo.isNotEmpty ||
                 !uri.path.startsWith('/user-portal/')) {
               return;
             }
-            await photoCache.release(message.message);
+            await photoCache.release(call.arguments as String);
           } catch (_) {
             debugPrint('Photo release deferred until restart.');
           }
-        },
-      );
-
-      final platform = web.platform;
-
-      if (platform is AndroidWebViewController) {
+        });
+        final installed = await _releaseBridge.invokeMethod<bool>(
+          'install',
+          platform.webViewIdentifier,
+        );
+        if (installed != true) {
+          throw StateError('Secure photo release bridge unavailable.');
+        }
+        debugPrint('Secure photo release bridge installed.');
+        if (!mounted) return;
         await platform.setOnShowFileSelector((params) async {
           if (selectingPhoto) return <String>[];
           selectingPhoto = true;
@@ -212,9 +232,9 @@ class _PortalWebViewState extends State<PortalWebView> {
             }
           }
         });
+      } else {
+        throw StateError('Android WebView required.');
       }
-
-      await web.setJavaScriptMode(JavaScriptMode.unrestricted);
 
       await web.setBackgroundColor(const Color(0xFFF7F5ED));
 
