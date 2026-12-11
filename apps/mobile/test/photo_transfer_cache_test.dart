@@ -224,4 +224,40 @@ void main() {
     await cache.discardPickerResult(source.path);
     expect(await source.exists(), isFalse);
   });
+  test('empty and oversized picker copies are not staged', () async {
+    final empty = await File(join(root.path, '${uuid}111.jpg')).create();
+    final oversized = await File(join(root.path, '${uuid}222.jpg')).create();
+    final handle = await oversized.open(mode: FileMode.write);
+    try {
+      await handle.truncate(PhotoTransferCache.maxPhotoBytes + 1);
+    } finally {
+      await handle.close();
+    }
+
+    expect(await cache.stage(empty.path), isNull);
+    expect(await cache.stage(oversized.path), isNull);
+    expect(await cache.staging.list().toList(), isEmpty);
+    expect(await empty.exists(), isTrue);
+    expect(await oversized.exists(), isTrue);
+
+    await cache.discardPickerResult(empty.path);
+    await cache.discardPickerResult(oversized.path);
+    expect(await empty.exists(), isFalse);
+    expect(await oversized.exists(), isFalse);
+  });
+
+  test('a picker copy at the upload size limit can be staged', () async {
+    final source = await File(join(root.path, '${uuid}333.jpg')).create();
+    final handle = await source.open(mode: FileMode.write);
+    try {
+      await handle.truncate(PhotoTransferCache.maxPhotoBytes);
+    } finally {
+      await handle.close();
+    }
+    final staged = (await cache.stage(source.path))!;
+    expect(await staged.length(), PhotoTransferCache.maxPhotoBytes);
+    expect(await source.exists(), isFalse);
+    await cache.release(staged.uri.pathSegments.last);
+    expect(await staged.exists(), isFalse);
+  });
 }

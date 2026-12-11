@@ -8,6 +8,8 @@ class PhotoTransferCache {
   final Directory root;
   final Directory staging;
   final Set<String> _issued = {};
+
+  static const int maxPhotoBytes = 5 * 1024 * 1024;
   static final _uuid =
       r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
   static final _folder = RegExp('^$_uuid\$', caseSensitive: false);
@@ -84,6 +86,9 @@ class PhotoTransferCache {
         ?.group(0)
         ?.toLowerCase();
     if (extension == null) return null;
+    // Match the portal upload limit before handing a cached file to WebView.
+    final length = await source.length();
+    if (length <= 0 || length > maxPhotoBytes) return null;
     await _checkStaging();
     final random = Random.secure();
     String name;

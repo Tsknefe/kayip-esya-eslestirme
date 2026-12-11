@@ -42,6 +42,9 @@ class _PortalWebViewState extends State<PortalWebView> {
   bool _returningToPortal = false;
   static const _releaseBridge = MethodChannel('kayip_esya/photo_release');
 
+  bool _canUsePhotoBridge(WebViewController web) =>
+      mounted && !failed && identical(controller, web);
+
   @override
   void dispose() {
     _documentEpoch.invalidate();
@@ -87,14 +90,17 @@ class _PortalWebViewState extends State<PortalWebView> {
       final platform = web.platform;
       if (platform is AndroidWebViewController) {
         _releaseBridge.setMethodCallHandler((call) async {
-          if (!mounted ||
+          if (!_canUsePhotoBridge(web) ||
               call.method != 'releasePhoto' ||
               call.arguments is! String) {
             return;
           }
           try {
+            final epoch = _documentEpoch.capture();
             final url = await web.currentUrl();
-            if (!mounted || !PortalNavigationPolicy.allowsPhotoAccess(url)) {
+            if (!_canUsePhotoBridge(web) ||
+                !_documentEpoch.isCurrent(epoch) ||
+                !PortalNavigationPolicy.allowsPhotoAccess(url)) {
               return;
             }
             await photoCache.release(call.arguments as String);
@@ -112,7 +118,7 @@ class _PortalWebViewState extends State<PortalWebView> {
         debugPrint('Secure photo release bridge installed.');
         if (!mounted) return;
         await platform.setOnShowFileSelector((params) async {
-          if (selectingPhoto) return <String>[];
+          if (selectingPhoto || !_canUsePhotoBridge(web)) return <String>[];
           selectingPhoto = true;
           final selectedEpoch = _documentEpoch.capture();
           XFile? selected;
@@ -121,7 +127,7 @@ class _PortalWebViewState extends State<PortalWebView> {
           try {
             final currentUrl = await web.currentUrl();
 
-            if (!mounted ||
+            if (!_canUsePhotoBridge(web) ||
                 !_documentEpoch.allowsSelection(
                   selectedEpoch,
                   originalUrl: currentUrl,
@@ -153,9 +159,12 @@ class _PortalWebViewState extends State<PortalWebView> {
               return <String>[];
             }
 
-            if (!mounted || !_documentEpoch.isCurrent(selectedEpoch)) {
+            if (!_canUsePhotoBridge(web) ||
+                !_documentEpoch.isCurrent(selectedEpoch)) {
               return <String>[];
             }
+
+            if (!mounted) return <String>[];
 
             final source = await showDialog<ImageSource>(
               context: context,
@@ -190,11 +199,11 @@ class _PortalWebViewState extends State<PortalWebView> {
               ),
             );
 
-            if (source == null || !mounted) return <String>[];
+            if (source == null || !_canUsePhotoBridge(web)) return <String>[];
 
             final beforePickerUrl = await web.currentUrl();
 
-            if (!mounted ||
+            if (!_canUsePhotoBridge(web) ||
                 !_documentEpoch.allowsSelection(
                   selectedEpoch,
                   originalUrl: currentUrl,
@@ -208,7 +217,7 @@ class _PortalWebViewState extends State<PortalWebView> {
 
             final latestUrl = await web.currentUrl();
 
-            if (!mounted ||
+            if (!_canUsePhotoBridge(web) ||
                 !_documentEpoch.allowsSelection(
                   selectedEpoch,
                   originalUrl: currentUrl,
@@ -217,7 +226,7 @@ class _PortalWebViewState extends State<PortalWebView> {
               return <String>[];
             }
 
-            if (file == null || !mounted) {
+            if (file == null || !_canUsePhotoBridge(web)) {
               return <String>[];
             }
 
@@ -231,11 +240,11 @@ class _PortalWebViewState extends State<PortalWebView> {
             }
 
             staged = await photoCache.stage(file.path);
-            if (staged == null || !mounted) return <String>[];
+            if (staged == null || !_canUsePhotoBridge(web)) return <String>[];
 
             final handoverUrl = await web.currentUrl();
 
-            if (!mounted ||
+            if (!_canUsePhotoBridge(web) ||
                 !_documentEpoch.allowsSelection(
                   selectedEpoch,
                   originalUrl: currentUrl,
@@ -302,6 +311,7 @@ class _PortalWebViewState extends State<PortalWebView> {
 
       await web.loadRequest(portal);
     } catch (_) {
+      _documentEpoch.invalidate();
       if (mounted) setState(() => failed = true);
     }
   }
