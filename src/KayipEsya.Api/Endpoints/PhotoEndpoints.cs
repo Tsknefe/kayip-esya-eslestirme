@@ -34,8 +34,24 @@ public static class PhotoEndpoints
         photos.MapPost("/share/publish", PublishShareAsync).RequireRateLimiting("photo-share");
         photos.MapPost("/share/revoke", RevokeShareAsync);
         photos.MapGet("/shared", GetSharedAsync);
+        app.MapGet("/api/v1/photos/capabilities", Capabilities)
+            .RequireAuthorization().WithTags("Photos");
         photos.MapDelete("/", DeleteAsync);
         return app;
+    }
+
+    // UI information only. Server processing gates remain authoritative.
+    private static IResult Capabilities(HttpContext http, LocalAiService ai,
+        IConfiguration configuration)
+    {
+        http.Response.Headers.CacheControl = "no-store, private";
+        bool blocked = ai.PhotoProcessingBlocked;
+        return Results.Ok(new
+        {
+            analysisAvailable = !blocked && ai.Enabled,
+            locationPublicationAvailable = !PrivacyProcessingBoundary.Blocks(configuration),
+            reason = blocked ? "approval_required" : ai.Enabled ? "available" : "disabled"
+        });
     }
 
     private static async Task<bool> IsOwnerAsync(
