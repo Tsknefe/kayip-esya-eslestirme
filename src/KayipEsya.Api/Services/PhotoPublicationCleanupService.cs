@@ -108,13 +108,18 @@ public sealed class PhotoPublicationCleanupService(
 
     private static void RequireStorageDirectory(string path)
     {
-        var attributes = File.GetAttributes(path);
-
-        if ((attributes & FileAttributes.Directory) == 0 ||
-            (attributes & FileAttributes.ReparsePoint) != 0)
+        for (DirectoryInfo? current = new(path);
+             current is not null;
+             current = current.Parent)
         {
-            throw new IOException(
-                "Unexpected publication storage directory.");
+            var attributes = File.GetAttributes(current.FullName);
+
+            if ((attributes & FileAttributes.Directory) == 0 ||
+                (attributes & FileAttributes.ReparsePoint) != 0)
+            {
+                throw new IOException(
+                    "Unexpected publication storage directory.");
+            }
         }
     }
 
@@ -125,7 +130,7 @@ public sealed class PhotoPublicationCleanupService(
             var attributes = File.GetAttributes(path);
 
             if ((attributes & (FileAttributes.Directory |
-                FileAttributes.ReparsePoint)) != 0)
+                FileAttributes.ReparsePoint | FileAttributes.Device)) != 0)
             {
                 throw new IOException(
                     "Unexpected publication artifact type.");
