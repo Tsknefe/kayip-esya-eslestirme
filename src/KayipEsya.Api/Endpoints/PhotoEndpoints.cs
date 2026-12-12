@@ -34,8 +34,24 @@ public static class PhotoEndpoints
         photos.MapPost("/share/publish", PublishShareAsync).RequireRateLimiting("photo-share");
         photos.MapPost("/share/revoke", RevokeShareAsync);
         photos.MapGet("/shared", GetSharedAsync);
+        app.MapGet("/api/v1/photos/capabilities", Capabilities)
+            .RequireAuthorization().WithTags("Photos");
         photos.MapDelete("/", DeleteAsync);
         return app;
+    }
+
+    // UI information only. Server processing gates remain authoritative.
+    private static IResult Capabilities(HttpContext http, LocalAiService ai,
+        IConfiguration configuration)
+    {
+        http.Response.Headers.CacheControl = "no-store, private";
+        bool blocked = ai.PhotoProcessingBlocked;
+        return Results.Ok(new
+        {
+            analysisAvailable = !blocked && ai.Enabled,
+            locationPublicationAvailable = !PrivacyProcessingBoundary.Blocks(configuration),
+            reason = blocked ? "approval_required" : ai.Enabled ? "available" : "disabled"
+        });
     }
 
     private static async Task<bool> IsOwnerAsync(
@@ -94,8 +110,8 @@ public static class PhotoEndpoints
         string aiStatus = "not_requested";
         if (autoRecognize)
         {
-            aiStatus = ai.Enabled ? "unavailable" : "disabled";
-            if (ai.Enabled)
+            aiStatus = ai.Enabled && !ai.PhotoProcessingBlocked ? "unavailable" : "disabled";
+            if (ai.Enabled && !ai.PhotoProcessingBlocked)
             {
                 try
                 {
@@ -160,6 +176,9 @@ public static class PhotoEndpoints
             r => r.Id == id && r.OwnerId == userId, ct);
         if (report is null)
             return Results.NotFound();
+        if (ai.PhotoProcessingBlocked)
+            return Results.Problem(statusCode: StatusCodes.Status403Forbidden,
+                title: "Approved photo processing authorization is unavailable.");
         if (!ai.Enabled)
             return Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable,
                 title: "Local AI is disabled.");
@@ -213,6 +232,9 @@ public static class PhotoEndpoints
             request.X, request.Y, request.Width, request.Height);
         if (!PhotoBrandFocus.IsValid(region))
             return Results.BadRequest(new { message = "Marka bolgesi gecersiz." });
+        if (ai.PhotoProcessingBlocked)
+            return Results.Problem(statusCode: StatusCodes.Status403Forbidden,
+                title: "Approved photo processing authorization is unavailable.");
         if (!ai.Enabled)
             return Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable,
                 title: "Local brand vision model is unavailable.");
@@ -244,6 +266,9 @@ public static class PhotoEndpoints
         if (!await db.Reports.AsNoTracking().AnyAsync(
                 r => r.Id == id && r.OwnerId == userId, ct))
             return Results.NotFound();
+        if (ai.PhotoProcessingBlocked)
+            return Results.Problem(statusCode: StatusCodes.Status403Forbidden,
+                title: "Approved photo processing authorization is unavailable.");
         if (!ai.Enabled)
             return Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable,
                 title: "Local privacy vision check is unavailable.");
@@ -270,9 +295,12 @@ public static class PhotoEndpoints
 
     private static async Task<IResult> AnalyzeAsync(
         Guid id, ClaimsPrincipal principal, AppDbContext db,
-        PhotoStorage storage, CancellationToken ct)
+        PhotoStorage storage, IConfiguration configuration, CancellationToken ct)
     {
         if (!await IsOwnerAsync(id, principal, db, ct)) return Results.NotFound();
+        if (PrivacyPhotoProcessingBoundary.Blocks(configuration))
+            return Results.Problem(statusCode: StatusCodes.Status403Forbidden,
+                title: "Approved photo processing authorization is unavailable.");
         string path = storage.FullPath(id);
         if (!File.Exists(path)) return Results.NotFound();
         return Results.Ok(PhotoColorAnalyzer.Analyze(path));
@@ -284,7 +312,7 @@ public static class PhotoEndpoints
 
     private static async Task<IResult> SimilarAsync(
         Guid id, ClaimsPrincipal principal, AppDbContext db,
-        PhotoStorage storage, CancellationToken ct,
+        PhotoStorage storage, IConfiguration configuration, CancellationToken ct,
         double minSimilarity = 0.75, int limit = 10)
     {
         if (double.IsNaN(minSimilarity) || double.IsInfinity(minSimilarity) ||
@@ -301,6 +329,10 @@ public static class PhotoEndpoints
         if (source.Status != ReportStatus.Active || source.IsHidden)
             return Results.Ok(new { matches = Array.Empty<PhotoMatchCandidate>(),
                 note = "Yalnizca aktif bildirimler karsilastirilabilir." });
+
+        if (PrivacyPhotoProcessingBoundary.Blocks(configuration))
+            return Results.Problem(statusCode: StatusCodes.Status403Forbidden,
+                title: "Approved photo processing authorization is unavailable.");
 
         var sourcePath = storage.FullPath(id);
         var sourceHash = PhotoSimilarity.TryFingerprint(sourcePath);
@@ -410,6 +442,9 @@ public static class PhotoEndpoints
         if (!request.ConfirmManualReview)
             return Results.BadRequest(new
             { message = "Fotograf sahibi manuel inceleme onayi vermeli." });
+        if (ai.PhotoProcessingBlocked)
+            return Results.Problem(statusCode: StatusCodes.Status403Forbidden,
+                title: "Approved photo processing authorization is unavailable.");
         if (!ai.Enabled)
             return Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable,
                 title: "Fotograf paylasimi icin gizlilik modeli gerekli.");
@@ -459,9 +494,14 @@ public static class PhotoEndpoints
     // on every request; unapproved drafts and hidden/resolved reports return 404.
     private static async Task<IResult> GetSharedAsync(
         Guid id, ClaimsPrincipal principal, AppDbContext db,
-        PhotoShareService shares, HttpContext context, CancellationToken ct)
+        PhotoShareService shares, HttpContext context, IConfiguration configuration, CancellationToken ct)
     {
+        context.Response.Headers.CacheControl = "no-store, private";
         if (!CurrentUser.TryGetId(principal, out _)) return Results.Unauthorized();
+        // No approved publication evidence exists yet. Do not reveal whether a
+        // legacy shared file exists, including to the owner via this public route.
+        if (PrivacyPhotoProcessingBoundary.Blocks(configuration))
+            return Results.NotFound();
         bool visible = await db.Reports.AsNoTracking().AnyAsync(
             r => r.Id == id && r.Status == ReportStatus.Active && !r.IsHidden, ct);
         if (!visible) return Results.NotFound();

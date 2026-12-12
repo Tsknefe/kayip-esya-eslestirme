@@ -122,6 +122,25 @@ public sealed class PhotoReportConsistencyTests
         Assert.False(result.HasPotentialConflict);
     }
 
+    [Theory]
+    [InlineData("Termos", "Termos", "match")]
+    [InlineData("Termos", "Matara", "possible_conflict")]
+    [InlineData("Matara", "Termos", "possible_conflict")]
+    [InlineData("Elektronik", "Hesap Makinesi", "match")]
+    [InlineData("Hesap Makinesi", "calculator", "match")]
+    [InlineData("Kişisel Eşya", "Termos", "match")]
+    [InlineData("Belirtilmemiş", "Termos", "missing_in_report")]
+    [InlineData("Termos", "unknown arbitrary text", "unverified")]
+    public void ExpandedTypesRemainAdvisory(string category, string prediction, string status)
+    {
+        var report = SamsungReport();
+        report.Category = category;
+        var result = PhotoReportConsistency.Compare(report, Vision(prediction, null, null));
+        Assert.Equal(status, Field(result, "category").Status);
+        Assert.True(result.RequiresUserReview);
+        Assert.Equal(category, report.Category);
+    }
+
     [Fact]
     public void PersonalCategoriesAcceptSingularAndPluralParentLabels()
     {

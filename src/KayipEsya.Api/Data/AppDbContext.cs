@@ -17,6 +17,9 @@ public class AppDbContext : DbContext
 
     public DbSet<RegistrationLegalAcceptance> RegistrationLegalAcceptances
         => Set<RegistrationLegalAcceptance>();
+    public DbSet<PrivacyConsentEvent> PrivacyConsentEvents => Set<PrivacyConsentEvent>();
+    public DbSet<PrivacyPhotoRevocation> PrivacyPhotoRevocations => Set<PrivacyPhotoRevocation>();
+    public DbSet<PrivacyPhotoPublication> PrivacyPhotoPublications => Set<PrivacyPhotoPublication>();
     public DbSet<AdminAuditLog> AdminAuditLogs => Set<AdminAuditLog>();
     public DbSet<PickupLocationAuditLog> PickupLocationAuditLogs
         => Set<PickupLocationAuditLog>();
@@ -119,6 +122,123 @@ public class AppDbContext : DbContext
                 .WithMany()
                 .HasForeignKey(x => x.UserId)
                 .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<PrivacyPhotoPublication>(e =>
+        {
+            e.ToTable("PrivacyPhotoPublications", t =>
+            {
+                t.HasCheckConstraint(
+                    "CK_PrivacyPhotoPublications_State",
+                    "\"State\" IN (0, 1, 2)");
+
+                t.HasCheckConstraint(
+                    "CK_PrivacyPhotoPublications_Purpose",
+                    "\"Purpose\" = 2");
+
+                t.HasCheckConstraint(
+                    "CK_PrivacyPhotoPublications_Revision",
+                    "\"GrantRevision\" >= 1");
+
+                t.HasCheckConstraint(
+                    "CK_PrivacyPhotoPublications_DocumentHash",
+                    "length(\"DocumentSha256\") = 64");
+
+                t.HasCheckConstraint(
+                    "CK_PrivacyPhotoPublications_ArtifactHash",
+                    "length(\"ArtifactSha256\") = 64");
+
+                t.HasCheckConstraint(
+                    "CK_PrivacyPhotoPublications_Controller",
+                    "length(\"ControllerProfile\") BETWEEN 1 AND 64");
+
+                t.HasCheckConstraint(
+                    "CK_PrivacyPhotoPublications_DocumentVersion",
+                    "length(\"DocumentVersion\") BETWEEN 1 AND 64");
+
+                t.HasCheckConstraint(
+                    "CK_PrivacyPhotoPublications_Revocation",
+                    "((\"State\" IN (0, 1) AND \"RevokedAtUtc\" IS NULL) OR " +
+                    "(\"State\" = 2 AND \"RevokedAtUtc\" IS NOT NULL AND " +
+                    "\"RevokedAtUtc\" >= \"StagedAtUtc\"))");
+            });
+
+            e.HasKey(x => x.GenerationId);
+            e.Property(x => x.GenerationId).ValueGeneratedNever();
+
+            e.Property(x => x.State)
+                .HasConversion<int>()
+                .IsConcurrencyToken();
+
+            e.Property(x => x.Purpose).HasConversion<int>();
+
+            e.Property(x => x.ControllerProfile)
+                .HasMaxLength(64).IsRequired();
+
+            e.Property(x => x.DocumentVersion)
+                .HasMaxLength(64).IsRequired();
+
+            e.Property(x => x.DocumentSha256)
+                .HasMaxLength(64).IsRequired();
+
+            e.Property(x => x.ArtifactSha256)
+                .HasMaxLength(64).IsRequired();
+
+            e.HasIndex(x => x.ReportId);
+
+            e.HasIndex(x => x.ReportId,
+                    "UX_PrivacyPhotoPublications_CurrentReport")
+                .IsUnique()
+                .HasDatabaseName("UX_PrivacyPhotoPublications_CurrentReport")
+                .HasFilter("\"State\" IN (0, 1)");
+
+            e.HasIndex(x => new { x.OwnerId, x.Purpose, x.State });
+
+            e.HasOne<ItemReport>()
+                .WithMany()
+                .HasForeignKey(x => x.ReportId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            e.HasOne<AppUser>()
+                .WithMany()
+                .HasForeignKey(x => x.OwnerId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<PrivacyPhotoRevocation>(e =>
+        {
+            e.ToTable("PrivacyPhotoRevocations", t =>
+            {
+                t.HasCheckConstraint("CK_PrivacyPhotoRevocations_Completion",
+                    "\"CleanupCompletedAtUtc\" IS NULL OR \"CleanupCompletedAtUtc\" >= \"RevokedAtUtc\"");
+            });
+            e.HasKey(x => new { x.ReportId, x.GenerationId });
+            e.Property(x => x.ReportId).ValueGeneratedNever();
+            e.Property(x => x.GenerationId).ValueGeneratedNever();
+            e.HasIndex(x => new { x.CleanupCompletedAtUtc, x.RevokedAtUtc });
+            // Keep the tombstone until an explicit, approved retention workflow.
+            // Report removal must not accidentally lose a pending cleanup record.
+            e.HasOne<ItemReport>().WithMany().HasForeignKey(x => x.ReportId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<PrivacyConsentEvent>(e =>
+        {
+            e.ToTable("PrivacyConsentEvents", t =>
+            {
+                t.HasCheckConstraint("CK_PrivacyConsentEvents_Purpose", "\"Purpose\" IN (1, 2, 3)");
+                t.HasCheckConstraint("CK_PrivacyConsentEvents_Action", "\"Action\" IN (1, 2)");
+                t.HasCheckConstraint("CK_PrivacyConsentEvents_Revision", "\"Revision\" >= 1");
+                t.HasCheckConstraint("CK_PrivacyConsentEvents_DocumentVersion", "length(\"DocumentVersion\") BETWEEN 1 AND 64");
+                t.HasCheckConstraint("CK_PrivacyConsentEvents_DocumentSha256", "length(\"DocumentSha256\") = 64");
+            });
+            e.HasKey(x => x.Id);
+            e.Property(x => x.DocumentVersion).HasMaxLength(64).IsRequired();
+            e.Property(x => x.DocumentSha256).HasMaxLength(64).IsRequired();
+            e.HasIndex(x => new { x.UserId, x.Purpose, x.Revision }).IsUnique();
+            // Prevent implicit evidence loss. Explicit retention/deletion policy is a later step.
+            e.HasOne<AppUser>().WithMany().HasForeignKey(x => x.UserId)
+                .OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<AppUser>(e =>

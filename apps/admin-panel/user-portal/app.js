@@ -67,6 +67,44 @@
     return b;
   }
   const badge = (value) => node("span","badge "+String(value).toLowerCase(),statusNames[value] || (value==="Lost"?"Kayıp":value==="Found"?"Bulunan":String(value)));
+
+  // Compatibility for Android WebView versions below 116.
+  function combineAbortSignals(signals) {
+    if (typeof AbortSignal.any === "function") {
+      return AbortSignal.any(signals);
+    }
+
+    const controller = new AbortController();
+    const listeners = [];
+
+    const cleanup = () => {
+      for (const [signal, listener] of listeners) {
+        signal.removeEventListener("abort", listener);
+      }
+      listeners.length = 0;
+    };
+
+    const abortFrom = (signal) => {
+      cleanup();
+      controller.abort(signal.reason);
+    };
+
+    for (const signal of signals) {
+      if (signal.aborted) {
+        abortFrom(signal);
+        return controller.signal;
+      }
+    }
+
+    for (const signal of signals) {
+      const listener = () => abortFrom(signal);
+      listeners.push([signal, listener]);
+      signal.addEventListener("abort", listener, {once:true});
+    }
+
+    return controller.signal;
+  }
+
   async function request(path, {method="GET",body,form,signal}={},
     scope = state.token && !path.startsWith("/api/v1/auth/") ? view.signal : null) {
     const token = state.token;
@@ -78,7 +116,7 @@
     checkCurrent();
     // Navigation cancels reads. A submitted write can still finish on the server.
     const readScope = method === "GET" && scope;
-    const fetchSignal = readScope && signal ? AbortSignal.any([readScope, signal]) : (readScope || signal || undefined);
+    const fetchSignal = readScope && signal ? combineAbortSignals([readScope, signal]) : (readScope || signal || undefined);
     const headers = {"Accept":"application/json"};
     if (state.token) headers.Authorization = "Bearer " + state.token;
     if (body !== undefined) headers["Content-Type"]="application/json; charset=utf-8";
@@ -611,7 +649,9 @@
       "Altlık © OpenStreetMap katkıda bulunanlar. Altlıktaki bina adları eski olabilir. İşaretler yaklaşık konumu gösterir."));
   }
 
-  async function editMapLocation(report) {
+  async function editMapLocation(report, capabilities) {
+    const canPublishLocation = capabilities?.locationPublicationAvailable === true &&
+      report.status === "Active" && !report.isHidden;
     if (!window.KayipCampusMap) throw new Error("Harita modülü eksik.");
     const content=$("content");
     const existing=content.querySelector(".report-map-edit");
@@ -623,12 +663,14 @@
     const host=create("div",{class:"campus-map"});host.hidden=true;
     let selection = null;
     const save=button("Seçilen yaklaşık konumu kaydet",async()=>{
+      if (!canPublishLocation) throw new Error("Yeni harita konumu şu anda paylaşılamıyor.");
       if(!selection) throw new Error("Önce haritadan nokta seç.");
       if(!confirm("Yaklaşık konum diğer giriş yapmış kullanıcılara gösterilecek. Kaydedilsin mi?")) return;
       await request(`/api/v1/reports/${encodeURIComponent(report.id)}/map-location`,{method:"PATCH",body:selection});
       if (panel.isConnected) await goto("mine",{focus:true,notice:"Yaklaşık harita konumu kaydedildi."});
     },"primary");save.disabled=true;
     const start=button("Konumu haritada seç",()=>{
+      if (!canPublishLocation) return;
       if(!confirm("Tarayıcın OpenStreetMap harita sunucusuna bağlanacak. Bu harita cihaz konumunu okumaz. Devam edilsin mi?"))return;
       host.hidden=false;
       window.KayipCampusMap.pick(host,p=>{selection=p;info.textContent=`Paylaşılacak yaklaşık konum: ${p.latitude}, ${p.longitude}. Mavi nokta seçimini gösterir; kesin koordinat gönderilmez.`;save.disabled=false;},
@@ -641,6 +683,11 @@
       if (panel.isConnected) await goto("mine",{focus:true,notice:"İlanın harita işareti kaldırıldı."});
     });
     const cancel=button("Vazgeç",()=>{window.KayipCampusMap.dispose();panel.remove();});
+    if (!canPublishLocation) {
+      start.disabled = true;
+      explanation.textContent = "Yeni harita konumu şu anda paylaşılamıyor. Mevcut işareti kaldırabilir, konum açıklamasını koruyabilirsin.";
+      info.textContent = "Yeni konum seçimi kapalı.";
+    }
     attach(panel,node("p","muted",report.title),explanation,info,start,host,save,remove,cancel);
     content.prepend(panel);
     panel.scrollIntoView({block:"start"});
@@ -742,7 +789,30 @@
       await photoControls.shareSettled?.(published);
     }
   }
-  function reportRow(report) {
+  async function readProcessingCapabilities(scope) {
+    try {
+      const data = await request("/api/v1/photos/capabilities",
+        {signal:AbortSignal.timeout(5000)}, scope);
+      const reason = ["available", "disabled", "approval_required"].includes(data?.reason)
+        ? data.reason : "unknown";
+      return {
+        analysisAvailable: reason === "available" && data?.analysisAvailable === true,
+        locationPublicationAvailable: (reason === "available" || reason === "disabled") &&
+          data?.locationPublicationAvailable === true,
+        reason
+      };
+    } catch (error) {
+      if (scope.aborted || error.name === "AbortError") throw error;
+      return {analysisAvailable:false, locationPublicationAvailable:false, reason:"unknown"};
+    }
+  }
+  function reportRow(report, capabilities) {
+    const canAnalyze = capabilities?.analysisAvailable === true;
+    const aiUnavailable = capabilities?.reason === "approval_required"
+      ? "Onaylı fotoğraf işleme yetkisi bulunmadığından yapay zekâ analizi kullanılamıyor."
+      : capabilities?.reason === "disabled"
+        ? "Yerel yapay zekâ analizi şu anda etkin değil."
+        : "Yapay zekâ analizinin kullanılabilirliği doğrulanamadı.";
     const wrap = create("div", {class:"record"});
     const info = create("div");
     attach(info, node("h3", "", report.title), badge(report.reportType), badge(report.status),
@@ -779,7 +849,7 @@
         button("Eşleşmeleri gör", () => matches(report,"matches"), "primary"),
         button("Hibrit eşleştirme", () => matches(report,"hybrid-matches")),
         photoControls.uploadButton, photoControls.deleteButton);
-      map.push(button("Harita konumunu seç / düzenle", () => editMapLocation(report)));
+      map.push(button("Harita konumunu seç / düzenle", () => editMapLocation(report, capabilities)));
       analysis.push(button("Fotoğrafı analiz et", () => analyzeExistingPhoto(report, feedback), "secondary cj-photo-action"));
       identity.push(
         button("Markayı yakından incele", () => window.KayipBrandFocus.open({
@@ -798,6 +868,19 @@
           onSuccess:() => { if (!scope.aborted) feedback.clearConflict(); }
         }), "secondary cj-photo-action"));
     }
+    if (!canAnalyze && analysis.length) {
+      for (const control of [analysis[0], identity[0], privacy[0]]) {
+        control.dataset.aiUnavailable = "true";
+        control.disabled = true;
+        control.title = aiUnavailable;
+      }
+      analysis.push(node("p", "hint", aiUnavailable + " Fotoğraf yükleme ve manuel maskeleme kullanılabilir."));
+    }
+    if (capabilities?.reason === "approval_required" &&
+        (report.status !== "Active" || report.isHidden) &&
+        (report.latitude != null || report.longitude != null)) {
+      map.push(button("Kayıtlı harita işaretini kaldır", () => editMapLocation(report, capabilities)));
+    }
     const groups = [
       ["Harita ve konum", map], ["Fotoğraf analizi", analysis],
       ["Marka ve ilan bilgileri", identity], ["Gizlilik ve maskeleme", privacy],
@@ -812,7 +895,10 @@
     if (photoControls.uploadButton) bindPhotoControls(report.id, busy => {
       photoControls.busy = busy;
       photoControls.syncAvailability?.();
-      for (const control of [...analysis, ...privacy, identity[0]]) control.disabled = busy;
+      for (const control of [...analysis, ...privacy, identity[0]]) {
+        if (control?.tagName === "BUTTON")
+          control.disabled = busy || control.dataset.aiUnavailable === "true";
+      }
     });
     return row;
   }
@@ -845,7 +931,9 @@
       return;
     }
     const list = create("div", {class:"stack"});
-    reports.forEach(report => list.append(reportRow(report)));
+    const capabilities = await readProcessingCapabilities(scope);
+    if (scope.aborted || !el.isConnected) return;
+    reports.forEach(report => list.append(reportRow(report, capabilities)));
     if (!journey) { el.append(list); return; }
     list.classList.add("journey-ledger");
     el.append(attach(node("div", "journey-ledger-layout"),
@@ -911,6 +999,12 @@
         "Fotoğraf silme işlemi doğrulanamadı. Güncel durumu kontrol et."});
   }
   async function uploadPhoto(report, feedback, refreshPhoto) {
+    function releaseMobilePhoto(file) {
+      // The native side only accepts opaque names it issued for this WebView.
+      if (!file || !/^ke-[0-9a-f]{32}\.(jpg|jpeg|png|webp)$/.test(file.name)) return;
+      try { window.KayipMobilePhotoRelease?.postMessage(file.name); } catch { /* restart fallback */ }
+    }
+
     const scope = view.signal;
     const release = beginPhotoOperation(report.id);
     if (!release) return;
@@ -942,7 +1036,9 @@
           return;
         }
         if ((await window.KayipPhotoConfirm.ask({title:"Fotoğraf güvenliği",message:"Bu sürümde fotoğraflardaki kimlik, öğrenci numarası, yüz, QR kod ve özel bilgiler otomatik maskelenmiyor. Bunları fotoğraftan kendin kaldırdın mı? Onaylarsan fotoğraf saklanır.",accept:"Kontrol ettim",signal:scope})) !== true || scope.aborted) return;
-        const wantsAi = await window.KayipPhotoConfirm.ask({title:"İsteğe bağlı yapay zekâ",message:"Fotoğrafın yalnızca yerel yapılandırılmış görsel modelle analiz edilmesini ister misin? Reddetmen fotoğraf yüklemeyi engellemez. Yapay zekâ henüz etkin olmayabilir.",accept:"Analiz et",signal:scope,decline:"Analiz etmeden devam et"});
+        const capabilities = await readProcessingCapabilities(scope);
+        if (scope.aborted) return;
+        const wantsAi = capabilities.analysisAvailable ? await window.KayipPhotoConfirm.ask({title:"İsteğe bağlı yapay zekâ",message:"Fotoğrafın yalnızca yerel yapılandırılmış görsel modelle analiz edilmesini ister misin? Reddetmen fotoğraf yüklemeyi engellemez. Yapay zekâ henüz etkin olmayabilir.",accept:"Analiz et",signal:scope,decline:"Analiz etmeden devam et"}) : false;
         if (wantsAi === null || scope.aborted) return;
         if ((await window.KayipPhotoConfirm.ask({title:"Fotoğrafı yükle",message:`${report.title} ilanına fotoğraf yüklensin mi? Fotoğraf özel depoya kaydedilir; otomatik paylaşılmaz.`,accept:"Fotoğrafı yükle",signal:scope})) !== true || scope.aborted) return;
         clear(feedback.result);
@@ -969,7 +1065,10 @@
         } else {
           feedback.show("Fotoğraf yüklemesi doğrulanamadı. Yeniden denemeden önce fotoğrafın durumunu kontrol et.", "error");
         }
-      } finally { release(); }
+      } finally {
+        releaseMobilePhoto(file);
+        release();
+      }
     }, {once:true});
     picker.click();
   }
@@ -991,6 +1090,7 @@
     } catch (error) {
       if (scope.aborted) return;
       const reason = analysisDeadline.aborted || photoTimedOut(error) ? "Yapay zekâ analizi zaman aşımına uğradı." :
+        error.status === 403 ? "Fotoğraf işleme yetkisi bulunmadığından yapay zekâ analizi yapılamıyor." :
         error.status === 503 ? "Yerel yapay zekâ modeli şu anda kullanılamıyor." :
         error.status === 404 ? "Analiz için erişilebilir fotoğraf bulunamadı." :
         "Yapay zekâ analizi tamamlanamadı.";
@@ -1184,6 +1284,10 @@
       node("p", "cj-create-caption",
         "Fotoğraf eklemek isteğe bağlıdır; ilan oluşturulduktan sonra eklenebilir."));
     pan.append(intro);
+    const scope = view.signal;
+    const capabilities = await readProcessingCapabilities(scope);
+    if (scope.aborted || !el.isConnected) return;
+    const canPublishLocation = capabilities.locationPublicationAvailable;
     const draftState = reportDraft ??= {step:0};
     const voice = create("details", {class:"cj-draft-tool"});
     voice.append(node("summary", "", "Sesli veya metinle taslak"));
@@ -1343,11 +1447,13 @@
       "Öneriler kural tabanlıdır; otomatik kaydedilmez ve fotoğraftaki eşyanın doğrulandığı anlamına gelmez.");
     categoryHint.append(categoryButton, categoryHintText);
     categoryInput.closest(".cj-create-category").after(categoryHint);
-    let pickedPoint = draftState.point ?? null;
+    let pickedPoint = canPublishLocation ? (draftState.point ?? null) : null;
+    if (!canPublishLocation) draftState.point = null;
     const pointBox=create("div",{class:"full report-location-choice"});
     const pointInfo=node("p","muted","İsteğe bağlı: olayın yaklaşık konumunu haritadan seç. Ev adresi, yurt odası veya kişisel bir konum seçme. Mavi nokta tam seçimini, yeşil kesikli daire yaklaşık paylaşım bölgesini gösterir. Yalnızca yaklaşık 100 metre hassasiyetindeki koordinatlar giriş yapmış kullanıcıların haritasında görünür.");
     const pointView=create("div",{class:"campus-map"});pointView.hidden=true;
     const selectPoint=button("Haritadan yaklaşık konum seç",()=>{
+      if (!canPublishLocation) return;
       if(!confirm("Konumu seçmek için tarayıcın OpenStreetMap sunucusuna bağlanır. Harita cihaz konumunu okumaz. Devam edilsin mi?"))return;
       pointView.hidden=false;
       window.KayipCampusMap.pick(pointView,p=>{
@@ -1363,6 +1469,11 @@
       pointInfo.textContent="Haritada konum seçilmedi. İlan yalnızca konum açıklamasıyla oluşturulabilir.";
       if(!pointView.hidden){window.KayipCampusMap.dispose();pointView.hidden=true;selectPoint.disabled=false;}
     });
+    if (!canPublishLocation) {
+      selectPoint.disabled = true;
+      clearPoint.disabled = true;
+      pointInfo.textContent = "Yaklaşık konum paylaşımı şu anda kullanılamıyor. İlanını konum açıklamasıyla oluşturabilirsin; harita işareti gönderilmeyecek.";
+    }
     attach(pointBox,pointInfo,selectPoint,clearPoint,pointView);
     steps[1].append(pointBox);
     if (pickedPoint) pointInfo.textContent = `Seçilen yaklaşık konum: ${pickedPoint.latitude}, ${pickedPoint.longitude}.`;
@@ -1801,7 +1912,7 @@
     if (!host) return;
     const loading = create("p", {role:"status",tabindex:"-1"}, "Mesajlar yükleniyor…");
     host.append(loading);
-    const scope = AbortSignal.any([view.signal, claimPanels.get(host.parentElement).signal]);
+    const scope = combineAbortSignals([view.signal, claimPanels.get(host.parentElement).signal]);
     const thread = create("div", {class:"conversation-thread",role:"log"});
     const ownRole = isReceived ? "finder" : "requester";
     const mutation = window.KayipMessageMutation;
@@ -2206,7 +2317,7 @@
     el.append(node("p", "warning", "Sahiplik yalnızca gerçek ve bağımsız doğrulama sonrası onaylanmalıdır. Teslim kaydı sadece fiziksel teslim gerçekleştikten sonra oluşturulmalıdır."));
   }
   async function privacy(el) {
-    // Informational preview only. Do not display or persist fake consent state.
+    // Preserve informational content; draft preferences are loaded only from the API.
     const sectionOne = create("section", {class:"cj-privacy",
       "aria-label":"Kişisel veri işleme ve izinler hakkında bilgi"});
     const intro = create("header", {class:"cj-privacy-intro"});
@@ -2216,7 +2327,7 @@
       node("p", "cj-privacy-lead",
         "Hesap bilgileri, ilanlar, konum ve iletişim özellikleri hakkında bilgilendirme."),
       node("p", "cj-privacy-preview-state",
-        "Taslak bilgilendirme · Henüz kayıtlı onam alınmıyor"));
+        "Taslak bilgilendirme · Gerçek hukuki açık rıza alınmıyor"));
     const info = create("section", {class:"cj-privacy-data", "aria-label":"Veri kategorileri"});
     const details = create("div", {class:"details-grid"});
     attach(details,
@@ -2247,9 +2358,13 @@
     attach(notice,
       node("strong", "", "Henüz hukuki onam alınmıyor"),
       node("p", "",
-        "Onam tercihlerini kaydeden backend henüz eklenmedi. Bu ekranda rıza alınmaz; canlı kullanıcı verisi toplamadan önce gerçek veri sorumlusu, saklama süreleri ve hak başvurusu kanalları belirlenmelidir."));
+        "Yalnızca özel olarak etkinleştirilmiş geliştirme ortamında sentetik tercih kayıtları denenebilir. Gerçek veri sorumlusu, saklama süreleri ve hak başvurusu kanalları henüz onaylanmamıştır."));
     attach(sectionOne, intro, info, documentPanel, notice);
     el.append(sectionOne);
+    const scope = view.signal;
+    if (window.KayipPrivacyConsent && !scope.aborted)
+      await window.KayipPrivacyConsent.mount(sectionOne,
+        (path, options) => request(path, options, scope), scope);
   }
   $("tab-login").addEventListener("click",()=>setAuth(false));$("tab-register").addEventListener("click",()=>setAuth(true));
   $("login-form").addEventListener("submit",async e=>{e.preventDefault();const f=e.currentTarget;const b=f.querySelector("button[type=submit]");b.disabled=true;try{const v=formValues(f);await signin(studentMode ? v.studentNumber : v.email,v.password);}catch(err){message(err.message,true);}finally{b.disabled=false;}});

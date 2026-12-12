@@ -522,6 +522,161 @@ namespace KayipEsya.Api.Data.Migrations
                     b.ToTable("PickupLocationStaff", (string)null);
                 });
 
+            modelBuilder.Entity("KayipEsya.Api.Models.PrivacyConsentEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Action")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("DocumentSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DocumentVersion")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Purpose")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("RecordedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Revision")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "Purpose", "Revision")
+                        .IsUnique();
+
+                    b.ToTable("PrivacyConsentEvents", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_PrivacyConsentEvents_Action", "\"Action\" IN (1, 2)");
+
+                            t.HasCheckConstraint("CK_PrivacyConsentEvents_DocumentSha256", "length(\"DocumentSha256\") = 64");
+
+                            t.HasCheckConstraint("CK_PrivacyConsentEvents_DocumentVersion", "length(\"DocumentVersion\") BETWEEN 1 AND 64");
+
+                            t.HasCheckConstraint("CK_PrivacyConsentEvents_Purpose", "\"Purpose\" IN (1, 2, 3)");
+
+                            t.HasCheckConstraint("CK_PrivacyConsentEvents_Revision", "\"Revision\" >= 1");
+                        });
+                });
+
+            modelBuilder.Entity("KayipEsya.Api.Models.PrivacyPhotoPublication", b =>
+                {
+                    b.Property<Guid>("GenerationId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ArtifactSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("AuthorizationEvidenceId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ControllerProfile")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DocumentSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DocumentVersion")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("GrantRevision")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("OwnerId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Purpose")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("ReportId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("RevokedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("StagedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("State")
+                        .IsConcurrencyToken()
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("GenerationId");
+
+                    b.HasIndex("ReportId");
+
+                    b.HasIndex("OwnerId", "Purpose", "State");
+
+                    b.HasIndex(new[] { "ReportId" }, "UX_PrivacyPhotoPublications_CurrentReport")
+                        .IsUnique()
+                        .HasDatabaseName("UX_PrivacyPhotoPublications_CurrentReport")
+                        .HasFilter("\"State\" IN (0, 1)");
+
+                    b.ToTable("PrivacyPhotoPublications", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_PrivacyPhotoPublications_ArtifactHash", "length(\"ArtifactSha256\") = 64");
+
+                            t.HasCheckConstraint("CK_PrivacyPhotoPublications_Controller", "length(\"ControllerProfile\") BETWEEN 1 AND 64");
+
+                            t.HasCheckConstraint("CK_PrivacyPhotoPublications_DocumentHash", "length(\"DocumentSha256\") = 64");
+
+                            t.HasCheckConstraint("CK_PrivacyPhotoPublications_DocumentVersion", "length(\"DocumentVersion\") BETWEEN 1 AND 64");
+
+                            t.HasCheckConstraint("CK_PrivacyPhotoPublications_Purpose", "\"Purpose\" = 2");
+
+                            t.HasCheckConstraint("CK_PrivacyPhotoPublications_Revision", "\"GrantRevision\" >= 1");
+
+                            t.HasCheckConstraint("CK_PrivacyPhotoPublications_Revocation", "((\"State\" IN (0, 1) AND \"RevokedAtUtc\" IS NULL) OR (\"State\" = 2 AND \"RevokedAtUtc\" IS NOT NULL AND \"RevokedAtUtc\" >= \"StagedAtUtc\"))");
+
+                            t.HasCheckConstraint("CK_PrivacyPhotoPublications_State", "\"State\" IN (0, 1, 2)");
+                        });
+                });
+
+            modelBuilder.Entity("KayipEsya.Api.Models.PrivacyPhotoRevocation", b =>
+                {
+                    b.Property<Guid>("ReportId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("GenerationId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("CleanupCompletedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("RevokedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("ReportId", "GenerationId");
+
+                    b.HasIndex("CleanupCompletedAtUtc", "RevokedAtUtc");
+
+                    b.ToTable("PrivacyPhotoRevocations", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_PrivacyPhotoRevocations_Completion", "\"CleanupCompletedAtUtc\" IS NULL OR \"CleanupCompletedAtUtc\" >= \"RevokedAtUtc\"");
+                        });
+                });
+
             modelBuilder.Entity("KayipEsya.Api.Models.RegistrationLegalAcceptance", b =>
                 {
                     b.Property<Guid>("Id")
@@ -853,6 +1008,39 @@ namespace KayipEsya.Api.Data.Migrations
                     b.HasOne("KayipEsya.Api.Models.AppUser", null)
                         .WithMany()
                         .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("KayipEsya.Api.Models.PrivacyConsentEvent", b =>
+                {
+                    b.HasOne("KayipEsya.Api.Models.AppUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("KayipEsya.Api.Models.PrivacyPhotoPublication", b =>
+                {
+                    b.HasOne("KayipEsya.Api.Models.AppUser", null)
+                        .WithMany()
+                        .HasForeignKey("OwnerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("KayipEsya.Api.Models.ItemReport", null)
+                        .WithMany()
+                        .HasForeignKey("ReportId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("KayipEsya.Api.Models.PrivacyPhotoRevocation", b =>
+                {
+                    b.HasOne("KayipEsya.Api.Models.ItemReport", null)
+                        .WithMany()
+                        .HasForeignKey("ReportId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

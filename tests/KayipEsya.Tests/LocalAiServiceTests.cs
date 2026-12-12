@@ -71,6 +71,60 @@ public sealed class LocalAiServiceTests
         Assert.Contains("\"images\"", handler.LastRequestBody);
     }
 
+    [Theory]
+    [InlineData("Termos", "Termos")]
+    [InlineData("vacuum flask", "Termos")]
+    [InlineData("water bottle", "Matara")]
+    [InlineData("Matara", "Matara")]
+    [InlineData("Hesap Makinesi", "Hesap Makinesi")]
+    [InlineData("scientific calculator", "Hesap Makinesi")]
+    [InlineData("Diğer", null)]
+    [InlineData("Termos ve Matara", null)]
+    [InlineData("unapproved arbitrary detail", null)]
+    [InlineData(null, null)]
+    public async Task ExpandedVisionVocabularyIsConservative(string? raw, string? expected)
+    {
+        var handler = new FakeHandler(JsonSerializer.Serialize(new
+        { category = raw, color = "Mavi", brand = (string?)null }));
+        using var client = new HttpClient(handler);
+        var service = new LocalAiService(client, Settings(true));
+        var result = await service.RecognizeAsync(new byte[100], CancellationToken.None);
+        Assert.Equal(expected, result.Category);
+        Assert.True(result.RequiresReview);
+        using var request = JsonDocument.Parse(handler.LastRequestBody);
+        string prompt = request.RootElement.GetProperty("messages")[0].GetProperty("content").GetString()!;
+        Assert.Contains("Termos", prompt);
+        Assert.Contains("Hesap Makinesi", prompt);
+        Assert.Contains("use null", prompt);
+        Assert.Contains("Never invent a brand", prompt);
+    }
+
+    [Fact]
+    public async Task VisionUsesExactMeasuredDPromptAndKeepsAbstentionAdvisory()
+    {
+        var handler = new FakeHandler("{\"category\":null,\"color\":null,\"brand\":null}");
+        using var client = new HttpClient(handler);
+        var service = new LocalAiService(client, Settings(true));
+        var result = await service.RecognizeAsync(new byte[100], CancellationToken.None);
+        Assert.Null(result.Category);
+        Assert.Null(result.Color);
+        Assert.Null(result.Brand);
+        Assert.True(result.RequiresReview);
+        Assert.Equal(1, handler.CallCount);
+        using var request = JsonDocument.Parse(handler.LastRequestBody);
+        var body = request.RootElement;
+        var messages = body.GetProperty("messages");
+        string prompt = messages[0].GetProperty("content").GetString()!;
+        string digest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(prompt))).ToLowerInvariant();
+        Assert.Equal("e955e003f855398e0dab7f80225d0aa912800daea5b84ca6ff66655659cccd64", digest);
+        Assert.Equal("Bu görseldeki eşyanın kategorisini, baskın rengini ve yalnızca açıkça görünen markasını JSON olarak öner.", messages[1].GetProperty("content").GetString());
+        Assert.Equal("gemma3:4b", body.GetProperty("model").GetString());
+        Assert.Equal("json", body.GetProperty("format").GetString());
+        Assert.False(body.GetProperty("stream").GetBoolean());
+        Assert.Equal(0, body.GetProperty("options").GetProperty("temperature").GetInt32());
+        Assert.Equal(180, body.GetProperty("options").GetProperty("num_predict").GetInt32());
+    }
+
     [Fact]
     public async Task NonLoopbackModelUrlIsRejectedWithoutContactingIt()
     {
@@ -174,6 +228,36 @@ public sealed class LocalAiServiceTests
         var firstResponse = await first.WaitAsync(TimeSpan.FromSeconds(5),
             TestContext.Current.CancellationToken);
         Assert.True(firstResponse.AiUsed);
+    }
+
+    [Theory]
+    [InlineData("PrivacyConsent:EnableDraftApi", "true")]
+    [InlineData("PrivacyConsent:EnableDraftWrites", "true")]
+    [InlineData("PrivacyConsent:RequireApprovedProcessing", "true")]
+    [InlineData("PrivacyConsent:RequireApprovedProcessing", "invalid")]
+    public async Task RestrictedPhotoModeNeverContactsVisionModel(string key, string value)
+    {
+        var settings = Settings(true);
+        settings[key] = value;
+        var handler = new FakeHandler("{}");
+        using var client = new HttpClient(handler);
+        var service = new LocalAiService(client, settings);
+        Assert.True(service.PhotoProcessingBlocked);
+        var ct = TestContext.Current.CancellationToken;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.RecognizeAsync(new byte[100], ct));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.InspectBrandFocusAsync(new byte[100], ct));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.ScanPrivacyAsync(new byte[100], ct));
+        Assert.Equal(0, handler.CallCount);
+    }
+
+    [Fact]
+    public void ExplicitlyDisabledPrivacyFlagsRetainLegacyPreview()
+    {
+        var settings = Settings(true);
+        settings["PrivacyConsent:EnableDraftApi"] = "false";
+        settings["PrivacyConsent:EnableDraftWrites"] = "false";
+        settings["PrivacyConsent:RequireApprovedProcessing"] = "false";
+        Assert.False(PrivacyPhotoProcessingBoundary.Blocks(settings));
     }
 
     private sealed class BlockingHandler : HttpMessageHandler

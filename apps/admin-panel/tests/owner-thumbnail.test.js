@@ -189,7 +189,7 @@ test("shared read failure does not change private upload/delete controls or clai
   assert.equal(h.uploadButton.disabled,true);assert.match(h.shareFeedback.textContent,/doğrulanamadı/);
 });
 test("owner editor awaits refresh after actual share mutation, without reopening the card",async()=>{
-  const code=appSource.slice(appSource.indexOf("  async function shareMutation("),appSource.indexOf("  function reportRow("));
+  const code=appSource.slice(appSource.indexOf("  async function shareMutation("),appSource.indexOf("  async function readProcessingCapabilities("));
   const run=vm.runInNewContext("("+code.trim()+")",{});
   const h=harness({published:true});h.open();h.pending[0].resolve("original");await h.settle();
   h.sharedPending[0].reject(Object.assign(Error("not shared"),{status:404}));await h.settle();

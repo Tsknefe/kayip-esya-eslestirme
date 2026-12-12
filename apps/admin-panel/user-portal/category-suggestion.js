@@ -14,7 +14,7 @@
     "Kalem", "Kitap", "Defter", "Kimlik Kartı", "Mont", "Gitar",
     "Telefon Kılıfı", "Fare Altlığı", "Laptop Çantası", "Şarj Kablosu",
     "Kulaklık Kutusu", "Kamera Çantası", "Kulaklık Standı", "Kulaklık Pedi",
-    "Klavye Bilek Desteği"
+    "Klavye Bilek Desteği", "Kart", "Hesap Makinesi"
   ]);
   const CATEGORY_SET = new Set(CATEGORIES);
   const STATUS_TEXT = Object.freeze({

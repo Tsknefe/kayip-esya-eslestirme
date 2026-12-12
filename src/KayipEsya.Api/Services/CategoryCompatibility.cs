@@ -63,8 +63,39 @@ public static class CategoryCompatibility
         new("headphone-pads", "electronics", "Kulaklık Pedi",
             ["kulaklik pedi", "kulaklik pedleri", "headphone pads", "ear pads"], "headphones"),
         new("keyboard-rest", "electronics", "Klavye Bilek Desteği",
-            ["klavye bilek destek", "klavye bilek desteg", "keyboard wrist rest"], "keyboard")
+            ["klavye bilek destek", "klavye bilek desteg", "keyboard wrist rest"], "keyboard"),
+        new("card", "personal", "Kart", ["kart", "card"]),
+        new("calculator", "electronics", "Hesap Makinesi", ["hesap makinesi", "hesap makinasi", "calculator", "scientific calculator"])
     ];
+
+    // One item vocabulary for title matching and advisory vision classification.
+    internal static string[] VisionCategories() =>
+        KnownKinds.Select(kind => kind.Label).Append("Diğer").ToArray();
+
+    internal static string? NormalizeVisionCategory(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return null;
+        string normalized = MatchingService.Normalize(value);
+        if (normalized == "diger") return null;
+        var exact = KnownKinds.FirstOrDefault(kind => MatchingService.Normalize(kind.Label) == normalized);
+        if (exact is not null) return exact.Label;
+        // Exact, curated whole-label aliases only; never infer from a sentence or title.
+        var aliases = KnownKinds.Where(kind => kind.Aliases.Contains(normalized, StringComparer.Ordinal)).ToArray();
+        return aliases.Length == 1 ? aliases[0].Label : null;
+    }
+
+    internal static string? VisionParentCategory(string? value)
+    {
+        var label = NormalizeVisionCategory(value);
+        var kind = KnownKinds.FirstOrDefault(item => item.Label == label);
+        if (kind is null) return null;
+        return kind.Id switch
+        {
+            "book" or "notebook" or "pen" => "Kitap / Kırtasiye",
+            "jacket" => "Giyim",
+            _ => kind.Group == "electronics" ? "Elektronik" : "Kişisel Eşya"
+        };
+    }
 
     private sealed record Phrase(Kind Kind, string[] Words);
     private static readonly Phrase[] AllPhrases = KnownKinds
