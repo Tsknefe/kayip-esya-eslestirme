@@ -17,22 +17,6 @@ public static class PhotoReportConsistency
         bool RequiresUserReview, bool HasPotentialConflict,
         FieldCheck[] Fields, string Note);
 
-    private static readonly Dictionary<string, string> ParentCategories = new()
-    {
-        ["kulaklik"] = "Elektronik",
-        ["telefon"] = "Elektronik",
-        ["bilgisayar"] = "Elektronik",
-        ["cuzdan"] = "Kişisel Eşya",
-        ["anahtar"] = "Kişisel Eşya",
-        ["canta"] = "Kişisel Eşya",
-        ["kart"] = "Kişisel Eşya",
-        ["gozluk"] = "Kişisel Eşya",
-        ["semsiye"] = "Kişisel Eşya",
-        ["saat"] = "Kişisel Eşya",
-        ["kitap"] = "Kitap / Kırtasiye",
-        ["mont"] = "Giyim"
-    };
-
     public static Result Compare(
         ItemReport report, LocalAiService.VisionSuggestion suggestion)
     {
@@ -53,17 +37,22 @@ public static class PhotoReportConsistency
 
     private static FieldCheck CheckCategory(string? reportCategory, string? recognizedType)
     {
-        if (string.IsNullOrWhiteSpace(recognizedType) ||
-            MatchingService.Normalize(recognizedType) == "diger")
+        recognizedType = CategoryCompatibility.NormalizeVisionCategory(recognizedType);
+        if (recognizedType is null)
             return Unknown("category", reportCategory);
 
         string type = MatchingService.Normalize(recognizedType);
-        string? parent = ParentCategories.GetValueOrDefault(type);
+        string? parent = CategoryCompatibility.VisionParentCategory(recognizedType);
         string expected = parent ?? recognizedType;
         if (string.IsNullOrWhiteSpace(reportCategory))
             return Missing("category", recognizedType);
 
         string stored = MatchingService.Normalize(reportCategory);
+        // A generic report category is not evidence of a specific object type.
+        if (stored is "diger" or "belirtilmemis" or "bilinmiyor")
+            return Missing("category", recognizedType);
+        string? canonicalStored = CategoryCompatibility.NormalizeVisionCategory(reportCategory);
+        if (canonicalStored is not null) stored = MatchingService.Normalize(canonicalStored);
         // Older reports may use the item type as the category.
         // Treat common singular/plural variants as the same parent category.
         string storedParent = stored == "kisisel esyalar" ? "kisisel esya" : stored;

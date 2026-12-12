@@ -71,6 +71,34 @@ public sealed class LocalAiServiceTests
         Assert.Contains("\"images\"", handler.LastRequestBody);
     }
 
+    [Theory]
+    [InlineData("Termos", "Termos")]
+    [InlineData("vacuum flask", "Termos")]
+    [InlineData("water bottle", "Matara")]
+    [InlineData("Matara", "Matara")]
+    [InlineData("Hesap Makinesi", "Hesap Makinesi")]
+    [InlineData("scientific calculator", "Hesap Makinesi")]
+    [InlineData("Diğer", null)]
+    [InlineData("Termos ve Matara", null)]
+    [InlineData("unapproved arbitrary detail", null)]
+    [InlineData(null, null)]
+    public async Task ExpandedVisionVocabularyIsConservative(string? raw, string? expected)
+    {
+        var handler = new FakeHandler(JsonSerializer.Serialize(new
+        { category = raw, color = "Mavi", brand = (string?)null }));
+        using var client = new HttpClient(handler);
+        var service = new LocalAiService(client, Settings(true));
+        var result = await service.RecognizeAsync(new byte[100], CancellationToken.None);
+        Assert.Equal(expected, result.Category);
+        Assert.True(result.RequiresReview);
+        using var request = JsonDocument.Parse(handler.LastRequestBody);
+        string prompt = request.RootElement.GetProperty("messages")[0].GetProperty("content").GetString()!;
+        Assert.Contains("Termos", prompt);
+        Assert.Contains("Hesap Makinesi", prompt);
+        Assert.Contains("use null", prompt);
+        Assert.Contains("Never invent a brand", prompt);
+    }
+
     [Fact]
     public async Task NonLoopbackModelUrlIsRejectedWithoutContactingIt()
     {

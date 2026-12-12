@@ -57,6 +57,8 @@ public sealed class CategoryCompatibilityTests
     [InlineData("Diğer", "Laptop çantasında", "Diğer", "Laptop")]
     [InlineData("Diğer", "Camera bag", "Diğer", "Camera")]
     [InlineData("Elektronik", "Laptop charger", "Elektronik", "Laptop")]
+    [InlineData("Termos", "Mavi termos", "Matara", "Mavi matara")]
+    [InlineData("Elektronik", "Hesap makinesi", "Elektronik", "Bilgisayar")]
     [InlineData("Diğer", "Ceviz kalimba kutusu", "Diğer", "Ceviz kalimba")]
     public void DistinctOrUncertainItemTypesDoNotCreateCrossCategoryMatches(
         string ca, string ta, string cb, string tb)
@@ -85,6 +87,10 @@ public sealed class CategoryCompatibilityTests
     [InlineData("Çantamı kaybettim", "Çanta")]
     [InlineData("Logitech bilgisayar faresi", "Fare")]
     [InlineData("Computer mouse", "Fare")]
+    [InlineData("Bilimsel hesap makinesi", "Hesap Makinesi")]
+    [InlineData("Scientific calculator", "Hesap Makinesi")]
+    [InlineData("Mavi termos", "Termos")]
+    [InlineData("Water bottle", "Matara")]
     [InlineData("Telefonumun kılıfını kaybettim", "Telefon Kılıfı")]
     [InlineData("Mause pad", "Fare Altlığı")]
     [InlineData("Bilgisayar çantamı kaybettim", "Laptop Çantası")]
