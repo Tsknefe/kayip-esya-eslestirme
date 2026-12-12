@@ -42,7 +42,7 @@ test("portal accepts the canonical type labels in the server taxonomy", () => {
   const labels = [...taxonomy.matchAll(/new\("[^"]+", "(?:electronics|personal)", "([^"]+)"/g)]
     .map(match => match[1]);
   assert.deepEqual([...helper.CATEGORIES].sort(), labels.sort());
-  for (const category of ["Telefon Kılıfı", "Fare Altlığı", "Laptop Çantası", "Şarj Kablosu"])
+  for (const category of ["Kart", "Hesap Makinesi", "Telefon Kılıfı", "Fare Altlığı", "Laptop Çantası", "Şarj Kablosu"])
     assert.equal(helper.summarize({code:"suggestion", category, requiresConfirmation:true}).category, category);
 });
 
