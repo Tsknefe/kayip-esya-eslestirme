@@ -100,6 +100,32 @@ public sealed class LocalAiServiceTests
     }
 
     [Fact]
+    public async Task VisionUsesExactMeasuredDPromptAndKeepsAbstentionAdvisory()
+    {
+        var handler = new FakeHandler("{\"category\":null,\"color\":null,\"brand\":null}");
+        using var client = new HttpClient(handler);
+        var service = new LocalAiService(client, Settings(true));
+        var result = await service.RecognizeAsync(new byte[100], CancellationToken.None);
+        Assert.Null(result.Category);
+        Assert.Null(result.Color);
+        Assert.Null(result.Brand);
+        Assert.True(result.RequiresReview);
+        Assert.Equal(1, handler.CallCount);
+        using var request = JsonDocument.Parse(handler.LastRequestBody);
+        var body = request.RootElement;
+        var messages = body.GetProperty("messages");
+        string prompt = messages[0].GetProperty("content").GetString()!;
+        string digest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(prompt))).ToLowerInvariant();
+        Assert.Equal("e955e003f855398e0dab7f80225d0aa912800daea5b84ca6ff66655659cccd64", digest);
+        Assert.Equal("Bu görseldeki eşyanın kategorisini, baskın rengini ve yalnızca açıkça görünen markasını JSON olarak öner.", messages[1].GetProperty("content").GetString());
+        Assert.Equal("gemma3:4b", body.GetProperty("model").GetString());
+        Assert.Equal("json", body.GetProperty("format").GetString());
+        Assert.False(body.GetProperty("stream").GetBoolean());
+        Assert.Equal(0, body.GetProperty("options").GetProperty("temperature").GetInt32());
+        Assert.Equal(180, body.GetProperty("options").GetProperty("num_predict").GetInt32());
+    }
+
+    [Fact]
     public async Task NonLoopbackModelUrlIsRejectedWithoutContactingIt()
     {
         var handler = new FakeHandler("{}");
